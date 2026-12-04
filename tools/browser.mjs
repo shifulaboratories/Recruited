@@ -177,11 +177,32 @@ try {
     await p.close();
   });
 
+  await check("a refresh keeps a half-written application on the device, and the answer still counts as typed", async () => {
+    const p = await context.newPage();
+    const text = "I kept a refund queue under a day for two years.";
+    await p.goto(apply);
+    await p.fill("input[name=name]", "Rhea Refresh");
+    await p.fill("input[name=email]", `refresh-${stamp}@probe.invalid`);
+    await p.locator("textarea[name=why]").click();
+    await p.locator("textarea[name=why]").pressSequentially(text, { delay: 15 });
+    await p.getByText("Saved on this device.").waitFor();
+    await p.reload();
+    await p.getByText("Picked up where you left off").waitFor();
+    ok((await p.inputValue("textarea[name=why]")) === text, "the answer didn't come back after a refresh");
+    ok((await p.inputValue("input[name=email]")) === `refresh-${stamp}@probe.invalid`, "the email didn't come back");
+    await p.click("button:has-text('Send application')");
+    await p.getByText("Your application is in.").waitFor();
+    const a = await db.answer.findFirst({ where: { userId: owner.id, value: text } });
+    ok(a?.origin === "TYPED", `a restored typed answer was recorded as ${a?.origin}`);
+    ok((await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("recruited:draft:")).length)) === 0, "the draft outlived the send");
+    await p.close();
+  });
+
   await check("a second application from the same email is refused", async () => {
     const p = await context.newPage();
     await applyAs(p, "Tina Again", `typed-${stamp}@probe.invalid`, "Again.", "type");
     await p.getByText(/already applied/i).waitFor({ timeout: 10_000 });
-    ok((await db.application.count({ where: { userId: owner.id } })) === 2, "a second application from one email went in");
+    ok((await db.application.count({ where: { userId: owner.id } })) === 3, "a second application from one email went in");
     await p.close();
   });
 
