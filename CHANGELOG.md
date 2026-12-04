@@ -56,6 +56,8 @@ says so.
 - Jobs has Recent from Claude for owners and recruiters: the last changes anyone's
   connected assistant made, who made them, what they touched, and any that didn't go
   through. Reads aren't listed. The workspace keeps the last 500.
+- The hosting page says what an instance costs to run on Railway, on a small VPS and on
+  Render, and why Render's free tier doesn't fit.
 - A reference link and a booking link stop taking answers once their job is archived,
   and a shared answers link (`/s/`) no longer shows which file someone uploaded.
 
