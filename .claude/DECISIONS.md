@@ -697,5 +697,6 @@ against a local `next start`, and CI is its first full run.
 
 A note for whoever sees it again: PR 38's browser step failed once in CI, on the
 "Write the application form" click in the without-Claude check, and passed on its one
-re-run. It never failed in eight local runs, including one on a database the probe had
-just used, as CI does. If it recurs, capture the page's URL and h1 at the failure.
+re-run. Locally one run in about eight had one failing check that wasn't captured; the
+rest passed, including one on a database the probe had just used, as CI does. If it
+recurs, capture the page's URL and h1 at the failure.
