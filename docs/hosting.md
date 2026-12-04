@@ -12,9 +12,26 @@ Uploaded files are stored in Postgres, so the app keeps nothing on its own disk 
 redeploy loses nothing.
 
 Applicants open the apply and screening links from wherever you host this, so give it a
-real domain with HTTPS before you post a listing. The links are built from the address
-the request came in on, so there's nothing to configure when the domain changes; listings
-you already posted keep the old address, though.
+real domain with HTTPS before you post a listing. Set it as the public address in
+Settings, Company, and every link Recruited hands out starts with it. Change it there if
+the domain changes; listings you already posted on a board keep the old address until
+you update them.
+
+## What it costs
+
+Recruited itself is free. What you pay for is somewhere to run it and its database. A
+small team's instance is light: one Node process and a Postgres database of a few hundred
+megabytes, most of it uploaded CVs. Prices as of December 2026; check the host's own
+pricing page before you choose.
+
+| Where | Roughly, per month | What to know |
+| --- | --- | --- |
+| Railway, Hobby plan | $5, which includes $5 of usage | A small instance and its database usually fit inside the included usage. Beyond it you pay for what you use. Easiest to set up. |
+| A small VPS with Docker Compose (Hetzner, DigitalOcean and the like) | About $5 to $7 for 2 vCPUs and 4 GB | The cheapest for what you get. You keep the server updated and set up backups yourself. |
+| Render | A paid web service and a paid database | The free tier doesn't fit: a free database is deleted 30 days after it's made, after a 14 day grace period, and has no backups. |
+
+Whichever you pick, budget for backups too (see below); a database host's own snapshots
+are usually a small extra.
 
 ## Railway
 
