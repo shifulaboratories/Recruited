@@ -46,6 +46,7 @@ const { db } = await load("db.ts");
 const jobsData = await load("data/jobs.ts");
 const formsData = await load("data/forms.ts");
 const listingsData = await load("data/listings.ts");
+const totp = await load("totp.ts");
 
 const PORT = Number(process.env.BROWSER_PORT ?? 3210);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -436,6 +437,47 @@ try {
     await one.pg.goto(`${BASE}/jobs`);
     ok(!one.pg.url().includes("/login"), "this browser was signed out too");
     for (const x of [one, two, idle]) await x.ctx.close();
+  });
+
+  await check("two-factor sign-in: set up from Account, recovery codes shown once, then a code at sign-in, then off", async () => {
+    const ctx = await browser.newContext();
+    const pg = await ctx.newPage();
+    await pg.goto(`${BASE}/login`);
+    await pg.fill("input[name=email]", email);
+    await pg.fill("input[name=password]", password);
+    await pg.click("button:has-text('Sign in')");
+    await pg.waitForURL("**/jobs");
+    await pg.goto(`${BASE}/settings?tab=account`);
+    await pg.click("button:has-text('Set it up')");
+    const key = (await pg.getByLabel("Setup key").textContent()).replace(/\s/g, "");
+    const step = totp.stepAt(Date.now());
+    await pg.fill("input[name=code]", "000000");
+    await pg.click("button:has-text('Turn on')");
+    await pg.getByText("That code doesn't match").waitFor();
+    await pg.fill("input[name=code]", totp.codeAt(key, step));
+    await pg.click("button:has-text('Turn on')");
+    const codes = await pg.getByLabel("Recovery codes").locator("li").allTextContents();
+    ok(codes.length === 10, `expected 10 recovery codes, saw ${codes.length}`);
+    await pg.click("text=I've saved them");
+    await pg.getByText(/^On\. Signing in asks for a code/).waitFor();
+    // A new browser: the password, then a code from the next step.
+    const ctx2 = await browser.newContext();
+    const pg2 = await ctx2.newPage();
+    await pg2.goto(`${BASE}/login`);
+    await pg2.fill("input[name=email]", email);
+    await pg2.fill("input[name=password]", password);
+    await pg2.click("button:has-text('Sign in')");
+    await pg2.waitForURL("**/login/code");
+    await pg2.fill("input[name=code]", totp.codeAt(key, step + 1));
+    await pg2.click("button:has-text('Sign in')");
+    await pg2.waitForURL("**/jobs");
+    // Off again, with the password, so the checks after this one sign in as before.
+    await pg.reload();
+    await pg.click("summary:has-text('Turn it off')");
+    await pg.fill("input[name=password][autocomplete=current-password]", password);
+    await pg.click("button:has-text('Turn off')");
+    await pg.getByText(/^Off\. Turn it on/).waitFor();
+    for (const c of [ctx, ctx2]) await c.close();
   });
 
   await check("no page logged a console error", async () => {

@@ -3,7 +3,8 @@
 import type { JobStatus, ListingStatus, Stage, Tier } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { baseUrl, createSession, currentSessionHash, destroySession, requireSeat, requireUser } from "@/lib/auth";
+import { baseUrl, challengeToken, clearChallengeCookie, createSession, currentSessionHash, destroySession, requireSeat, requireUser, setChallengeCookie } from "@/lib/auth";
+import * as twoFactor from "@/lib/data/two-factor";
 import { headers } from "next/headers";
 import * as jobs from "@/lib/data/jobs";
 import * as listings from "@/lib/data/listings";
@@ -73,8 +74,82 @@ export async function login(_: ActionState, form: FormData): Promise<ActionState
     await loginFailed(request, email);
     return { error: "That email and password don't match an account." };
   }
+  if (user.totpEnabledAt) {
+    const c = await twoFactor.startChallenge(user.id);
+    await setChallengeCookie(c.token, c.minutes);
+    redirect("/login/code");
+  }
   await createSession(user.id);
   redirect("/jobs");
+}
+
+/** The second step of signing in: a code from the authenticator app, or a recovery code. */
+export async function loginCodeAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const token = await challengeToken();
+  if (!token) return { error: "That sign-in has expired. Start again with your password." };
+  let done: Awaited<ReturnType<typeof twoFactor.finishChallenge>> | null = null;
+  const r = await attempt(async () => {
+    done = await twoFactor.finishChallenge(token, String(form.get("code") ?? "").slice(0, 40));
+  });
+  if (r?.error || !done) return r;
+  const signedIn: Awaited<ReturnType<typeof twoFactor.finishChallenge>> = done;
+  await clearChallengeCookie();
+  await createSession(signedIn.personId);
+  // After a recovery code, Account says how many are left.
+  redirect(signedIn.usedRecoveryCode ? "/settings?tab=account&recovered=1" : "/jobs");
+}
+
+export type TwoFactorState = { error?: string; codes?: string[] } | undefined;
+
+export async function beginTwoFactorAction() {
+  const person = await requireUser();
+  await twoFactor.beginTwoFactor(person.id);
+  revalidatePath("/settings");
+  revalidatePath("/two-factor");
+}
+
+export async function confirmTwoFactorAction(_: TwoFactorState, form: FormData): Promise<TwoFactorState> {
+  const person = await requireUser();
+  try {
+    const { recoveryCodes } = await twoFactor.confirmTwoFactor(person.id, String(form.get("code") ?? ""));
+    return { codes: recoveryCodes };
+  } catch (e) {
+    if (e instanceof UserError) return { error: e.message };
+    throw e;
+  }
+}
+
+export async function renewRecoveryCodesAction(_: TwoFactorState): Promise<TwoFactorState> {
+  const person = await requireUser();
+  try {
+    return { codes: (await twoFactor.renewRecoveryCodes(person.id)).recoveryCodes };
+  } catch (e) {
+    if (e instanceof UserError) return { error: e.message };
+    throw e;
+  }
+}
+
+export async function disableTwoFactorAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const person = await requireUser();
+  const r = await attempt(() => twoFactor.disableTwoFactor(person.id, String(form.get("password") ?? "")).then(() => undefined), "Two-factor sign-in is off.");
+  revalidatePath("/settings");
+  return r;
+}
+
+/** Owner: require two-factor sign-in for everyone in the workspace, or stop. */
+export async function requireTwoFactorAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ owner: true });
+  const on = form.get("on") === "1";
+  const r = await attempt(() => twoFactor.setRequireTwoFactor(userId, on).then(() => undefined), on ? "Required. Anyone without it sets it up at their next page." : "No longer required.");
+  revalidatePath("/settings");
+  return r;
+}
+
+/** Owner: clear a teammate's two-factor sign-in after they lost their phone and their codes. */
+export async function resetTeammateTwoFactorAction(memberId: string) {
+  const { userId } = await seated({ owner: true });
+  await twoFactor.resetTeammateTwoFactor(userId, memberId);
+  revalidatePath("/settings");
 }
 
 /**
@@ -135,6 +210,13 @@ export async function resetPassword(_: ActionState, form: FormData): Promise<Act
     userId = (await users.resetPassword(String(form.get("token") ?? ""), password)).userId;
   });
   if (r?.error) return r;
+  // A reset link proves the email, not the phone: someone with two-factor on still gives a code.
+  const status = await twoFactor.twoFactorStatus(userId);
+  if (status.on) {
+    const c = await twoFactor.startChallenge(userId);
+    await setChallengeCookie(c.token, c.minutes);
+    redirect("/login/code");
+  }
   await createSession(userId);
   redirect("/jobs");
 }

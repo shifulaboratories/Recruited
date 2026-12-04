@@ -65,7 +65,8 @@ src/lib/provenance.ts       Origin classification and style signals. Pure.
 src/lib/team.ts             The four roles and which tools each gets. Pure.
 src/lib/starters.ts         Role starters: description, form, rubric, boards. Pure; no pay, no must-haves.
 src/lib/data/               jobs, listings, forms, applications, public, connections, users, team,
-                            activity (what MCP calls changed, for Jobs), reports (from StageChange),
+                            activity (what MCP calls changed, for Jobs), two-factor (sign-in codes;
+                            no tool on purpose), reports (from StageChange),
                             transfer (workspace backup; COVERAGE names every model, so a new one
                             fails the typecheck until decided).
 src/lib/mcp/tools.ts        Every tool and prompt.

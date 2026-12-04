@@ -36,6 +36,7 @@ export const COVERAGE: Record<Prisma.ModelName, Coverage> = {
   Invite: "skipped: an invite is a one-time credential",
   Session: "skipped: a sign-in is a credential",
   PasswordReset: "skipped: a reset link is a credential",
+  LoginChallenge: "skipped: half a sign-in is a credential",
   Connection: "skipped: a Claude connection URL is a credential; connect again",
   Mailbox: "skipped: it holds the mailbox password; connect it again in Settings",
   RateHit: "skipped: instance housekeeping",

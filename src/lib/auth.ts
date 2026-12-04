@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { hashToken } from "@/lib/ids";
 import { publicAddress } from "@/lib/data/settings";
 import { seatFor, type Seat } from "@/lib/data/team";
+import { mustSetUp } from "@/lib/data/two-factor";
 
 export const SESSION_COOKIE = "recruited_session";
 /**
@@ -31,6 +32,27 @@ export async function createSession(userId: string) {
     path: "/",
     expires: new Date(now + MAX_DAYS * DAY),
   });
+}
+
+/** The second half of a two-factor sign-in, held between the password and the code. */
+export const CHALLENGE_COOKIE = "recruited_2fa";
+
+export async function setChallengeCookie(token: string, minutes: number) {
+  (await cookies()).set(CHALLENGE_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/login",
+    maxAge: minutes * 60,
+  });
+}
+
+export async function challengeToken() {
+  return (await cookies()).get(CHALLENGE_COOKIE)?.value ?? null;
+}
+
+export async function clearChallengeCookie() {
+  (await cookies()).delete({ name: CHALLENGE_COOKIE, path: "/login" });
 }
 
 export async function destroySession() {
@@ -73,6 +95,8 @@ export async function requireUser() {
  */
 export async function requireSeat(): Promise<{ person: User; workspace: User; seat: Seat; userId: string }> {
   const person = await requireUser();
+  // A workspace that requires two-factor sign-in lets nobody in without it; /two-factor sets it up.
+  if (await mustSetUp(person)) redirect("/two-factor");
   const seat = await seatFor(person);
   const workspace = seat.userId === person.id ? person : await db.user.findUnique({ where: { id: seat.userId } });
   if (!workspace) redirect("/login");

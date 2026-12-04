@@ -271,24 +271,25 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
       <div className="grid lg:grid-cols-2 gap-6 items-start">
         <section>
           <SectionHead title="Forms" count={job.forms.length} />
-          {job.forms.length === 0 ? (
-            <div className="card p-5">
-              <EditableForm jobId={job.id} formId={null} questions={[]} canEdit={full}>
-                <p className="text-rt-muted">No application form yet, so the apply page asks only for a name and email.</p>
-              </EditableForm>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {job.forms.map((f) => {
-                const questions = readQuestions(f.questions);
-                return (
-                  <div key={f.id} className="card p-5">
+          {/*
+            One list, keyed so the application form keeps its place: when the first save
+            makes it, the editor stays mounted and can say it saved, instead of being
+            swapped for a new card mid-save.
+          */}
+          <div className="space-y-3">
+            {(job.forms.some((f) => f.kind === "APPLICATION") ? job.forms : [null, ...job.forms]).map((f) => {
+              const questions = f ? readQuestions(f.questions) : [];
+              return (
+                <div key={!f || f.kind === "APPLICATION" ? "application" : f.id} className="card p-5">
+                  {f ? (
                     <div className="flex items-center gap-2 mb-3">
                       <Icon name="form" size={15} className="text-rt-faint" />
                       <span className="font-medium flex-1">{f.name}</span>
                       <span className="chip chip-mono">{f.kind.toLowerCase()}</span>
                     </div>
-                    <EditableForm jobId={job.id} formId={f.id} questions={questions} canEdit={full}>
+                  ) : null}
+                  <EditableForm jobId={job.id} formId={f?.id ?? null} questions={questions} canEdit={full}>
+                    {f ? (
                       <ol className="space-y-2">
                         {questions.map((q, qi) => (
                           <li key={q.id} className="flex gap-3 text-[13px]">
@@ -302,12 +303,14 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
                           </li>
                         ))}
                       </ol>
-                    </EditableForm>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                    ) : (
+                      <p className="text-rt-muted">No application form yet, so the apply page asks only for a name and email.</p>
+                    )}
+                  </EditableForm>
+                </div>
+              );
+            })}
+          </div>
         </section>
 
         <section className="space-y-6">
