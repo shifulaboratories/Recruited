@@ -37,6 +37,7 @@
   "license": "AGPL-3.0-only",
   "description": "An applicant tracking system you run from a conversation: listings for every board, forms that know how an answer was written, and Claude over MCP.",
   "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
     "playwright": "1.63.0"
   }
 }

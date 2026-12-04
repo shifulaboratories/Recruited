@@ -23,6 +23,10 @@ says so.
 - Jobs shows the last 90 days: how far people get, where they wait, time to hire and
   where people come from. Ask Claude (`hiring_report`) for one role or another window.
   Stage moves are recorded from this release on, so earlier moves aren't timed.
+- The apply form works better with a screen reader: every question names its field,
+  errors are tied to the field they're about and read out, and a failed send moves
+  focus to the first one. Faint text and the primary button's hover meet WCAG AA
+  contrast. The browser tests now run axe against a form with every kind of question.
 
 ## 0.2.0 — 4 December 2026
 
