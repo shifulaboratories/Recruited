@@ -62,7 +62,6 @@ export async function overLimit(request: Request, route: Route, target: string):
   const window = new Date(now - (now % HOUR));
   try {
     const [one, all] = await Promise.all([bump(hash(address, route, target), window), bump(hash(address, "*"), window)]);
-    if (Math.random() < 0.02) await db.rateHit.deleteMany({ where: { window: { lt: new Date(now - 24 * HOUR) } } });
     return one > LIMITS.perTarget || all > LIMITS.perAddress;
   } catch (e) {
     console.error("[ratelimit] count failed", e);

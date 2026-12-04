@@ -64,6 +64,7 @@ const teamData = await load("data/team.ts");
 const teamRules = await load("team.ts");
 const connectionsData = await load("data/connections.ts");
 const settingsData = await load("data/settings.ts");
+const scheduledData = await load("data/scheduled.ts");
 const authLib = await load("auth.ts");
 
 const BASE = "http://probe.invalid";
@@ -489,6 +490,40 @@ try {
     ok((await publicData.publicApplicantStatus("scr_nobody")) === null, "an unknown token opens a page");
     await appsData.archiveApplication(a.id, r.applicationId);
     ok((await publicData.publicApplicantStatus(token)) === null, "an archived application's page still opens");
+  });
+
+  await check("a receipt the mail server refused is tried again by the loop, three times at most, and a person's draft never", async () => {
+    const box = await db.mailbox.findUnique({ where: { userId: a.id } });
+    await db.mailbox.update({ where: { userId: a.id }, data: { port: 1 } });
+    const r = await publicData.submitApplication(slug, payload("Rex Retry", `rex-${stamp}@probe.invalid`, "Yes"));
+    await mailboxData.sendReceipt(r.userId, r.applicationId);
+    const held = await db.message.findFirst({ where: { applicationId: r.applicationId, kind: "RECEIPT" } });
+    ok(held.status === "DRAFT" && held.sendError && held.attempts === 1, `a refused receipt is ${held.status}, try ${held.attempts}`);
+    const draft = await call("save_message", a, { application_id: r.applicationId, kind: "OTHER", body: "A person's own draft." });
+    await db.message.update({ where: { id: draft.id ?? draft.message?.id }, data: { sendError: "refused once" } });
+    await db.mailbox.update({ where: { userId: a.id }, data: { port: box.port } });
+    const before = smtp.received.length;
+    const done = await mailboxData.retryReceipts();
+    ok(done.sent >= 1 && (await db.message.findUnique({ where: { id: held.id } })).status === "SENT", "the retry didn't send the receipt");
+    ok(smtp.received.length === before + done.sent, "the retry sent something else");
+    ok((await db.message.findUnique({ where: { id: draft.id ?? draft.message?.id } })).status === "DRAFT", "the retry sent a person's draft");
+    await db.message.update({ where: { id: held.id }, data: { status: "DRAFT", sendError: "x", attempts: mailboxData.RECEIPT_TRIES } });
+    const again = smtp.received.length;
+    await mailboxData.retryReceipts();
+    ok(smtp.received.length === again, "a receipt was tried a fourth time");
+    await db.message.update({ where: { id: held.id }, data: { status: "SENT" } });
+  });
+
+  await check("the background loop runs each job once per period, however often it ticks", async () => {
+    await db.setting.deleteMany({ where: { key: { startsWith: "loop." } } });
+    const now = new Date();
+    const first = await scheduledData.runDue(now);
+    ok("retention" in first && "receipts" in first && "prune" in first, `the first tick ran ${Object.keys(first)}`);
+    ok(Object.keys(await scheduledData.runDue(new Date(now.getTime() + 60_000))).length === 0, "a tick a minute later ran something again");
+    const later = await scheduledData.runDue(new Date(now.getTime() + 16 * 60_000));
+    ok(Object.keys(later).join() === "receipts", `sixteen minutes later it ran ${Object.keys(later)}`);
+    await db.setting.deleteMany({ where: { key: { startsWith: "loop." } } });
+    ok(systemData.newerThan("0.10.0", "0.9.9") && !systemData.newerThan("0.2.0", "0.2.0") && !systemData.newerThan("junk", "0.1.0"), "release versions compare wrong");
   });
 
   await check("with receipts off, someone who applies gets nothing", async () => {

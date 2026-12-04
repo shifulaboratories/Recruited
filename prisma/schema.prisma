@@ -495,6 +495,9 @@ model Message {
   sentVia       String        @default("")
   /// Why the last send from the mailbox failed, if it did. Cleared on success.
   sendError     String        @default("")
+  /// How many times Recruited tried to send it from the mailbox by itself. Only
+  /// receipts are retried, three tries at most, by the background loop.
+  attempts      Int           @default(0)
   sentAt        DateTime?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt

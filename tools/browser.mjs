@@ -70,7 +70,19 @@ if ((await db.user.count()) > 0) {
 
 // --- The server ------------------------------------------------------------
 let output = "";
-const server = spawn("npx", ["next", "start", "-p", String(PORT)], { cwd: root, env: { ...process.env, NODE_ENV: "production" }, stdio: ["ignore", "pipe", "pipe"] });
+const server = spawn("npx", ["next", "start", "-p", String(PORT)], {
+  cwd: root,
+  env: { ...process.env, NODE_ENV: "production" },
+  stdio: ["ignore", "pipe", "pipe"],
+  // Its own process group, so stopping it stops next-server under npx too.
+  detached: true,
+});
+const stop = () => {
+  try {
+    process.kill(-server.pid, "SIGTERM");
+  } catch {}
+};
+process.on("exit", stop);
 server.stdout.on("data", (d) => (output += d));
 server.stderr.on("data", (d) => (output += d));
 const code = await new Promise((resolve, reject) => {
@@ -82,6 +94,7 @@ const code = await new Promise((resolve, reject) => {
       resolve(m[1]);
     } else if (Date.now() - started > 60_000) {
       clearInterval(tick);
+      stop();
       reject(new Error(`the server printed no setup code in 60 s:\n${output}`));
     }
   }, 200);
@@ -198,7 +211,7 @@ try {
   });
 } finally {
   await browser.close();
-  server.kill("SIGTERM");
+  stop();
   if (owner) await db.user.delete({ where: { id: owner.id } }).catch(() => {});
   await db.setting.deleteMany({ where: { key: { in: ["setup.codeHash", "instance.publicUrl"] } } });
   await db.rateHit.deleteMany({});
