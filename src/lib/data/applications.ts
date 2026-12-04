@@ -173,11 +173,22 @@ function rollup(answers: { origin: Origin; styleScore: number; value: string; te
   return r;
 }
 
-export async function listApplications(
-  userId: string,
-  opts: { jobId?: string; jobIds?: string[]; stage?: Stage; listingId?: string; qualified?: boolean; tier?: Tier; sort?: "newest" | "tier"; limit?: number } = {},
-) {
-  const where: Prisma.ApplicationWhereInput = {
+export type ApplicationListOptions = {
+  jobId?: string;
+  jobIds?: string[];
+  stage?: Stage;
+  listingId?: string;
+  qualified?: boolean;
+  tier?: Tier;
+  /** Part of a name, an email or a job title, any case. */
+  search?: string;
+  sort?: "newest" | "tier";
+  limit?: number;
+};
+
+function listWhere(userId: string, opts: ApplicationListOptions): Prisma.ApplicationWhereInput {
+  const q = opts.search?.trim().slice(0, 100);
+  return {
     userId,
     archivedAt: null,
     job: { archivedAt: null },
@@ -185,21 +196,53 @@ export async function listApplications(
     ...(opts.stage ? { stage: opts.stage } : {}),
     ...(opts.listingId ? { listingId: opts.listingId } : {}),
     ...(opts.qualified !== undefined ? { qualified: opts.qualified } : {}),
-    // A decided tier wins; a proposal counts only where nobody has decided.
-    ...(opts.tier ? { OR: [{ tier: opts.tier }, { tier: null, proposedTier: opts.tier }] } : {}),
+    AND: [
+      // A decided tier wins; a proposal counts only where nobody has decided.
+      ...(opts.tier ? [{ OR: [{ tier: opts.tier }, { tier: null, proposedTier: opts.tier }] }] : []),
+      ...(q
+        ? [
+            {
+              OR: [
+                { candidate: { name: { contains: q, mode: "insensitive" as const } } },
+                { candidate: { email: { contains: q, mode: "insensitive" as const } } },
+                { job: { title: { contains: q, mode: "insensitive" as const } } },
+              ],
+            },
+          ]
+        : []),
+    ],
   };
+}
+
+function listOrder(sort: ApplicationListOptions["sort"]): Prisma.ApplicationOrderByWithRelationInput[] {
+  return sort === "tier"
+    ? [
+        { tier: { sort: "asc", nulls: "last" } },
+        { proposedTier: { sort: "asc", nulls: "last" } },
+        { proposedRank: { sort: "asc", nulls: "last" } },
+        { createdAt: "desc" },
+        { id: "asc" },
+      ]
+    : [{ createdAt: "desc" }, { id: "asc" }];
+}
+
+/**
+ * The applicants before and after this one in a list with these options, for
+ * stepping through a review with J and K. Ids only, at most the first 500.
+ */
+export async function applicationNeighbors(userId: string, applicationId: string, opts: ApplicationListOptions = {}) {
+  const ids = (await db.application.findMany({ where: listWhere(userId, opts), orderBy: listOrder(opts.sort), take: 500, select: { id: true } })).map((r) => r.id);
+  const i = ids.indexOf(applicationId);
+  if (i < 0) return { prev: null, next: null, position: null, count: ids.length };
+  return { prev: ids[i - 1] ?? null, next: ids[i + 1] ?? null, position: i + 1, count: ids.length };
+}
+
+export async function listApplications(userId: string, opts: ApplicationListOptions = {}) {
+  const where = listWhere(userId, opts);
   const total = await db.application.count({ where });
   const rows = await db.application.findMany({
     where,
-    orderBy:
-      opts.sort === "tier"
-        ? [
-            { tier: { sort: "asc", nulls: "last" } },
-            { proposedTier: { sort: "asc", nulls: "last" } },
-            { proposedRank: { sort: "asc", nulls: "last" } },
-            { createdAt: "desc" },
-          ]
-        : { createdAt: "desc" },
+    orderBy: listOrder(opts.sort),
     take: Math.min(opts.limit ?? 100, 500),
     include: {
       candidate: { select: { name: true, email: true } },

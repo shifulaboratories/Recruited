@@ -453,7 +453,7 @@ export const TOOLS: McpTool[] = [
     title: "List applications",
     description:
       "Applicants, newest first, one row each: job, stage, tier (decided and proposed), where they came from, whether they met the must-haves, and a provenance roll-up of their written answers (how many typed, pasted, injected, and likely written with AI). " +
-      "Use it for 'who applied this week', 'who's waiting in NEW'. Read get_application before judging anyone. Capped at 100 unless you raise limit; the result says the total.",
+      "Use it for 'who applied this week', 'who's waiting in NEW', or to find someone by name or email with search. Read get_application before judging anyone. Capped at 100 unless you raise limit; the result says the total.",
     inputSchema: object({
       job_id: str("Only this job."),
       stage: oneOf(STAGE_VALUES, "Only this stage."),
@@ -461,6 +461,7 @@ export const TOOLS: McpTool[] = [
       qualified: bool("true: only those who met every knockout; false: only those who missed one."),
       tier: oneOf(TIER_VALUES, "Only this tier: the person's decision, or the proposal where they haven't decided."),
       sort: oneOf(["newest", "tier"], "newest (default), or tier: decided A first, then proposals, by rank."),
+      search: str("Part of a name, an email address or a job title; case doesn't matter."),
       limit: num("Rows to return, up to 500."),
     }),
     annotations: READ,
@@ -473,6 +474,7 @@ export const TOOLS: McpTool[] = [
         qualified: typeof args.qualified === "boolean" ? args.qualified : undefined,
         tier: s(args, "tier") as Tier | undefined,
         sort: s(args, "sort") as "newest" | "tier" | undefined,
+        search: s(args, "search"),
         limit: n(args, "limit"),
       }),
   },

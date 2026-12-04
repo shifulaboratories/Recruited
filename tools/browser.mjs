@@ -17,7 +17,8 @@
  *   - an answer typed on the public apply page is recorded as TYPED, and one
  *     pasted is recorded as PASTED, with the pasted share;
  *   - a second application from the same email is refused;
- *   - sign-in works, and every Settings tab renders without a console error.
+ *   - sign-in works; a search narrows Applicants, and J and K walk from one applicant to
+ *     the next; every Settings tab renders without a console error.
  *
  * Everything it makes is deleted in `finally`.
  */
@@ -206,7 +207,7 @@ try {
     await p.close();
   });
 
-  await check("sign-in works and every Settings tab renders", async () => {
+  await check("sign-in works, Applicants search narrows the list, J and K walk it, and every Settings tab renders", async () => {
     const fresh = await browser.newContext();
     const p = await fresh.newPage();
     p.on("console", (m) => {
@@ -217,6 +218,17 @@ try {
     await p.fill("input[name=password]", password);
     await p.click("button:has-text('Sign in')");
     await p.waitForURL("**/jobs");
+    await p.goto(`${BASE}/applications?q=${encodeURIComponent(`pasted-${stamp}`)}`);
+    ok((await p.locator("a[href^='/applications/']").count()) === 1, "a search by email doesn't narrow Applicants to one");
+    await p.goto(`${BASE}/applications`);
+    await p.locator("a[href^='/applications/']").first().click();
+    await p.getByText(/^1 of 3$/).waitFor();
+    const first = p.url();
+    await p.keyboard.press("j");
+    await p.getByText(/^2 of 3$/).waitFor();
+    ok(p.url() !== first, "J didn't move to the next applicant");
+    await p.keyboard.press("k");
+    await p.getByText(/^1 of 3$/).waitFor();
     for (const tab of ["claude", "company", "mailbox", "team", "account", "advanced"]) {
       await p.goto(`${BASE}/settings?tab=${tab}`);
       const heading = (await p.textContent("h1"))?.trim().toLowerCase();
