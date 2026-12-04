@@ -285,6 +285,13 @@ export async function setTier(applicationId: string, tier: Tier | null) {
   revalidatePath(`/jobs/${a.jobId}`);
 }
 
+export async function restoreTierAction(applicationId: string, was: { tier: Tier | null; reason: string; by: string }) {
+  const { userId } = await seated({ applicationId });
+  const a = await applications.restoreTier(userId, applicationId, was);
+  revalidatePath(`/applications/${applicationId}`);
+  revalidatePath(`/jobs/${a.jobId}`);
+}
+
 export async function acceptProposal(applicationId: string) {
   const { userId } = await seated({ applicationId });
   const a = await applications.acceptProposal(userId, applicationId);

@@ -5,6 +5,7 @@ import { useOptimistic, useTransition } from "react";
 import type { Stage } from "@prisma/client";
 import { moveStage } from "@/server/actions";
 import { Avatar } from "@/components/ui";
+import { useUndo } from "@/components/undo";
 import { ProvenanceBar, STAGE_LABEL, STAGE_TONE, TierChip, tierTone } from "@/components/provenance";
 import type { ProvenanceRollup } from "@/lib/data/applications";
 import type { Step } from "@/lib/steps";
@@ -36,20 +37,25 @@ export function Board({ cards, steps }: { cards: BoardCard[]; steps: Step[] }) {
     state.map((c) => (c.id === m.id ? { ...c, stage: m.step.stage, stepId: m.step.id } : c)),
   );
 
+  const [toast, offerUndo] = useUndo();
+
   function drop(e: React.DragEvent, step: Step) {
     e.preventDefault();
     e.currentTarget.removeAttribute("data-over");
     const id = e.dataTransfer.getData("text/plain");
     const card = view.find((c) => c.id === id);
     if (!card || card.stepId === step.id) return;
+    const from = steps.find((s) => s.id === card.stepId);
     start(async () => {
       move({ id, step });
       await moveStage(id, step.stage, step.id);
+      if (from) offerUndo(`Moved ${card.candidate} to ${step.label}.`, () => moveStage(id, from.stage, from.id));
     });
   }
 
   return (
     <div className="-mx-4 sm:mx-0 overflow-x-auto pb-2" aria-busy={pending}>
+      {toast}
       <div className="grid grid-flow-col auto-cols-[minmax(210px,1fr)] gap-3 px-4 sm:px-0 min-w-max xl:min-w-0">
         {steps.map((s, si) => {
           const col = view.filter((c) => c.stepId === s.id);

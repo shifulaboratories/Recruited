@@ -350,6 +350,15 @@ try {
     ok((await db.application.findUnique({ where: { id: app } })).tier === "A", "set_tier did not decide");
   });
 
+  await check("Undo after a tier click puts back the tier, its reason and who decided", async () => {
+    await appsData.setTier(a.id, app, "C", "", "app");
+    await appsData.restoreTier(a.id, app, { tier: "A", reason: "Agreed.", by: "mcp" });
+    const back = await db.application.findUnique({ where: { id: app } });
+    ok(back.tier === "A" && back.tierReason === "Agreed." && back.tierBy === "mcp", `restored ${back.tier} "${back.tierReason}" by ${back.tierBy}`);
+    await refuses(appsData.restoreTier(b.id, app, { tier: "C", reason: "", by: "app" }));
+    ok((await db.application.findUnique({ where: { id: app } })).tier === "A", "another workspace restored A's tier");
+  });
+
   await check("applicants, notes, stages and imports", async () => {
     const added = await call("add_applicant", a, { job_id: job.id, name: "Cy Probe", email: `cy-${stamp}@probe.invalid`, source: "referral" });
     await call("add_note", a, { application_id: added.applicationId, body: "Met at a meetup." });
