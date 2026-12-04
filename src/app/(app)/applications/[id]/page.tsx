@@ -6,6 +6,7 @@ import { ROLE_LABEL, seesEverything } from "@/lib/team";
 import { listReferences } from "@/lib/data/references";
 import { applicationNeighbors, getApplication, TIERS } from "@/lib/data/applications";
 import { KeyNav } from "@/components/key-nav";
+import { DecisionBar } from "@/components/decision-bar";
 import { boardByKey } from "@/lib/boards";
 import { filePath } from "@/lib/data/uploads";
 import type { StyleSignal } from "@/lib/provenance";
@@ -24,7 +25,6 @@ import {
   shareApplicantAction,
   toggleProbe,
   markMessageSent,
-  moveStage,
   recordOfferAction,
   saveMessageDraft,
   sendMessageAction,
@@ -36,7 +36,7 @@ import { ActionForm, AskClaude, CopyButton, DateTimeInput, LocalTime } from "@/c
 import { interviewsAndOffers } from "@/lib/data/interviews";
 import { OFFER_TERM_LABEL, RECOMMENDATION_LABEL, RECOMMENDATIONS } from "@/lib/scorecards";
 import { KIND_LABEL, MAILTO_SAFE_LENGTH, MESSAGE_KINDS, mailtoLink } from "@/lib/messages";
-import { ArrivalBar, OriginBadge, ProvenanceBar, QualifiedChip, STAGE_LABEL, STAGE_TONE, StyleBadge, TierChip, tierTone } from "@/components/provenance";
+import { ArrivalBar, OriginBadge, ProvenanceBar, QualifiedChip, StyleBadge, TierChip, tierTone } from "@/components/provenance";
 import { Avatar, Icon, SectionHead } from "@/components/ui";
 import { RecordedVideo } from "@/components/video-answer";
 import { getMailbox } from "@/lib/data/mailbox";
@@ -130,34 +130,25 @@ export default async function ApplicationPage({ params, searchParams }: { params
           <TierChip tier={a.effectiveTier} proposal={a.tierIsProposal} rank={a.proposal?.rank} />
           <QualifiedChip qualified={a.qualified} />
         </div>
-        <div className="basis-full">
-          <div className="seg" role="group" aria-label="Stage">
-            {a.jobSteps.map((s) => (
-              <form key={s.id} action={moveStage.bind(null, a.id, s.stage, s.id)}>
-                <button aria-pressed={a.stepId === s.id} className="inline-flex items-center gap-1.5" style={{ ["--tone" as string]: STAGE_TONE[s.stage] }}>
-                  {a.stepId === s.id && <span className="dot" />}
-                  {s.label}
-                </button>
-              </form>
-            ))}
-          </div>
-        </div>
       </header>
+
+      <DecisionBar
+        applicationId={a.id}
+        name={a.candidate.name}
+        steps={a.jobSteps}
+        stepId={a.stepId}
+        tier={a.tier}
+        tierReason={a.tierReason}
+        tierBy={a.tierBy}
+        canMessage={full}
+      />
 
       <div className="grid lg:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
       <aside className="space-y-4 lg:sticky lg:top-6 lg:order-2">
         <section className="card rise p-5 space-y-3" style={{ ["--i" as string]: 1 }}>
           <div className="flex items-center gap-2">
             <h2 className="h-section flex-1">Tier</h2>
-            <div className="seg" role="group" aria-label="Tier">
-              {TIERS.map((t) => (
-                <form key={t} action={setTier.bind(null, a.id, t)}>
-                  <button aria-pressed={a.tier === t} className="w-8" style={a.tier === t ? { color: tierTone(t) } : undefined}>
-                    {t}
-                  </button>
-                </form>
-              ))}
-            </div>
+            <TierChip tier={a.effectiveTier} proposal={a.tierIsProposal} rank={a.proposal?.rank} />
           </div>
           <p className="text-[12px] text-rt-faint">
             {a.tier ? `Decided${a.tierBy === "mcp" ? " through Claude" : ""}. ` : "Not decided yet. "}A: worth a call this week. B: if the A&apos;s run out. C: not this time.
@@ -352,7 +343,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
         );
       })}
 
-      <section className="space-y-3">
+      <section id="interviews" className="space-y-3 scroll-mt-16">
         <div className="flex flex-wrap items-baseline gap-x-3">
           <h2 className="h-section">Interviews</h2>
           {io.panel.scorecards > 0 && (
@@ -363,7 +354,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
             </span>
           )}
         </div>
-        {io.interviews.length === 0 && <p className="card p-5 text-rt-muted">No interviews yet. Ask Claude to schedule one, or add it below.</p>}
+        {io.interviews.length === 0 && <p className="text-[13px] text-rt-faint">No interviews yet. Ask Claude to schedule one, or add it below.</p>}
         {io.interviews.map((iv) => (
           <div key={iv.id} className={`card p-5 space-y-3 ${iv.status === "CANCELLED" ? "opacity-60" : ""}`}>
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -524,7 +515,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
           <h2 className="h-section">References</h2>
           <span className="text-xs text-rt-faint">Four short questions on a link. Nothing is sent from here.</span>
         </div>
-        {refs.length === 0 && <p className="card p-5 text-rt-muted">No references yet. Ask Claude to request one, or add a referee below.</p>}
+        {refs.length === 0 && <p className="text-[13px] text-rt-faint">No references yet. Ask Claude to request one, or add a referee below.</p>}
         {refs.map((r) => (
           <div key={r.id} className="card p-5 space-y-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -569,7 +560,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
 
       <section className="space-y-3">
         <h2 className="h-section">Offer</h2>
-        {!latestOffer && <p className="card p-5 text-rt-muted">No offer yet.</p>}
+        {!latestOffer && <p className="text-[13px] text-rt-faint">No offer yet.</p>}
         {[...io.offers].reverse().map((o) => {
           const latest = o.id === latestOffer?.id;
           return (
@@ -650,7 +641,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
         </details>
       </section>
 
-      <section className="space-y-3">
+      <section id="messages" className="space-y-3 scroll-mt-16">
         <div className="flex flex-wrap items-baseline gap-x-3">
           <h2 className="h-section">Messages</h2>
           <span className="text-xs text-rt-faint">
@@ -659,7 +650,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
               : "Open a draft in your own email, send it there, then mark it sent. Connect a mailbox in Settings to send from here."}
           </span>
         </div>
-        {a.messages.length === 0 && <p className="card p-5 text-rt-muted">Nothing sent yet. Ask Claude to draft a screening invite, an interview invite or a rejection, or write one below.</p>}
+        {a.messages.length === 0 && <p className="text-[13px] text-rt-faint">Nothing sent yet. Ask Claude to draft a screening invite, an interview invite or a rejection, or write one below.</p>}
         {a.messages.map((m) => {
           const mailto = mailtoLink(a.candidate.email, m.subject, m.body);
           const draft = m.status === "DRAFT";

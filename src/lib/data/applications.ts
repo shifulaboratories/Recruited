@@ -419,6 +419,26 @@ export async function proposeTiers(
  * The person's decision. Pass null to clear it, which makes the proposal (if
  * any) the effective tier again.
  */
+/** Put a tier back exactly as it was, reason and author included: the app's Undo after a tier click. */
+export async function restoreTier(
+  userId: string,
+  applicationId: string,
+  was: { tier: Tier | null; reason: string; by: string },
+) {
+  const a = await requireApplication(userId, applicationId);
+  if (was.tier !== null && !TIERS.includes(was.tier)) throw new UserError("tier is A, B or C.");
+  if (was.tier === null) return db.application.update({ where: { id: a.id }, data: { tier: null, tierReason: "", tierBy: "", tierAt: null } });
+  return db.application.update({
+    where: { id: a.id },
+    data: {
+      tier: was.tier,
+      tierReason: was.reason.slice(0, 2000),
+      tierBy: was.by === "mcp" ? "mcp" : "app",
+      tierAt: new Date(),
+    },
+  });
+}
+
 export async function setTier(userId: string, applicationId: string, tier: Tier | null, reason: string, by: "app" | "mcp") {
   const a = await requireApplication(userId, applicationId);
   if (tier !== null && !TIERS.includes(tier)) throw new UserError("tier is A, B or C.");

@@ -18,7 +18,8 @@
  *     pasted is recorded as PASTED, with the pasted share;
  *   - a second application from the same email is refused;
  *   - sign-in works; a search narrows Applicants, and J and K walk from one applicant to
- *     the next; every Settings tab renders without a console error.
+ *     the next; a tier click and a stage move on the decision bar both undo; every
+ *     Settings tab renders without a console error.
  *
  * Everything it makes is deleted in `finally`.
  */
@@ -207,7 +208,7 @@ try {
     await p.close();
   });
 
-  await check("sign-in works, Applicants search narrows the list, J and K walk it, and every Settings tab renders", async () => {
+  await check("sign-in works, Applicants search narrows the list, J and K walk it, the decision bar's tier and stage undo, and every Settings tab renders", async () => {
     const fresh = await browser.newContext();
     const p = await fresh.newPage();
     p.on("console", (m) => {
@@ -229,6 +230,21 @@ try {
     ok(p.url() !== first, "J didn't move to the next applicant");
     await p.keyboard.press("k");
     await p.getByText(/^1 of 3$/).waitFor();
+    const appId = p.url().split("/applications/")[1].split("?")[0];
+    const tierBefore = (await db.application.findUnique({ where: { id: appId } })).tier;
+    await p.locator("[aria-label=Tier] button", { hasText: "C" }).first().click();
+    await p.getByRole("button", { name: "Undo" }).waitFor();
+    ok((await db.application.findUnique({ where: { id: appId } })).tier === (tierBefore === "C" ? null : "C"), "the decision bar didn't set the tier");
+    await p.getByRole("button", { name: "Undo" }).click();
+    await p.getByRole("button", { name: "Undo" }).waitFor({ state: "detached" });
+    ok((await db.application.findUnique({ where: { id: appId } })).tier === tierBefore, "Undo didn't put the tier back");
+    const stageBefore = (await db.application.findUnique({ where: { id: appId } })).stage;
+    await p.selectOption("select[aria-label='Move to stage']", "SCREEN");
+    await p.getByRole("button", { name: "Undo" }).waitFor();
+    ok((await db.application.findUnique({ where: { id: appId } })).stage === "SCREEN", "the decision bar didn't move the stage");
+    await p.getByRole("button", { name: "Undo" }).click();
+    await p.getByRole("button", { name: "Undo" }).waitFor({ state: "detached" });
+    ok((await db.application.findUnique({ where: { id: appId } })).stage === stageBefore, "Undo didn't move them back");
     for (const tab of ["claude", "company", "mailbox", "team", "account", "advanced"]) {
       await p.goto(`${BASE}/settings?tab=${tab}`);
       const heading = (await p.textContent("h1"))?.trim().toLowerCase();
