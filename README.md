@@ -24,11 +24,11 @@ You tell Claude what you're hiring for. It writes the job, an application form, 
 - **Every day and at the end.** `daily_brief` says what needs you today, and the jobs screen shows the same list. `close_out_job` drafts a kind note to everyone still waiting when a role is filled. `share_applicant` makes a read-only link for someone without an account.
 - **A sample workspace** to look around before posting a real role, removed in one step without touching real data.
 - **Your team.** Invite the people you hire with as recruiter, hiring manager (only the jobs you give them) or interviewer (only the interviews they're on, and their own scorecard). Each signs in with their own password and connects their own Claude, which reaches only what their role does.
-- **49 MCP tools and 5 prompts** (`morning_brief`, `prepare_for_call`, `post_a_role`, `review_applicants`, `message_applicants`). The app has the screens a person needs to look and adjust: jobs, applicants, one applicant's answers, and Connect Claude.
+- **49 MCP tools and 5 prompts** (`morning_brief`, `prepare_for_call`, `post_a_role`, `review_applicants`, `message_applicants`). The app has the screens a person needs to look and adjust: jobs, applicants, one applicant's answers, and Settings.
 
 ## Connect your AI
 
-Sign in, open **Connect Claude**, copy the URL, and add it in Claude as a custom connector. Then: "I'm hiring an operations VA, full time, PHP 30–40k a month. Post it on OnlineJobs.ph and LinkedIn."
+Sign in, open **Settings**, copy the URL from the Claude tab, and add it in Claude as a custom connector. Then: "I'm hiring an operations VA, full time, PHP 30–40k a month. Post it on OnlineJobs.ph and LinkedIn."
 
 ## Running it locally
 
@@ -41,7 +41,7 @@ npx prisma migrate deploy
 npm run build && npm start
 ```
 
-`DATABASE_URL` is the only setting. On first start the server prints an owner email and password once; change both under Connect Claude → Your account.
+`DATABASE_URL` is the only setting. Open http://localhost:3000 and the setup screen makes your account; `npm run dev` skips the setup code that `npm start` prints to the terminal.
 
 ## Deploying it
 

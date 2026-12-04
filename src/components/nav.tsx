@@ -8,7 +8,7 @@ const ITEMS: { href: string; label: string; icon: IconName }[] = [
   { href: "/jobs", label: "Jobs", icon: "jobs" },
   { href: "/applications", label: "Applicants", icon: "people" },
   { href: "/interviews", label: "Your interviews", icon: "calendar" },
-  { href: "/settings", label: "Connect Claude", icon: "plug" },
+  { href: "/settings", label: "Settings", icon: "gear" },
 ];
 
 /** The app's places, the ones this role gets. The current one is lit; that's the only state here. */

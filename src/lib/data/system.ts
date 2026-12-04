@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { UserError } from "@/lib/data/errors";
-import { spamCheckStatus } from "@/lib/data/settings";
+import { addressWarning, publicAddress, spamCheckStatus } from "@/lib/data/settings";
 
 /**
  * The instance's own health: whether the database answers, which migration it
@@ -38,18 +38,20 @@ export async function instanceHealth(userId: string) {
   const migrations = await db.$queryRaw<{ migration_name: string; finished_at: Date | null }[]>`
     SELECT migration_name, finished_at FROM "_prisma_migrations" ORDER BY started_at DESC LIMIT 1`;
   const week = new Date(Date.now() - 7 * 86400_000);
-  const [users, jobs, applications, errorsThisWeek, recentErrors, spam] = await Promise.all([
+  const [users, jobs, applications, errorsThisWeek, recentErrors, spam, address] = await Promise.all([
     db.user.count(),
     db.job.count({ where: { archivedAt: null } }),
     db.application.count({ where: { archivedAt: null, job: { archivedAt: null } } }),
     db.errorEvent.count({ where: { createdAt: { gte: week } } }),
     db.errorEvent.findMany({ orderBy: { createdAt: "desc" }, take: 20, select: { where: true, message: true, createdAt: true } }),
     spamCheckStatus(),
+    publicAddress(),
   ]);
   return {
     database: { ok: true, roundTripMs: dbMs, latestMigration: migrations[0]?.migration_name ?? null, migrationFinished: !!migrations[0]?.finished_at },
     totals: { accounts: users, jobs, applications },
     spamCheck: spam.on ? "on" : "off",
+    publicAddress: { address, warning: address ? addressWarning(address) : "Not set: links use whatever address each request came in on." },
     errors: { lastSevenDays: errorsThisWeek, recent: recentErrors },
   };
 }
