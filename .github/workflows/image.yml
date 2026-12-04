@@ -6,15 +6,17 @@
 #
 # docker-compose.yml runs :latest, so upgrading is
 #   docker compose pull && docker compose up -d
-# Before pushing, the image is started against an empty Postgres and must
-# answer /api/health and an MCP request, so a broken image never reaches
-# :latest.
+# Before pushing, tools/image-test.sh starts the image with docker-compose.yml
+# on an empty Postgres; it must answer /api/health with every migration
+# applied, print a setup code, and list its tools over MCP, so a broken image
+# never reaches :latest. Pull requests run that test and push nothing.
 name: Image
 
 on:
   push:
     branches: [main]
     tags: ["v*"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -36,25 +38,18 @@ jobs:
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
 
-      - name: Smoke test on amd64
-        run: |
-          docker build -f docker/Dockerfile -t recruited:smoke .
-          docker network create smoke
-          docker run -d --name db --network smoke -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=recruited postgres:16
-          for i in $(seq 1 30); do docker exec db pg_isready -U postgres && break; sleep 2; done
-          docker run -d --name app --network smoke -p 3000:3000 -e DATABASE_URL=postgresql://postgres:pw@db:5432/recruited recruited:smoke
-          for i in $(seq 1 60); do curl -fsS localhost:3000/api/health && break; sleep 2; done
-          curl -fsS localhost:3000/api/health | grep '"migrations":"current"'
-          docker logs app 2>&1 | grep "setup code"
-          curl -fsS -o /dev/null -w '%{http_code}\n' localhost:3000/setup | grep 200
+      - name: Start it with compose on an empty database (amd64)
+        run: sh tools/image-test.sh
 
-      - uses: docker/login-action@v3
+      - if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - id: meta
+      - if: github.event_name != 'pull_request'
+        id: meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE }}
@@ -69,11 +64,13 @@ jobs:
             org.opencontainers.image.licenses=AGPL-3.0-only
 
       # Until the first v* tag, :latest follows main so compose has something to pull.
-      - id: first
+      - if: github.event_name != 'pull_request'
+        id: first
         run: |
           if git ls-remote --tags origin 'v*' | grep -q .; then echo "latest=" >> "$GITHUB_OUTPUT"; else echo "latest=${IMAGE}:latest" >> "$GITHUB_OUTPUT"; fi
 
-      - uses: docker/build-push-action@v6
+      - if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/Dockerfile

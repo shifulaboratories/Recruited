@@ -675,3 +675,27 @@ set cookies; the server enforces the idle rule from `Session.expiresAt`. Setting
 Account lists the person's sessions and signs out the rest. No tool: these are one
 person's browser sign-ins, and a password reset (which an assistant can start) already
 ends every session.
+
+## 4 Dec 2026: Move to…, lint, and the image on every PR
+
+The board's cards (3.5.2) became a div with a stretched link and a Move to… select above
+it, because a select inside a link is invalid and unreachable by keyboard. The move goes
+through the same `moveTo` as a drop, so it offers the same undo.
+
+Lint (3.6.2): eslint 9 flat config with `@next/eslint-plugin-next` and
+`eslint-plugin-react-hooks` 5, through typescript-eslint's parser, as devDependencies
+(only the gate runs it). Two findings on day one: no-page-custom-font, which is written
+for pages/_document and is off for the App Router root layout, and one stale
+eslint-disable. `next build` still skips lint, since a host's build has no devDependencies.
+
+Image (3.6.4): the smoke test that guarded publishing is now `tools/image-test.sh` and
+runs on pull requests too, through `docker-compose.yml` itself, and ends with an MCP
+tools/list through a connection row written into the fresh database (the server only
+sees a token hash, so that's what the setup screen would have made). This sandbox can't
+run `npm ci` inside a Docker build (its proxy), so the script's MCP half was checked
+against a local `next start`, and CI is its first full run.
+
+A note for whoever sees it again: PR 38's browser step failed once in CI, on the
+"Write the application form" click in the without-Claude check, and passed on its one
+re-run. It never failed in eight local runs, including one on a database the probe had
+just used, as CI does. If it recurs, capture the page's URL and h1 at the failure.

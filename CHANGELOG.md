@@ -48,6 +48,11 @@ says so.
 - Sign-ins renew as you use them and end after 14 days without use, or 90 days after
   you signed in. Settings, Account lists where you're signed in and can sign out
   everywhere else.
+- Every card on a job's board has a Move to… menu, so you can move someone without
+  dragging, from the keyboard too, and undo it like a drag.
+- For contributors: `npm run lint` (Next's rules and the rules of hooks) is in the
+  gate, and every pull request now builds the image, starts it with
+  `docker-compose.yml` on an empty database and lists its tools over MCP.
 
 ## 0.2.0 — 4 December 2026
 

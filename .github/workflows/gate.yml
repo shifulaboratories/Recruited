@@ -1,5 +1,5 @@
 # The gate from CLAUDE.md, on every pull request and every push to main:
-# typecheck, the pure rules, the probe against a throwaway Postgres, the
+# typecheck, lint, the pure rules, the probe against a throwaway Postgres, the
 # production build, and the browser tests against that build. Railway builds main the moment it lands, so this is the
 # last place a broken change can be stopped before a self-hoster pulls it.
 name: Gate
@@ -44,6 +44,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run lint
       - run: npm run check
       - run: npx prisma migrate deploy
       - run: npm run probe

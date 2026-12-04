@@ -84,6 +84,7 @@ docs/PLAN.md                What's built, what's next, open questions.
 
 ```bash
 npm run typecheck
+npm run lint      # eslint: Next's rules and the rules of hooks, no warnings allowed
 npm run check     # tools/rules.test.mjs: boards, forms, provenance (Node 22.18+), that the
                   # tool reference in docs/tools/ and the README's count are current, and that
                   # every tool named in tools/eval-cases.mjs exists
@@ -93,11 +94,16 @@ npm run browser   # tools/browser.mjs: setup, the apply page's recorder and Sett
                   # Chromium against that build, on a probe database with nobody on it
 ```
 
+`.github/workflows/image.yml` also runs `tools/image-test.sh` on every pull request: the
+image built and started with `docker-compose.yml` on an empty database, answering
+/api/health, printing a setup code and listing its tools over MCP. It needs Docker with
+network for `npm ci`, so it lives in CI rather than in the five above.
+
 The probe needs its own database (`createdb recruited_probe`, then
 `DATABASE_URL=…/recruited_probe npx prisma migrate deploy`) and refuses any other,
 because it creates and deletes accounts. It fails when a tool in `TOOLS` has no case,
 so a new tool gets one in the same commit, along with a cross-workspace line if it takes
-an id. `.github/workflows/gate.yml` runs all five on every pull request and on main.
+an id. `.github/workflows/gate.yml` runs all six on every pull request and on main.
 
 Migrations are additive within a minor version (0.2.x): new tables, new columns with
 defaults. A change that drops or renames something is announced in CHANGELOG.md one

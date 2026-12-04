@@ -371,6 +371,31 @@ try {
     await p.close();
   });
 
+  await check("a board card moves with its Move to… menu from the keyboard, and the move can be undone", async () => {
+    const ctx = await browser.newContext();
+    const pg = await ctx.newPage();
+    await pg.goto(`${BASE}/login`);
+    await pg.fill("input[name=email]", email);
+    await pg.fill("input[name=password]", password);
+    await pg.click("button:has-text('Sign in')");
+    await pg.waitForURL("**/jobs");
+    await pg.goto(`${BASE}/jobs/${job.id}`);
+    const menu = pg.locator("select[aria-label^='Move ']").first();
+    const who = (await menu.getAttribute("aria-label")).replace(/^Move | to$/g, "");
+    const app = await db.application.findFirst({ where: { jobId: job.id, candidate: { name: who } } });
+    await menu.focus();
+    const target = await menu.locator("option:not([disabled])").first().getAttribute("value");
+    await menu.selectOption(target);
+    await pg.getByRole("button", { name: "Undo" }).waitFor();
+    const moved = await db.application.findUnique({ where: { id: app.id } });
+    ok(moved.stage !== app.stage || moved.step !== app.step, "the menu didn't move them");
+    await pg.getByRole("button", { name: "Undo" }).click();
+    await pg.getByRole("button", { name: "Undo" }).waitFor({ state: "detached" });
+    const back = await db.application.findUnique({ where: { id: app.id } });
+    ok(back.stage === app.stage, `Undo left them in ${back.stage}`);
+    await ctx.close();
+  });
+
   await check("a sign-in renews on use, lapses when idle, and Sign out everywhere else ends the others", async () => {
     const signIn = async () => {
       const ctx = await browser.newContext();
