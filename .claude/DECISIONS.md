@@ -574,3 +574,24 @@ upgrades anything. CLAUDE.md now says migrations stay additive within a minor ve
 
 HTTPS for Compose is an overlay (docker-compose.https.yml) running Caddy with DOMAIN
 from .env: a fact about the host, so it doesn't break the one-variable rule.
+
+## 4 Dec 2026: workspace export and import
+
+`src/lib/data/transfer.ts`, after Hired's, with `COVERAGE` typed over `Prisma.ModelName`.
+Two calls differ from Hired. Import goes into an EMPTY workspace only (no jobs, archived
+or not) instead of merging by natural key: applicants don't have a natural key that
+survives (one email can apply to two jobs, and answers belong to a submission), and a
+restore that refuses is safer than one that guesses. Every row gets a new id, so a file
+restores on the instance that wrote it, but public addresses (listing and form slugs,
+screening, booking, reference and scorecard tokens, the careers slug) are kept when free,
+because the point of a move is that links already posted on boards keep working.
+Files ride along in the browser download as base64; the MCP export leaves their bytes
+out to stay small. Archived rows stay out (invariant 9). Teammates, connections and the
+mailbox are skipped as credentials. The restore is a POST route, not a server action,
+because a backup with files is bigger than an action takes; it checks Origin.
+
+## 4 Dec 2026: undo is a restore, not a tool
+
+Undo after a tier click puts back the tier with its reason and who decided it
+(`restoreTier`), because clearing a reason Claude wrote is the kind of silent loss the
+undo exists to prevent. It has no tool: an assistant sets the tier again.

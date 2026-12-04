@@ -19,6 +19,7 @@ import * as users from "@/lib/data/users";
 import * as settings from "@/lib/data/settings";
 import * as system from "@/lib/data/system";
 import * as team from "@/lib/data/team";
+import * as transfer from "@/lib/data/transfer";
 import { UserError } from "@/lib/data/errors";
 import { careersPath } from "@/lib/data/public";
 import { statusPath } from "@/lib/applicant-status";
@@ -1248,6 +1249,37 @@ export const TOOLS: McpTool[] = [
     inputSchema: object({}),
     annotations: READ,
     handler: (_args, ctx) => system.instanceHealth(ctx.userId),
+  },
+  {
+    name: "export_workspace",
+    title: "Export the whole workspace",
+    description:
+      "Reach for this when the person wants a backup, wants to move Recruited to another host, or asks whether they can get all their data out. Owner only. " +
+      "Returns every job, listing, form, applicant, answer (with how it arrived), note, message, interview, scorecard, offer and reference as one document that import_workspace takes back, with counts per kind and `excluded`, which names what a backup never carries (credentials such as connection URLs and the mailbox password, teammates' accounts, archived records). " +
+      "Uploaded files come out as names and sizes without their bytes, to keep the document small: tell the person the full backup with files is Settings, Advanced, Download a backup. counts_only returns just the counts. Read-only.",
+    inputSchema: object({ counts_only: bool("true: only the counts and what's excluded, with no records.") }),
+    annotations: READ,
+    handler: async (args, ctx) => {
+      const doc = await transfer.exportWorkspace(ctx.userId);
+      return args.counts_only === true ? { ...doc, data: {} } : doc;
+    },
+  },
+  {
+    name: "import_workspace",
+    title: "Restore a workspace export",
+    description:
+      "Put back a document export_workspace (or Settings, Advanced, Download a backup) wrote. Owner only. It goes into an EMPTY workspace only: if this one has any job, it refuses, so nothing is ever overwritten or doubled. " +
+      "Public links keep their address when it's free on this instance, so apply links already posted on boards keep working after a move; one that's taken gets a new address, counted in newAddresses. Teammates, the Claude connection and the mailbox aren't in a backup; say they need inviting and connecting again. " +
+      "ALWAYS run it with dry_run true first and read the report back (created per kind, newAddresses, filesMissing for files the document didn't carry), then run it for real.",
+    inputSchema: object(
+      {
+        document: { type: "object", description: "The whole export document, exactly as it was written.", additionalProperties: true },
+        dry_run: bool("true: check the file and count what would be written, writing nothing. Do this first."),
+      },
+      ["document"],
+    ),
+    annotations: ADD,
+    handler: async (args, ctx) => transfer.importWorkspace(ctx.userId, args.document, { dryRun: args.dry_run === true }),
   },
   {
     name: "get_password_reset_link",

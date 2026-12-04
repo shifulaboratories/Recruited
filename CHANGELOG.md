@@ -5,6 +5,19 @@ Upgrading is `docker compose pull && docker compose up -d` with Compose, or a re
 on Railway; migrations apply on start, and nothing here needs a step by hand unless it
 says so.
 
+## Unreleased
+
+- Find an applicant by name, email or role on Applicants, and step through them with
+  J and K, or Previous and Next.
+- An applicant's page opens with a bar for the tier and the stage that stays on screen.
+  A tier click or a stage move, there or on the board, can be undone for a few seconds.
+- Write and edit an application form in the app, make a listing from a job's page, and
+  give a new role its pay, type and place, without Claude.
+- An application in progress is kept on the applicant's device until they send it, so a
+  refresh or a dropped connection doesn't lose it. The apply page is shorter on phones.
+- Settings, Advanced, Download a backup: the whole workspace in one file, which you can
+  restore into an empty workspace on any instance. Apply links keep their address.
+
 ## 0.2.0 — 4 December 2026
 
 **First run**

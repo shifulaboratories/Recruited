@@ -65,6 +65,7 @@ const teamRules = await load("team.ts");
 const connectionsData = await load("data/connections.ts");
 const settingsData = await load("data/settings.ts");
 const scheduledData = await load("data/scheduled.ts");
+const transferData = await load("data/transfer.ts");
 const authLib = await load("auth.ts");
 
 const BASE = "http://probe.invalid";
@@ -930,6 +931,36 @@ try {
     const named = [...teamRules.OWNER_TOOLS, ...teamRules.SCOPED_TOOLS.HIRING_MANAGER, ...teamRules.SCOPED_TOOLS.INTERVIEWER];
     const unknown = named.filter((n) => !names.has(n));
     ok(!unknown.length, `src/lib/team.ts names tools that don't exist: ${unknown.join(", ")}`);
+  });
+
+  await check("a workspace export restores into an empty workspace, with its files, and nowhere else", async () => {
+    const counts = (await call("export_workspace", a, { counts_only: true })).counts;
+    ok(counts.Job >= 1 && counts.Application >= 2 && counts.Answer >= 1, `the export counted ${JSON.stringify(counts)}`);
+    const viaTool = await call("export_workspace", a, {});
+    ok(viaTool.data.Upload.length > 0 && viaTool.data.Upload.every((u) => !("data" in u)), "the tool's export carries file bytes");
+    ok(viaTool.excluded.some((e) => /Connection/.test(e)) && !JSON.stringify(viaTool).includes("passwordHash"), "the export carries a credential or doesn't say what it leaves out");
+    const other = await transferData.exportWorkspace(b.id, { withFiles: true });
+    ok(!JSON.stringify(other.data).includes(job.id), "another workspace's export carries A's job");
+
+    const full = await transferData.exportWorkspace(a.id, { withFiles: true });
+    const c = await person("c");
+    await db.user.update({ where: { id: c.id }, data: { companyName: "" } });
+    const dry = await call("import_workspace", c, { document: JSON.parse(JSON.stringify(full)), dry_run: true });
+    ok(dry.dryRun && dry.created.Application === full.counts.Application, `the dry run counted ${JSON.stringify(dry.created)}`);
+    ok((await db.job.count({ where: { userId: c.id } })) === 0, "the dry run wrote");
+    const done = await call("import_workspace", c, { document: JSON.parse(JSON.stringify(full)) });
+    ok(done.newAddresses > 0, "links already taken on this instance kept their address");
+    for (const model of ["Job", "Listing", "Form", "Application", "Answer", "Upload", "Message", "Interview"]) {
+      const n = await db[model[0].toLowerCase() + model.slice(1)].count({ where: { userId: c.id } });
+      ok(n === full.counts[model], `${model}: ${n} restored of ${full.counts[model]}`);
+    }
+    const file = await db.upload.findFirst({ where: { userId: c.id } });
+    ok(file && Buffer.from(file.data).equals(Buffer.from(PNG)), "a restored file's bytes differ");
+    const restored = await db.application.findFirst({ where: { userId: c.id }, include: { job: true, candidate: true } });
+    ok(restored.job.userId === c.id && restored.candidate.userId === c.id, "a restored applicant points into another workspace");
+    ok((await db.user.findUnique({ where: { id: c.id } })).companyName === (await db.user.findUnique({ where: { id: a.id } })).companyName, "the company name didn't come across");
+    await refuses(call("import_workspace", c, { document: full }), /already has/);
+    await refuses(call("import_workspace", b, { document: { format: "something-else" } }), /isn't a Recruited/);
   });
 
   await check("every tool has a case in this probe", async () => {

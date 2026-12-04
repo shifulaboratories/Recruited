@@ -24,6 +24,7 @@ import { addressWarning, publicAddress, spamCheckStatus } from "@/lib/data/setti
 import { hasSample } from "@/lib/data/sample";
 import { instanceHealth, latestRelease } from "@/lib/data/system";
 import { ActionForm, ConnectionUrl, LocalTime } from "@/components/forms";
+import { RestoreBackup } from "@/components/restore-backup";
 import { TOOLS } from "@/lib/mcp/tools";
 import pkg from "../../../../package.json";
 
@@ -431,6 +432,29 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 </ActionForm>
               )}
             </section>
+        )}
+        {owner && (
+          <section className="card p-5 space-y-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex-1 min-w-[220px]">
+                <h2 className="h-section">Backup</h2>
+                <p className="text-[12.5px] text-rt-muted">
+                  Every job, listing, form, applicant, answer, file, message and interview as one file. It doesn&apos;t carry teammates, the Claude
+                  connection or the mailbox password; you set those up again after a restore.
+                </p>
+              </div>
+              <a className="btn text-xs btn-primary" href="/files/workspace" download>
+                Download a backup
+              </a>
+            </div>
+            <details className="text-[13px]">
+              <summary className="cursor-pointer text-rt-muted">Restore a backup into this workspace</summary>
+              <div className="pt-3 space-y-2">
+                <p className="text-[12.5px] text-rt-muted">Only into a workspace with no jobs, so nothing is overwritten. Apply links keep their address where it&apos;s free.</p>
+                <RestoreBackup />
+              </div>
+            </details>
+          </section>
         )}
         <section className="card p-5 flex flex-wrap items-center gap-3">
           <div className="flex-1 min-w-[220px]">
