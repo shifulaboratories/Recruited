@@ -37,7 +37,13 @@ export async function upsertCandidate(
       data: { name, links, ...(input.phone ? { phone: input.phone } : {}) },
     });
   }
-  return db.candidate.create({ data: { userId, name, email, phone: input.phone ?? "", links: input.links ?? [] } });
+  try {
+    return await db.candidate.create({ data: { userId, name, email, phone: input.phone ?? "", links: input.links ?? [] } });
+  } catch (e) {
+    // Two posts for one new email at the same moment (a double tap): the other made them.
+    if ((e as { code?: string })?.code !== "P2002") throw e;
+    return db.candidate.findUniqueOrThrow({ where: { userId_email: { userId, email } } });
+  }
 }
 
 /**

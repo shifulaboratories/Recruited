@@ -185,3 +185,20 @@ export async function resetPassword(token: string, password: string) {
     return { userId: r.userId };
   });
 }
+
+// ---------------------------------------------------------------------------
+// Sessions: the browsers one person is signed in on. Their own, so these take
+// the person's id, like the password reset above.
+// ---------------------------------------------------------------------------
+
+/** The person's live sessions, most recently used first, with this browser's marked. */
+export async function listSessions(personId: string, currentHash: string | null) {
+  const rows = await db.session.findMany({ where: { userId: personId, expiresAt: { gt: new Date() } }, orderBy: { lastSeenAt: "desc" } });
+  return rows.map((s) => ({ id: s.tokenHash.slice(0, 12), current: s.tokenHash === currentHash, userAgent: s.userAgent, signedInAt: s.createdAt, lastSeenAt: s.lastSeenAt }));
+}
+
+/** End every session but this browser's. Returns how many ended. */
+export async function signOutOthers(personId: string, keepHash: string | null) {
+  const r = await db.session.deleteMany({ where: { userId: personId, ...(keepHash ? { tokenHash: { not: keepHash } } : {}) } });
+  return { ended: r.count };
+}

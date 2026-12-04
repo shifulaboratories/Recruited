@@ -14,6 +14,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   const { slug } = await params;
   return handlePublicSubmit(request, "apply", slug, async (p) => {
     const r = await submitApplication(slug, p);
-    after(() => sendReceipt(r.userId, r.applicationId));
+    // A repeat of a send that already landed gets no second receipt.
+    if (!r.repeat) after(() => sendReceipt(r.userId, r.applicationId));
   });
 }

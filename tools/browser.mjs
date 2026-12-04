@@ -371,6 +371,41 @@ try {
     await p.close();
   });
 
+  await check("a sign-in renews on use, lapses when idle, and Sign out everywhere else ends the others", async () => {
+    const signIn = async () => {
+      const ctx = await browser.newContext();
+      const pg = await ctx.newPage();
+      await pg.goto(`${BASE}/login`);
+      await pg.fill("input[name=email]", email);
+      await pg.fill("input[name=password]", password);
+      await pg.click("button:has-text('Sign in')");
+      await pg.waitForURL("**/jobs");
+      return { ctx, pg };
+    };
+    const one = await signIn();
+    const two = await signIn();
+    const idle = await signIn();
+    // Idle for 15 days: the server ends it even though the cookie is still there.
+    const hash = (await db.session.findFirst({ where: { userId: owner.id }, orderBy: { createdAt: "desc" } })).tokenHash;
+    await db.session.update({ where: { tokenHash: hash }, data: { lastSeenAt: new Date(Date.now() - 15 * 86400_000), expiresAt: new Date(Date.now() - 86400_000) } });
+    await idle.pg.goto(`${BASE}/jobs`);
+    ok(idle.pg.url().includes("/login"), "a session idle past its expiry still signed in");
+    // A session last seen two hours ago renews on the next request.
+    await db.session.updateMany({ where: { userId: owner.id, tokenHash: { not: hash } }, data: { lastSeenAt: new Date(Date.now() - 2 * 3600_000), expiresAt: new Date(Date.now() + 3600_000) } });
+    await two.pg.goto(`${BASE}/jobs`);
+    const renewed = await db.session.findMany({ where: { userId: owner.id, expiresAt: { gt: new Date(Date.now() + 13 * 86400_000) } } });
+    ok(renewed.length >= 1, "using a session didn't renew it");
+    await one.pg.goto(`${BASE}/settings?tab=account`);
+    ok(await one.pg.getByText("This browser").count(), "Account doesn't mark this browser");
+    await one.pg.click("button:has-text('Sign out everywhere else')");
+    await one.pg.getByText(/Signed out of \d+ other session/).waitFor();
+    await two.pg.goto(`${BASE}/jobs`);
+    ok(two.pg.url().includes("/login"), "another browser stayed signed in");
+    await one.pg.goto(`${BASE}/jobs`);
+    ok(!one.pg.url().includes("/login"), "this browser was signed out too");
+    for (const x of [one, two, idle]) await x.ctx.close();
+  });
+
   await check("no page logged a console error", async () => {
     // Fonts come from Google; a CI runner without network may fail them, which isn't the app's fault.
     const real = errors.filter((e) => !/fonts\.(googleapis|gstatic)\.com|Failed to load resource/.test(e));

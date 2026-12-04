@@ -338,6 +338,28 @@ try {
     ok(link.url.startsWith(BASE), "the screening link is not on this instance");
   });
 
+  await check("the same send twice, one after the other or at once, makes one application and succeeds both times", async () => {
+    const p1 = { ...payload("Rid Probe", `rid-${stamp}@probe.invalid`, "Yes"), requestId: `rid-${stamp}-first` };
+    const one = await publicData.submitApplication(slug, p1);
+    const two = await publicData.submitApplication(slug, p1);
+    ok(!one.repeat && two.repeat && two.applicationId === one.applicationId, "a second tap of the same send wasn't found");
+    const p2 = { ...payload("Ria Probe", `ria-${stamp}@probe.invalid`, "Yes"), requestId: `ria-${stamp}-both` };
+    const both = await Promise.all([publicData.submitApplication(slug, p2), publicData.submitApplication(slug, p2)]);
+    ok(both[0].applicationId === both[1].applicationId && both.some((r) => r.repeat), "two tries at once didn't land on one application");
+    ok((await db.application.count({ where: { userId: a.id, candidate: { email: `ria-${stamp}@probe.invalid` } } })) === 1, "two tries at once made two applications");
+    // Screening: the same send again succeeds; a different send to the same form is still refused.
+    const form = await db.form.findUnique({ where: { id: screeningId } });
+    const token = (await db.application.findUnique({ where: { id: one.applicationId } })).screenToken;
+    const answer = { answers: { reply: "Sorry Sam, it ships today." }, telemetry: {}, recorded: true, durationMs: 1000, requestId: `scr-${stamp}-once` };
+    const s1 = await publicData.submitScreening(form.slug, token, answer);
+    const s2 = await publicData.submitScreening(form.slug, token, answer);
+    ok(!s1.repeat && s2.repeat, "a second tap of the same screening send wasn't found");
+    await refuses(publicData.submitScreening(form.slug, token, { ...answer, requestId: `scr-${stamp}-other` }), /already sent/);
+    ok((await db.submission.count({ where: { formId: form.id, applicationId: one.applicationId } })) === 1, "the screening form was saved twice");
+    await appsData.archiveApplication(a.id, one.applicationId);
+    await appsData.archiveApplication(a.id, both[0].applicationId);
+  });
+
   await check("tiers are proposed by Claude and decided by a person", async () => {
     await call("rank_applicants", a, {
       job_id: job.id,

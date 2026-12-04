@@ -8,19 +8,28 @@ import { publicAddress } from "@/lib/data/settings";
 import { seatFor, type Seat } from "@/lib/data/team";
 
 export const SESSION_COOKIE = "recruited_session";
-const SESSION_DAYS = 30;
+/**
+ * A session renews each time it's used and lapses after IDLE_DAYS without use,
+ * but never outlives MAX_DAYS from sign-in. The cookie is set once, to the
+ * cap, because a page can't set cookies; the server enforces the idle rule.
+ * Renewal writes at most once an hour per session.
+ */
+const IDLE_DAYS = 14;
+const MAX_DAYS = 90;
+const DAY = 86400_000;
 
 export async function createSession(userId: string) {
   const token = randomBytes(32).toString("base64url");
-  const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400_000);
-  await db.session.create({ data: { tokenHash: hashToken(token), userId, expiresAt } });
+  const now = Date.now();
+  const userAgent = ((await headers()).get("user-agent") ?? "").slice(0, 300);
+  await db.session.create({ data: { tokenHash: hashToken(token), userId, expiresAt: new Date(now + IDLE_DAYS * DAY), userAgent } });
   const jar = await cookies();
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    expires: expiresAt,
+    expires: new Date(now + MAX_DAYS * DAY),
   });
 }
 
@@ -31,11 +40,22 @@ export async function destroySession() {
   jar.delete(SESSION_COOKIE);
 }
 
+/** The hash of this browser's session, so Settings can mark it and keep it when signing out the rest. */
+export async function currentSessionHash() {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  return token ? hashToken(token) : null;
+}
+
 export async function currentUser() {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const s = await db.session.findUnique({ where: { tokenHash: hashToken(token) }, include: { user: true } });
-  if (!s || s.expiresAt < new Date()) return null;
+  const now = Date.now();
+  if (!s || s.expiresAt.getTime() < now || s.createdAt.getTime() + MAX_DAYS * DAY < now) return null;
+  if (now - s.lastSeenAt.getTime() > 3600_000) {
+    const expiresAt = new Date(Math.min(now + IDLE_DAYS * DAY, s.createdAt.getTime() + MAX_DAYS * DAY));
+    await db.session.updateMany({ where: { tokenHash: s.tokenHash }, data: { lastSeenAt: new Date(now), expiresAt } });
+  }
   return s.user;
 }
 
