@@ -16,6 +16,8 @@ import { STARTERS } from "@/lib/starters";
 import { ActionForm, AskClaude } from "@/components/forms";
 import { Empty, Icon, PageHeader, Stat } from "@/components/ui";
 import { STAGE_LABEL, STAGE_TONE, StageChip } from "@/components/provenance";
+import { recentToolCalls } from "@/lib/data/activity";
+import { toolsByName } from "@/lib/mcp/tools";
 
 export const metadata = { title: "Jobs" };
 
@@ -27,7 +29,7 @@ export default async function JobsPage() {
   const full = seesEverything(seat.role);
   const now = new Date();
   const owner = seat.role === "OWNER";
-  const [jobs, counts, interviews, brief, start, connected, report, welcome] = await Promise.all([
+  const [jobs, counts, interviews, brief, start, connected, report, welcome, recent] = await Promise.all([
     listJobs(userId, { jobIds: seat.jobIds }),
     applicationCounts(userId, { jobIds: seat.jobIds, now }),
     listInterviews(userId, { from: now.toISOString(), to: new Date(now.getTime() + WEEK).toISOString(), status: "SCHEDULED", jobIds: seat.jobIds }),
@@ -37,6 +39,8 @@ export default async function JobsPage() {
     isConnected(user.id),
     full ? hiringReport(userId, { now }) : null,
     owner ? null : teammateWelcome(user.id),
+    // What assistants changed, workspace-wide, so only seats that see everything get it.
+    full ? recentToolCalls(userId, 20) : [],
   ]);
   const today = brief ? todayItems(brief) : [];
   const { thisWeek, aTierOpen: aTier, undecided } = counts;
@@ -229,7 +233,41 @@ export default async function JobsPage() {
       </section>
 
       {report && report.applied > 0 && <Report r={report} />}
+      {recent.length > 0 && <Recent calls={recent} />}
     </div>
+  );
+}
+
+type Calls = Awaited<ReturnType<typeof recentToolCalls>>;
+
+/** The last changes connected assistants made, so you can check Claude did what it said. */
+function Recent({ calls }: { calls: Calls }) {
+  return (
+    <section className="space-y-3" aria-labelledby="recent-from-claude">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <h2 id="recent-from-claude" className="h-section">Recent from Claude</h2>
+        <span className="text-[12px] text-rt-faint">The last changes made through a connected assistant, by anyone on the team.</span>
+      </div>
+      <ul className="card divide-y divide-rt-border overflow-hidden text-[12.5px]">
+        {calls.map((c) => {
+          const what = toolsByName.get(c.tool)?.title ?? c.tool;
+          const about = c.applicant ? `${c.applicant}${c.job ? `, ${c.job}` : ""}` : c.job;
+          const href = c.applicationId ? `/applications/${c.applicationId}` : c.jobId ? `/jobs/${c.jobId}` : null;
+          return (
+            <li key={c.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-4 py-2.5">
+              <span className="font-medium">{what}</span>
+              {c.count > 1 && <span className="text-rt-muted tabular">{c.count} applicants</span>}
+              {about && (href ? <Link className="text-rt-muted hover:underline truncate" href={href}>{about}</Link> : <span className="text-rt-muted truncate">{about}</span>)}
+              {!c.ok && <span className="chip" style={{ ["--tone" as string]: "var(--rt-warning)" }}>Didn&apos;t go through</span>}
+              <span className="flex-1" />
+              <span className="text-rt-faint">
+                {c.by} · <time dateTime={c.at.toISOString()}>{c.at.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 

@@ -4,6 +4,7 @@ import { UserError } from "@/lib/data/errors";
 import { FormErrors } from "@/lib/data/public";
 import { TOOLS, toolsByName, PROMPTS, promptsByName, MCP_CONTENT, type McpContext } from "@/lib/mcp/tools";
 import { recordError } from "@/lib/data/system";
+import * as activity from "@/lib/data/activity";
 import { db } from "@/lib/db";
 import { reach, seatFor, type Seat } from "@/lib/data/team";
 import { ROLE_FOR_YOU, ROLE_LABEL, seesEverything, toolAllowed } from "@/lib/team";
@@ -74,9 +75,21 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
     // Every id a narrow role sends must be one its seat reaches, before the tool runs.
     const id = (k: string) => (typeof args?.[k] === "string" ? (args[k] as string) : undefined);
     await reach(ctx.seat, { jobId: id("job_id"), applicationId: id("application_id"), interviewId: id("interview_id"), uploadId: id("upload_id") });
+    // "Recent from Claude": a call that changes something leaves its tool and ids, never its arguments.
+    const record = (succeeded: boolean) => {
+      if (tool.annotations.readOnlyHint) return;
+      const many = Array.isArray(args?.application_ids) ? args.application_ids.length : 0;
+      activity
+        .recordToolCall(ctx.userId, { personId: ctx.person.id, tool: name, ok: succeeded, jobId: id("job_id"), applicationId: id("application_id"), count: many })
+        .catch(() => {});
+    };
     // A list of applications (bulk moves and drafts): every one of them.
     if (Array.isArray(args?.application_ids)) for (const a of args.application_ids) if (typeof a === "string") await reach(ctx.seat, { applicationId: a });
-    const result = await tool.handler(args ?? {}, ctx);
+    const result = await tool.handler(args ?? {}, ctx).catch((e) => {
+      record(false);
+      throw e;
+    });
+    record(true);
     if (result && typeof result === "object" && MCP_CONTENT in result) return { content: (result as Record<string, unknown>)[MCP_CONTENT] };
     return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], structuredContent: Array.isArray(result) ? { items: result } : result };
   } catch (e) {

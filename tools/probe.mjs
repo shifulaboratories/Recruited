@@ -449,7 +449,9 @@ try {
     const s = await call("share_applicant", a, { application_id: app, shared: true });
     const shareSlug = JSON.stringify(s).match(/\/s\/([A-Za-z0-9_-]+)/)?.[1];
     ok(shareSlug, `no share link in ${JSON.stringify(s).slice(0, 200)}`);
-    ok(await publicData.publicShared(shareSlug), "the share link shows nothing");
+    const shown = await publicData.publicShared(shareSlug);
+    ok(shown, "the share link shows nothing");
+    ok(!JSON.stringify(shown).includes("desk.png"), "the share link shows a file's name");
     await call("share_applicant", a, { application_id: app, shared: false });
     ok(!(await publicData.publicShared(shareSlug)), "the share link still works after it was turned off");
   });
@@ -1108,6 +1110,13 @@ try {
     ok(!(await call("list_applications", a, {})).applications.some((r) => r.jobId === job.id), "its applications still list");
     ok(!(await call("list_interviews", a, {})).some((i) => i.job.id === job.id), "its interviews still list");
     ok(!(await publicData.publicListing(slug)), "the apply page still opens");
+    // Links whose pages 404 for an archived job refuse a post too.
+    const ref = await db.reference.findFirst({ where: { userId: a.id, application: { jobId: job.id }, submittedAt: null } });
+    ok(ref, "no open reference on the archived job to try");
+    await refuses(publicData.submitReference(ref.token, { relationship: "Manager", strengths: "Clear.", rehire: "Yes" }), /isn't valid/);
+    const booking = await db.interview.findFirst({ where: { userId: a.id, application: { jobId: job.id }, bookToken: { not: null }, scheduledAt: null } });
+    ok(booking, "no open booking on the archived job to try");
+    await refuses(publicData.bookSlot(booking.bookToken, booking.slots[0].toISOString()), /isn't valid/);
   });
 
   // --- The transport -------------------------------------------------------------
@@ -1140,6 +1149,19 @@ try {
       const plan = rows.map((r) => r["QUERY PLAN"]).join("\n");
       ok(/Index|Bitmap/.test(plan), `${name} has no index:\n${plan}`);
     }
+  });
+
+  await check("Recent from Claude records a change made over MCP and not a read", async () => {
+    const { recentToolCalls } = await load("data/activity.ts");
+    const fresh = await call("create_job", a, { title: "Probe activity role" });
+    await db.toolCall.deleteMany({ where: { userId: a.id } });
+    await rpcCall(a, "get_job", { job_id: fresh.id });
+    const changed = await rpcCall(a, "update_job", { job_id: fresh.id, team: "Operations" });
+    ok(!changed.error, changed.error);
+    await new Promise((r) => setTimeout(r, 300)); // the handler records without waiting
+    const rows = await recentToolCalls(a.id);
+    ok(rows.length === 1 && rows[0].tool === "update_job" && rows[0].ok && rows[0].jobId === fresh.id, `expected one update_job row, got ${JSON.stringify(rows)}`);
+    ok((await recentToolCalls(b.id)).every((r) => r.jobId !== fresh.id), "another workspace sees the call");
   });
 
   await check("a tool error comes back as a tool result, not a crash", async () => {

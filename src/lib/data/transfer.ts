@@ -57,6 +57,7 @@ export const COVERAGE: Record<Prisma.ModelName, Coverage> = {
   Reference: "content",
   ScorecardLink: "content",
   StageChange: "content",
+  ToolCall: "skipped: what one instance's Claude connections did; it names ids that a restore replaces",
 };
 
 /** In the order they're written back: each row's parents come before it. */

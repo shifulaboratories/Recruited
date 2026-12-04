@@ -53,6 +53,11 @@ says so.
 - For contributors: `npm run lint` (Next's rules and the rules of hooks) is in the
   gate, and every pull request now builds the image, starts it with
   `docker-compose.yml` on an empty database and lists its tools over MCP.
+- Jobs has Recent from Claude for owners and recruiters: the last changes anyone's
+  connected assistant made, who made them, what they touched, and any that didn't go
+  through. Reads aren't listed. The workspace keeps the last 500.
+- A reference link and a booking link stop taking answers once their job is archived,
+  and a shared answers link (`/s/`) no longer shows which file someone uploaded.
 
 ## 0.2.0 — 4 December 2026
 
