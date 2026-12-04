@@ -456,6 +456,8 @@ try {
     await pg.getByText("That code doesn't match").waitFor();
     await pg.fill("input[name=code]", totp.codeAt(key, step));
     await pg.click("button:has-text('Turn on')");
+    // allTextContents doesn't wait, so wait for the list the confirm renders first.
+    await pg.getByLabel("Recovery codes").locator("li").nth(9).waitFor();
     const codes = await pg.getByLabel("Recovery codes").locator("li").allTextContents();
     ok(codes.length === 10, `expected 10 recovery codes, saw ${codes.length}`);
     await pg.click("text=I've saved them");
