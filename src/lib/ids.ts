@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 
@@ -13,4 +13,9 @@ export function slug(length = 10): string {
 /** A secret for a URL that grants access (an MCP connection, a screening link). */
 export function secret(prefix: string): string {
   return `${prefix}_${randomBytes(24).toString("base64url")}`;
+}
+
+/** What the database keeps of a secret that signs someone in: its SHA-256, in hex. */
+export function hashToken(token: string): string {
+  return createHash("sha256").update(token, "utf8").digest("hex");
 }

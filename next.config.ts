@@ -1,9 +1,59 @@
 import type { NextConfig } from "next";
 
+/**
+ * Security headers, set here rather than in a middleware so they cost nothing
+ * per request and can't be skipped by a route that forgets them.
+ *
+ * - The CSP allows inline scripts because Next's own bootstrap is inline and a
+ *   nonce would need a middleware on every page; what it does shut is script
+ *   from anywhere but this origin and Cloudflare Turnstile, framing, plugins
+ *   and form posts elsewhere.
+ * - Referrer-Policy keeps personal links (/f/<slug>?t=, /status/<token>,
+ *   /book/<token>) from leaking to another site through Referer.
+ * - Camera and microphone are allowed only on the two pages with a video
+ *   answer: the apply page and the screening form.
+ */
+const dev = process.env.NODE_ENV !== "production";
+const TURNSTILE = "https://challenges.cloudflare.com";
+
+const csp = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline' ${TURNSTILE}${dev ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob:",
+  "media-src 'self' blob:",
+  `connect-src 'self' ${TURNSTILE}`,
+  `frame-src ${TURNSTILE}`,
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "object-src 'none'",
+].join("; ");
+
+const common = [
+  { key: "Content-Security-Policy", value: csp },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "DENY" },
+];
+
+const noDevices = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
+const withVideo = "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()";
+
 const nextConfig: NextConfig = {
   eslint: { ignoreDuringBuilds: true },
   typescript: { ignoreBuildErrors: false },
   serverExternalPackages: ["@prisma/client"],
+  poweredByHeader: false,
+  async headers() {
+    return [
+      { source: "/:path*", headers: [...common, { key: "Permissions-Policy", value: noDevices }] },
+      // Later entries win for the same header, so these two override the line above.
+      { source: "/apply/:path*", headers: [{ key: "Permissions-Policy", value: withVideo }] },
+      { source: "/f/:path*", headers: [{ key: "Permissions-Policy", value: withVideo }] },
+    ];
+  },
 };
 
 export default nextConfig;

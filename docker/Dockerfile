@@ -10,8 +10,8 @@
 # its password printed to the log once.
 
 # The base can be swapped for a mirror when Docker Hub rate-limits a build:
-#   docker build --build-arg NODE_IMAGE=mirror.gcr.io/library/node:20-bookworm-slim …
-ARG NODE_IMAGE=node:20-bookworm-slim
+#   docker build --build-arg NODE_IMAGE=mirror.gcr.io/library/node:22-bookworm-slim …
+ARG NODE_IMAGE=node:22-bookworm-slim
 FROM ${NODE_IMAGE}
 
 # openssl: Prisma's engines need it.

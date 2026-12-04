@@ -32,7 +32,7 @@ Sign in, open **Connect Claude**, copy the URL, and add it in Claude as a custom
 
 ## Running it locally
 
-Postgres and Node 20 or later.
+Postgres and Node 22 or later.
 
 ```bash
 echo 'DATABASE_URL="postgresql://…/recruited"' > .env
