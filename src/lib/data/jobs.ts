@@ -154,3 +154,13 @@ export function formatPay(j: { salaryMin: number | null; salaryMax: number | nul
   const range = j.salaryMin != null && j.salaryMax != null ? `${n(j.salaryMin)}–${n(j.salaryMax)}` : n((j.salaryMin ?? j.salaryMax)!);
   return `${j.salaryCurrency} ${range} per ${j.salaryPeriod}`;
 }
+
+/** The two numbers the app's navigation shows, as counts rather than every job and applicant loaded. */
+export async function navCounts(userId: string, opts: { jobIds?: string[] } = {}) {
+  const scope = opts.jobIds ? { id: { in: opts.jobIds } } : {};
+  const [open, applicants] = await Promise.all([
+    db.job.count({ where: { userId, archivedAt: null, status: "OPEN", ...scope } }),
+    db.application.count({ where: { userId, archivedAt: null, job: { userId, archivedAt: null, ...scope } } }),
+  ]);
+  return { open, applicants };
+}

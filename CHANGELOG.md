@@ -32,6 +32,16 @@ says so.
   for every tool, generated from the tools themselves.
 - The form's notice links to `/how-forms-work`, a page on your own instance that tells
   applicants what the form records and what it doesn't.
+- A teammate's first visit opens with what their role can do and their own Connect
+  Claude step.
+- Each job's page suggests the one thing worth asking Claude next: write the form, rank
+  the new applicants, draft rejections for the C tier, or screen the A tier.
+- Settings, Claude has setup steps for Claude, Claude Code, ChatGPT, Cursor, VS Code,
+  Windsurf and any other MCP client, filled in with your URL when you make one.
+- An applicant who also applied to another role says so, with a link. `get_application`
+  returns it as `alsoAppliedTo`; a hiring manager sees only the roles they were given.
+- Jobs and the navigation count in the database instead of loading every applicant, and
+  four new indexes cover what the app filters on most.
 
 ## 0.2.0 — 4 December 2026
 

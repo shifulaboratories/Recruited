@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireSeat } from "@/lib/auth";
 import { logout } from "@/server/actions";
-import { listJobs } from "@/lib/data/jobs";
+import { navCounts } from "@/lib/data/jobs";
 import { Lockup } from "@/components/brand";
 import { Nav } from "@/components/nav";
 import { Icon } from "@/components/ui";
@@ -12,9 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { person: user, seat, userId } = await requireSeat();
   const panel = !!seat.panelId;
-  const jobs = panel ? [] : await listJobs(userId, { jobIds: seat.jobIds });
-  const open = jobs.filter((j) => j.status === "OPEN").length;
-  const applicants = jobs.reduce((n, j) => n + j.applicants, 0);
+  const { open, applicants } = panel ? { open: 0, applicants: 0 } : await navCounts(userId, { jobIds: seat.jobIds });
   // An interviewer sees only their interviews; everyone else the jobs and applicants they reach.
   const only = panel ? ["/interviews", "/settings"] : ["/jobs", "/applications", "/settings"];
   return (

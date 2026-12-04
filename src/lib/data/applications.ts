@@ -289,7 +289,7 @@ export async function listApplications(userId: string, opts: ApplicationListOpti
  * One application whole: the candidate, where they came from, every form they
  * filled in with every answer and how it arrived, knockouts missed, and notes.
  */
-export async function getApplication(userId: string, applicationId: string) {
+export async function getApplication(userId: string, applicationId: string, opts: { jobIds?: string[] } = {}) {
   const a = await db.application.findFirst({
     where: { id: applicationId, userId, archivedAt: null, job: { archivedAt: null } },
     include: {
@@ -311,6 +311,13 @@ export async function getApplication(userId: string, applicationId: string) {
   if (!a) notFound("application");
   const answers = a.submissions.flatMap((s) => s.answers);
   const steps = effectiveSteps(readSteps(a.job.steps));
+  // The same person on other roles: one Candidate per email per workspace. A
+  // narrow role sees only the jobs it reaches (jobIds), so it can't learn of others.
+  const others = await db.application.findMany({
+    where: { userId, candidateId: a.candidateId, id: { not: a.id }, archivedAt: null, job: { archivedAt: null }, ...(opts.jobIds ? { jobId: { in: opts.jobIds } } : {}) },
+    select: { id: true, stage: true, createdAt: true, job: { select: { id: true, title: true } } },
+    orderBy: { createdAt: "desc" },
+  });
   return {
     id: a.id,
     stage: a.stage,
@@ -326,6 +333,8 @@ export async function getApplication(userId: string, applicationId: string) {
     listing: a.listing,
     source: a.source,
     candidate: { id: a.candidate.id, name: a.candidate.name, email: a.candidate.email, phone: a.candidate.phone, links: a.candidate.links },
+    /** The same person's applications to other roles (matched by email), newest first. */
+    alsoAppliedTo: others.map((o) => ({ applicationId: o.id, jobId: o.job.id, jobTitle: o.job.title, stage: o.stage, appliedAt: o.createdAt })),
     screenToken: a.screenToken,
     provenance: rollup(answers),
     /** Follow-up questions saved for this applicant, in order; index is what mark_probe takes. */
@@ -468,4 +477,21 @@ export async function acceptProposal(userId: string, applicationId: string) {
   const a = await requireApplication(userId, applicationId);
   if (!a.proposedTier) throw new UserError("There's no proposal to accept.");
   return setTier(userId, a.id, a.proposedTier, a.proposedReason, "app");
+}
+
+/**
+ * The four numbers at the top of Jobs, counted in the database: everyone,
+ * this week, A tier still open (a decided tier wins over a proposal), and
+ * proposals nobody has decided.
+ */
+export async function applicationCounts(userId: string, opts: { jobIds?: string[]; now?: Date } = {}) {
+  const now = opts.now ?? new Date();
+  const base: Prisma.ApplicationWhereInput = { userId, archivedAt: null, job: { archivedAt: null }, ...jobScope(undefined, opts.jobIds) };
+  const [total, thisWeek, aTierOpen, undecided] = await Promise.all([
+    db.application.count({ where: base }),
+    db.application.count({ where: { ...base, createdAt: { gte: new Date(now.getTime() - 7 * 86_400_000) } } }),
+    db.application.count({ where: { ...base, stage: { notIn: ["REJECTED", "HIRED"] }, OR: [{ tier: "A" }, { tier: null, proposedTier: "A" }] } }),
+    db.application.count({ where: { ...base, tier: null, proposedTier: { not: null } } }),
+  ]);
+  return { total, thisWeek, aTierOpen, undecided };
 }

@@ -55,7 +55,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
   if (!(await reaches(seat, { applicationId: id }))) notFound();
   // A hiring manager reads, moves, tiers, notes and interviews; messages, offers, references and sharing are for owners and recruiters.
   const full = seesEverything(seat.role);
-  const a = await getApplication(userId, id);
+  const a = await getApplication(userId, id, { jobIds: seat.jobIds });
   const io = await interviewsAndOffers(userId, id);
   const refs = await listReferences(userId, id);
   const mail = await getMailbox(userId);
@@ -125,6 +125,20 @@ export default async function ApplicationPage({ params, searchParams }: { params
           <p className="text-[12px] text-rt-faint">
             Applied {a.appliedAt.toLocaleDateString("en-US", { month: "short", day: "numeric" })} via {board}
           </p>
+          {a.alsoAppliedTo.length > 0 && (
+            <p className="text-[12px] text-rt-muted">
+              Also applied to{" "}
+              {a.alsoAppliedTo.map((o, i) => (
+                <span key={o.applicationId}>
+                  {i > 0 && (i === a.alsoAppliedTo.length - 1 ? " and " : ", ")}
+                  <Link className="link" href={`/applications/${o.applicationId}`}>
+                    {o.jobTitle}
+                  </Link>{" "}
+                  <span className="text-rt-faint">({o.stage.toLowerCase()})</span>
+                </span>
+              ))}
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <TierChip tier={a.effectiveTier} proposal={a.tierIsProposal} rank={a.proposal?.rank} />

@@ -11,7 +11,7 @@ import { BOARDS, boardByKey, renderListing, toHtml } from "@/lib/boards";
 import { readQuestions } from "@/lib/forms";
 import { closeOutAction, createListingAction, setJobStatus, setListingStatus } from "@/server/actions";
 import { closeOutJob, DEFAULT_CLOSEOUT } from "@/lib/data/closeout";
-import { ActionForm, CopyButton } from "@/components/forms";
+import { ActionForm, AskClaude, CopyButton } from "@/components/forms";
 import { EditableForm } from "@/components/form-editor";
 import { ImportApplicants } from "@/components/import-applicants";
 import { Board } from "@/components/board";
@@ -41,6 +41,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   const filled = job.status === "CLOSED" || applications.some((a) => a.stage === "HIRED");
   const loop = filled && full ? await closeOutJob(userId, job.id, { dryRun: true }) : null;
   const pending = loop?.wouldDraft ?? 0;
+  const ask = full ? nextAsk(job.title, job.forms, applications) : null;
 
   return (
     <div className="space-y-10">
@@ -65,6 +66,11 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             )
           }
         />
+        {ask && (
+          <div className="rise">
+            <AskClaude prompt={ask} connected={connected} compact />
+          </div>
+        )}
       </div>
 
       <section>
@@ -326,4 +332,22 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
       </div>
     </div>
   );
+}
+
+/**
+ * The one thing worth asking Claude on this job right now, as a line to copy.
+ * In order: a form to write, applicants nobody has tiered, C-tier applicants
+ * still waiting, a screening form for the shortlist. None when nothing fits.
+ */
+function nextAsk(
+  title: string,
+  forms: { kind: string }[],
+  apps: { stage: string; effectiveTier: string | null }[],
+): string | null {
+  const open = apps.filter((a) => a.stage !== "REJECTED" && a.stage !== "HIRED");
+  if (!forms.some((f) => f.kind === "APPLICATION")) return `Write a short application form for the ${title} role.`;
+  if (open.some((a) => !a.effectiveTier)) return `Rank the new applicants for ${title}.`;
+  if (open.some((a) => a.effectiveTier === "C")) return `Draft kind rejections for the C tier on ${title}.`;
+  if (open.some((a) => a.effectiveTier === "A") && !forms.some((f) => f.kind === "SCREENING")) return `Write a screening form for the A tier on ${title}.`;
+  return null;
 }

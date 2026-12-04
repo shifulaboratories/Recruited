@@ -111,17 +111,6 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </p>
         </div>
         <ConnectionUrl url={url} masked={masked} rotate={rotateConnection.bind(null, conn.id)} />
-        <ol className="list-decimal pl-5 text-rt-muted space-y-1.5 marker:text-rt-faint">
-          <li>
-            In Claude, open{" "}
-            <a className="link" href="https://claude.ai/customize/connectors" target="_blank" rel="noreferrer">
-              Connectors
-            </a>{" "}
-            and choose Add custom connector.
-          </li>
-          <li>Paste the URL. No sign-in is needed: the URL is the key, so treat it like a password.</li>
-          <li>Ask: &ldquo;I&apos;m hiring a part-time bookkeeper. Post it on OnlineJobs.ph.&rdquo;</li>
-        </ol>
         <p className="text-[12.5px] text-rt-faint">{tools} tools are available to your role.</p>
       </section>
     );
