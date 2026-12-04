@@ -281,6 +281,8 @@ export async function importWorkspace(userId: string, doc: unknown, opts: { dryR
       }
       if (orphan) continue;
       if (model === "Interview") row.memberIds = [];
+      // A request id only dedupes a post on the instance that took it.
+      if (model === "Application" || model === "Submission") row.requestId = null;
       for (const [field, make] of Object.entries(PUBLIC[model] ?? {})) {
         const v = row[field];
         if (typeof v !== "string" || !v) continue;

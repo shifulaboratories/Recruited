@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { baseUrl, requireSeat } from "@/lib/auth";
+import { baseUrl, currentSessionHash, requireSeat } from "@/lib/auth";
+import { listSessions } from "@/lib/data/users";
 import { listTeam } from "@/lib/data/team";
 import { listJobs } from "@/lib/data/jobs";
 import { MEMBER_ROLES, ROLE_FOR_YOU, ROLE_LABEL, ROLE_SUMMARY, toolAllowed } from "@/lib/team";
@@ -14,6 +15,7 @@ import {
   rotateConnection,
   updateTeammateAction,
   saveAccount,
+  signOutOthersAction,
   saveReceiptAction,
   setSpamCheck,
   wipeSampleAction,
@@ -326,8 +328,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     );
   }
 
-  function AccountTab() {
+  async function AccountTab() {
+    const sessions = await listSessions(person.id, await currentSessionHash());
     return (
+      <div className="space-y-6">
           <section className="card p-5">
             <h2 className="h-section mb-3">Your account</h2>
             <ActionForm action={saveAccount} submit="Save">
@@ -345,6 +349,27 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               </label>
             </ActionForm>
           </section>
+          <section className="card p-5 space-y-3">
+            <div>
+              <h2 className="h-section">Where you&apos;re signed in</h2>
+              <p className="text-[12.5px] text-rt-faint">A sign-in lasts while you use it, and ends after 14 days without use or 90 days after you signed in.</p>
+            </div>
+            <ul className="divide-y divide-rt-border text-[13px]">
+              {sessions.map((s) => (
+                <li key={s.id} className="py-2 flex flex-wrap items-baseline gap-x-3">
+                  <span className="flex-1 min-w-[200px]">
+                    {browserName(s.userAgent)}
+                    {s.current && <span className="chip ml-2">This browser</span>}
+                  </span>
+                  <span className="text-rt-faint text-[12.5px]">
+                    last used <LocalTime iso={s.lastSeenAt.toISOString()} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <ActionForm action={signOutOthersAction} submit="Sign out everywhere else">{null}</ActionForm>
+          </section>
+      </div>
     );
   }
 
@@ -503,4 +528,12 @@ function RoleFields({ jobs, role, jobIds = [] }: { jobs: { id: string; title: st
       )}
     </div>
   );
+}
+
+/** A short name for a browser from its user agent, for the sessions list. A wrong guess is cosmetic. */
+function browserName(ua: string): string {
+  if (!ua) return "A browser";
+  const os = /iPhone|iPad/.test(ua) ? "iPhone or iPad" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";
+  const app = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "A browser";
+  return os ? `${app} on ${os}` : app;
 }

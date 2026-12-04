@@ -33,7 +33,13 @@ export type PublicPayload = {
   durationMs: number;
   /** Files for "file" questions, by question id. */
   files?: Record<string, { filename: string; bytes: Uint8Array }>;
+  /** An id the page made once, sent with every try of the same send. A repeat finds the first post. */
+  requestId?: string;
 };
+
+/** A unique-constraint failure on requestId: a second tap of the same send got there at the same moment. */
+const isRepeat = (e: unknown) =>
+  !!e && typeof e === "object" && (e as { code?: string }).code === "P2002" && JSON.stringify((e as { meta?: unknown }).meta ?? "").includes("requestId");
 
 export async function publicListing(listingSlug: string) {
   const l = await db.listing.findUnique({
@@ -200,41 +206,59 @@ export async function submitApplication(listingSlug: string, p: PublicPayload) {
   Object.assign(fieldErrors, built.errors);
   if (Object.keys(fieldErrors).length) throw new FormErrors(fieldErrors);
 
+  // The same send again (a double tap, a retry after a lost response): the first post stands.
+  const first = async () => {
+    if (!p.requestId) return null;
+    const a = await db.application.findUnique({ where: { requestId: p.requestId }, select: { id: true, jobId: true } });
+    return a && a.jobId === l.jobId ? { applicationId: a.id, userId, repeat: true } : null;
+  };
+  const prior = await first();
+  if (prior) return prior;
+
   const candidate = await upsertCandidate(userId, { name: p.name!, email: p.email! });
   const existing = await db.application.findUnique({ where: { jobId_candidateId: { jobId: l.jobId, candidateId: candidate.id } } });
   if (existing && !existing.archivedAt) throw new UserError("You've already applied for this role with that email address. We have your application.");
 
   const hasKnockouts = questions.some((q) => q.knockout);
-  return db.$transaction(async (tx) => {
-    const app = existing
-      ? await tx.application.update({ where: { id: existing.id }, data: { archivedAt: null, stage: "NEW", step: null, listingId: l.id, qualified: hasKnockouts ? built.failed.length === 0 : null } })
-      : await tx.application.create({
+  const requestId = p.requestId ?? null;
+  try {
+    return await db.$transaction(async (tx) => {
+      const app = existing
+        ? await tx.application.update({ where: { id: existing.id }, data: { archivedAt: null, stage: "NEW", step: null, listingId: l.id, qualified: hasKnockouts ? built.failed.length === 0 : null, requestId } })
+        : await tx.application.create({
+            data: {
+              userId,
+              jobId: l.jobId,
+              candidateId: candidate.id,
+              listingId: l.id,
+              source: l.board,
+              screenToken: secret("scr"),
+              qualified: hasKnockouts ? built.failed.length === 0 : null,
+              requestId,
+            },
+          });
+      if (form) {
+        await tx.submission.create({
           data: {
             userId,
-            jobId: l.jobId,
+            formId: form.id,
+            applicationId: app.id,
             candidateId: candidate.id,
-            listingId: l.id,
-            source: l.board,
-            screenToken: secret("scr"),
-            qualified: hasKnockouts ? built.failed.length === 0 : null,
+            durationMs: Math.max(0, Math.min(Math.round(p.durationMs || 0), 1e9)),
+            recorded: !!p.recorded,
+            failed: built.failed,
+            answers: { create: built.rows.map((r) => answerCreate(r, userId)) },
           },
         });
-    if (form) {
-      await tx.submission.create({
-        data: {
-          userId,
-          formId: form.id,
-          applicationId: app.id,
-          candidateId: candidate.id,
-          durationMs: Math.max(0, Math.min(Math.round(p.durationMs || 0), 1e9)),
-          recorded: !!p.recorded,
-          failed: built.failed,
-          answers: { create: built.rows.map((r) => answerCreate(r, userId)) },
-        },
-      });
-    }
-    return { applicationId: app.id, userId };
-  });
+      }
+      return { applicationId: app.id, userId, repeat: false };
+    });
+  } catch (e) {
+    // Two tries of one send arriving together: the other one won, and it's the same application.
+    const won = (e as { code?: string })?.code === "P2002" ? await first() : null;
+    if (won) return won;
+    throw e;
+  }
 }
 
 /**
@@ -300,31 +324,39 @@ export async function submitScreening(formSlug: string, token: string, p: Public
   if (!f || f.kind !== "SCREENING" || f.job.archivedAt) throw new UserError("This form doesn't exist.");
   const app = await db.application.findFirst({ where: { screenToken: token, jobId: f.jobId, archivedAt: null } });
   if (!app) throw new UserError("This link isn't valid any more.");
-  const done = await db.submission.findFirst({ where: { formId: f.id, applicationId: app.id } });
+  const done = await db.submission.findFirst({ where: { formId: f.id, applicationId: app.id }, select: { requestId: true } });
+  // The same send again (a double tap, a retry after a lost response) is a success, not an error.
+  if (done && p.requestId && done.requestId === p.requestId) return { ok: true, repeat: true };
   if (done) throw new UserError("You've already sent this form. Thank you.");
   const questions = readQuestions(f.questions);
   const built = buildAnswers(questions, p);
   if (Object.keys(built.errors).length) throw new FormErrors(built.errors);
   const hasKnockouts = questions.some((q) => q.knockout);
-  await db.$transaction(async (tx) => {
-    await tx.submission.create({
-      data: {
-        userId: f.userId,
-        formId: f.id,
-        applicationId: app.id,
-        candidateId: app.candidateId,
-        durationMs: Math.max(0, Math.min(Math.round(p.durationMs || 0), 1e9)),
-        recorded: !!p.recorded,
-        failed: built.failed,
-        answers: { create: built.rows.map((r) => answerCreate(r, f.userId)) },
-      },
+  try {
+    await db.$transaction(async (tx) => {
+      await tx.submission.create({
+        data: {
+          userId: f.userId,
+          formId: f.id,
+          applicationId: app.id,
+          candidateId: app.candidateId,
+          durationMs: Math.max(0, Math.min(Math.round(p.durationMs || 0), 1e9)),
+          recorded: !!p.recorded,
+          failed: built.failed,
+          requestId: p.requestId ?? null,
+          answers: { create: built.rows.map((r) => answerCreate(r, f.userId)) },
+        },
+      });
+      if (hasKnockouts) {
+        const qualified = built.failed.length === 0 && app.qualified !== false;
+        await tx.application.update({ where: { id: app.id }, data: { qualified } });
+      }
     });
-    if (hasKnockouts) {
-      const qualified = built.failed.length === 0 && app.qualified !== false;
-      await tx.application.update({ where: { id: app.id }, data: { qualified } });
-    }
-  });
-  return { ok: true };
+  } catch (e) {
+    if (isRepeat(e)) return { ok: true, repeat: true };
+    throw e;
+  }
+  return { ok: true, repeat: false };
 }
 
 // ---------------------------------------------------------------------------

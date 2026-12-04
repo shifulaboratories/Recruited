@@ -3,7 +3,7 @@
 import type { JobStatus, ListingStatus, Stage, Tier } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { baseUrl, createSession, destroySession, requireSeat } from "@/lib/auth";
+import { baseUrl, createSession, currentSessionHash, destroySession, requireSeat, requireUser } from "@/lib/auth";
 import { headers } from "next/headers";
 import * as jobs from "@/lib/data/jobs";
 import * as listings from "@/lib/data/listings";
@@ -152,6 +152,14 @@ export async function setSpamCheck(_: ActionState, form: FormData): Promise<Acti
 export async function logout() {
   await destroySession();
   redirect("/login");
+}
+
+/** Sign this person out of every browser but the one they're using. */
+export async function signOutOthersAction(_: ActionState): Promise<ActionState> {
+  const person = await requireUser();
+  const { ended } = await users.signOutOthers(person.id, await currentSessionHash());
+  revalidatePath("/settings");
+  return { ok: ended ? `Signed out of ${ended} other session${ended === 1 ? "" : "s"}.` : "There were no other sessions." };
 }
 
 export async function createJob(_: ActionState, form: FormData): Promise<ActionState> {

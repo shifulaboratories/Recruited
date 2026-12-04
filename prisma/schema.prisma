@@ -21,27 +21,27 @@ enum UserRole {
 }
 
 model User {
-  id              String   @id @default(cuid())
-  email           String   @unique
-  name            String   @default("")
+  id                   String    @id @default(cuid())
+  email                String    @unique
+  name                 String    @default("")
   /// The company the person hires for. Shown on every public apply page.
-  companyName     String   @default("")
+  companyName          String    @default("")
   /// A few sentences about the company, shown on every public job page.
-  companyAbout    String   @default("")
-  companyWebsite  String   @default("")
+  companyAbout         String    @default("")
+  companyWebsite       String    @default("")
   /// The public careers page's address, /careers/<careersSlug>. Null until set.
-  careersSlug     String?  @unique
+  careersSlug          String?   @unique
   /// Months an applicant's data is kept after their role closes, then deleted.
   /// Hires are kept. 0 keeps everything until someone deletes it.
-  retentionMonths Int      @default(12)
+  retentionMonths      Int       @default(12)
   /// Where applicants write to see or delete their data. Shown on every apply form.
-  privacyEmail    String   @default("")
-  passwordHash    String
-  role            UserRole @default(MEMBER)
+  privacyEmail         String    @default("")
+  passwordHash         String
+  role                 UserRole  @default(MEMBER)
   /// When this person hid the getting-started checklist on Jobs. A display
   /// preference, so it has no tool.
   checklistDismissedAt DateTime?
-  createdAt       DateTime @default(now())
+  createdAt            DateTime  @default(now())
 
   sessions       Session[]
   resets         PasswordReset[]
@@ -124,11 +124,15 @@ model Invite {
 /// A signed-in browser. The cookie holds the token; only its SHA-256 is
 /// stored, so a database read or a leaked backup can't be turned into a sign-in.
 model Session {
-  tokenHash String   @id
-  userId    String
-  expiresAt DateTime
-  createdAt DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String   @id
+  userId     String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  /// Last request with this session. It renews on use and lapses after 14 idle days (src/lib/auth.ts).
+  lastSeenAt DateTime @default(now())
+  /// The browser it was made in, for the list under Settings, Account.
+  userAgent  String   @default("")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
@@ -339,6 +343,8 @@ model Application {
   proposedAt     DateTime?
   /// A private token for the screening link sent to this applicant.
   screenToken    String    @unique
+  /// The id the apply page sent with the post that made this, so a second tap or a retry finds it instead of failing. Not exported.
+  requestId      String?   @unique
   /// Questions to ask on the call, written for this applicant: Probe[] (src/lib/probes.ts).
   probes         Json      @default("[]")
   /// An unlisted read-only link to this applicant (/s/<slug>). Null when not shared.
@@ -348,16 +354,16 @@ model Application {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  job         Job          @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  candidate   Candidate    @relation(fields: [candidateId], references: [id], onDelete: Cascade)
-  listing     Listing?     @relation(fields: [listingId], references: [id], onDelete: SetNull)
-  submissions Submission[]
-  notes       Note[]
-  messages    Message[]
-  interviews  Interview[]
-  offers      Offer[]
-  references  Reference[]
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job          Job           @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  candidate    Candidate     @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  listing      Listing?      @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  submissions  Submission[]
+  notes        Note[]
+  messages     Message[]
+  interviews   Interview[]
+  offers       Offer[]
+  references   Reference[]
   stageChanges StageChange[]
 
   @@unique([jobId, candidateId])
@@ -379,6 +385,8 @@ model Submission {
   recorded      Boolean  @default(false)
   /// Knockout questions answered outside their rule: KnockoutResult[] from src/lib/forms.ts.
   failed        Json     @default("[]")
+  /// The id the form sent with this post, so a second tap or a retry finds it instead of failing. Not exported.
+  requestId     String?  @unique
   createdAt     DateTime @default(now())
 
   user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)

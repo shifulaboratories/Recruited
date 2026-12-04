@@ -657,3 +657,21 @@ status), Job (closedAt). The probe EXPLAINs the five hot filters with `enable_se
 off for the transaction, because a probe-sized table is always seq-scanned otherwise and
 the check would pass with or without the index. Checked by dropping one in a rolled-back
 transaction: the plan goes back to a Seq Scan. 2.7.2 (mailbox prefill) was already done.
+
+## 4 Dec 2026: one send, one post; sessions that lapse
+
+Idempotent public posts (3.3.2): the form makes one id per send and posts it with every
+try. `Application.requestId` and `Submission.requestId` are unique; a repeat finds the
+first post and answers ok (`repeat: true`, so the apply route sends no second receipt).
+Two tries arriving at the same moment collide on a unique constraint, and the loser
+looks the winner up; `upsertCandidate` does the same for a new email, which the probe's
+concurrent case found. The ids aren't carried by a workspace backup: they only mean
+something on the instance that took the post. The form also ignores a second submit
+while one is in flight.
+
+Sessions (3.4.5): renewed on use (at most one write an hour), ended after 14 idle days,
+capped at 90 days from sign-in. The cookie is set once to the cap, because a page can't
+set cookies; the server enforces the idle rule from `Session.expiresAt`. Settings,
+Account lists the person's sessions and signs out the rest. No tool: these are one
+person's browser sign-ins, and a password reset (which an assistant can start) already
+ends every session.

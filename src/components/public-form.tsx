@@ -245,6 +245,10 @@ export function PublicForm({
 }) {
   const { bind, snapshot, peek, restore } = useRecorder();
   const startedAt = useRef(Date.now());
+  // One id for every try of this send, so a double tap or a retry after a lost
+  // response finds the first post on the server instead of failing.
+  const requestId = useRef("");
+  const inFlight = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
@@ -317,6 +321,8 @@ export function PublicForm({
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (inFlight.current) return;
+    if (!requestId.current) requestId.current = newRequestId();
     const fd = new FormData(e.currentTarget);
     const answers: Record<string, string> = {};
     const files: [string, File][] = [];
@@ -340,8 +346,10 @@ export function PublicForm({
       return;
     }
     setSending(true);
+    inFlight.current = true;
     setMessage("");
     const payload = JSON.stringify({
+      requestId: requestId.current,
       name: String(fd.get("name") ?? ""),
       email: String(fd.get("email") ?? ""),
       trap: String(fd.get("trap") ?? ""),
@@ -384,6 +392,7 @@ export function PublicForm({
     } catch {
       setMessage("Couldn't reach the server. Check your connection and try again.");
     } finally {
+      inFlight.current = false;
       setSending(false);
     }
   }
@@ -663,4 +672,10 @@ function Field({
       )}
     </div>
   );
+}
+
+/** A random id for one send. crypto.randomUUID needs a secure context, so fall back to getRandomValues. */
+function newRequestId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 }

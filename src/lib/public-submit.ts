@@ -59,6 +59,7 @@ export async function handlePublicSubmit(request: Request, route: Route, target:
     recorded: raw.recorded === true,
     durationMs: Number(raw.durationMs) || 0,
     files,
+    requestId: typeof raw.requestId === "string" && /^[A-Za-z0-9-]{8,64}$/.test(raw.requestId) ? raw.requestId : undefined,
   };
   try {
     await run(payload);

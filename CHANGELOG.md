@@ -42,6 +42,12 @@ says so.
   returns it as `alsoAppliedTo`; a hiring manager sees only the roles they were given.
 - Jobs and the navigation count in the database instead of loading every applicant, and
   four new indexes cover what the app filters on most.
+- A double tap on Send, or a retry after a lost connection, no longer tells an
+  applicant they've already applied: the form sends one id with every try, and the
+  first post stands. No second receipt goes out.
+- Sign-ins renew as you use them and end after 14 days without use, or 90 days after
+  you signed in. Settings, Account lists where you're signed in and can sign out
+  everywhere else.
 
 ## 0.2.0 — 4 December 2026
 
