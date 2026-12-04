@@ -96,7 +96,35 @@ export default async function JobsPage() {
             <div className="card absolute right-0 z-30 mt-2 w-[min(420px,calc(100vw-32px))] p-4 shadow-[var(--rt-shadow-raised)]">
               <ActionForm action={createJob} submit="Create job">
                 <input className="field" name="title" placeholder="Job title" required />
-                <textarea className="field min-h-28" name="description" placeholder="Description (markdown). Claude can write this for you." />
+                <div className="grid grid-cols-2 gap-2">
+                  <select className="field" name="employmentType" defaultValue="full_time" aria-label="Type">
+                    <option value="full_time">Full time</option>
+                    <option value="part_time">Part time</option>
+                    <option value="contract">Contract</option>
+                    <option value="internship">Internship</option>
+                    <option value="temporary">Temporary</option>
+                  </select>
+                  <select className="field" name="workplace" defaultValue="remote" aria-label="Workplace">
+                    <option value="remote">Remote</option>
+                    <option value="hybrid">Hybrid</option>
+                    <option value="onsite">On site</option>
+                  </select>
+                </div>
+                <input className="field" name="location" placeholder="Where, e.g. Philippines, or Manila" />
+                <fieldset className="space-y-1.5">
+                  <legend className="text-[12px] text-rt-muted mb-1">Pay, as the applicant will see it. Leave it blank if it isn&apos;t settled.</legend>
+                  <div className="grid grid-cols-[1fr_1fr_76px] gap-2">
+                    <input className="field" name="salaryMin" inputMode="decimal" placeholder="From" aria-label="Pay from" />
+                    <input className="field" name="salaryMax" inputMode="decimal" placeholder="To" aria-label="Pay to" />
+                    <input className="field uppercase" name="salaryCurrency" defaultValue="USD" maxLength={3} aria-label="Currency" />
+                  </div>
+                  <select className="field" name="salaryPeriod" defaultValue="month" aria-label="Per">
+                    <option value="hour">per hour</option>
+                    <option value="month">per month</option>
+                    <option value="year">per year</option>
+                  </select>
+                </fieldset>
+                <textarea className="field min-h-24" name="description" placeholder="Description (markdown). Claude can write this for you." />
               </ActionForm>
             </div>
           </details>

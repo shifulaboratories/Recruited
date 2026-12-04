@@ -7,11 +7,12 @@ import { seesEverything } from "@/lib/team";
 import { formatPay, getJob } from "@/lib/data/jobs";
 import { applyPath, listingReport } from "@/lib/data/listings";
 import { listApplications } from "@/lib/data/applications";
-import { boardByKey, renderListing, toHtml } from "@/lib/boards";
+import { BOARDS, boardByKey, renderListing, toHtml } from "@/lib/boards";
 import { readQuestions } from "@/lib/forms";
-import { closeOutAction, setJobStatus, setListingStatus } from "@/server/actions";
+import { closeOutAction, createListingAction, setJobStatus, setListingStatus } from "@/server/actions";
 import { closeOutJob, DEFAULT_CLOSEOUT } from "@/lib/data/closeout";
 import { ActionForm, CopyButton } from "@/components/forms";
+import { EditableForm } from "@/components/form-editor";
 import { ImportApplicants } from "@/components/import-applicants";
 import { Board } from "@/components/board";
 import { StepEditor } from "@/components/step-editor";
@@ -146,7 +147,35 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
       )}
 
       <section>
-        <SectionHead title="Listings" count={job.listings.length} />
+        <SectionHead title="Listings" count={job.listings.length}>
+          {full && (
+            <details className="relative">
+              <summary className="btn text-xs cursor-pointer">New listing</summary>
+              <div className="card absolute right-0 z-30 mt-2 w-[min(480px,calc(100vw-32px))] p-4 shadow-[var(--rt-shadow-raised)]">
+                <ActionForm action={createListingAction.bind(null, job.id)} submit="Make the listing">
+                  <select className="field" name="board" defaultValue="careers" aria-label="Board">
+                    {BOARDS.map((b) => (
+                      <option key={b.key} value={b.key}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input className="field" name="title" defaultValue={job.title} placeholder="The title on the board" required aria-label="Title" />
+                  <textarea
+                    className="field min-h-40 text-[13px]"
+                    name="body"
+                    defaultValue={job.description}
+                    placeholder="What the board shows, in markdown. It's formatted for the board you picked when you copy it."
+                    aria-label="Listing text"
+                  />
+                  <label className="flex items-center gap-2 text-[13px] text-rt-muted">
+                    <input type="checkbox" name="live" /> Mark it live now. Its apply link works as a draft too; only a live careers listing shows on your careers page.
+                  </label>
+                </ActionForm>
+              </div>
+            </details>
+          )}
+        </SectionHead>
         {job.listings.length === 0 ? (
           <Empty icon="link" title="No listings yet" ask={`Write a listing for ${job.title} on OnlineJobs.ph and one on LinkedIn.`} connected={connected} />
         ) : (
@@ -237,31 +266,40 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
         <section>
           <SectionHead title="Forms" count={job.forms.length} />
           {job.forms.length === 0 ? (
-            <p className="card p-4 text-rt-muted">No application form yet, so the apply page asks only for a name and email.</p>
+            <div className="card p-5">
+              <EditableForm jobId={job.id} formId={null} questions={[]} canEdit={full}>
+                <p className="text-rt-muted">No application form yet, so the apply page asks only for a name and email.</p>
+              </EditableForm>
+            </div>
           ) : (
             <div className="space-y-3">
-              {job.forms.map((f) => (
-                <div key={f.id} className="card p-5">
-                  <div className="flex items-center gap-2 mb-3">
-                    <Icon name="form" size={15} className="text-rt-faint" />
-                    <span className="font-medium flex-1">{f.name}</span>
-                    <span className="chip chip-mono">{f.kind.toLowerCase()}</span>
+              {job.forms.map((f) => {
+                const questions = readQuestions(f.questions);
+                return (
+                  <div key={f.id} className="card p-5">
+                    <div className="flex items-center gap-2 mb-3">
+                      <Icon name="form" size={15} className="text-rt-faint" />
+                      <span className="font-medium flex-1">{f.name}</span>
+                      <span className="chip chip-mono">{f.kind.toLowerCase()}</span>
+                    </div>
+                    <EditableForm jobId={job.id} formId={f.id} questions={questions} canEdit={full}>
+                      <ol className="space-y-2">
+                        {questions.map((q, qi) => (
+                          <li key={q.id} className="flex gap-3 text-[13px]">
+                            <span className="font-mono text-[11px] text-rt-faint pt-0.5 w-4 text-right tabular">{qi + 1}</span>
+                            <span className="flex-1 text-rt-muted">{q.label}</span>
+                            {q.knockout && (
+                              <span className="chip shrink-0" style={{ ["--tone" as string]: "var(--rt-primary)" }}>
+                                must-have
+                              </span>
+                            )}
+                          </li>
+                        ))}
+                      </ol>
+                    </EditableForm>
                   </div>
-                  <ol className="space-y-2">
-                    {readQuestions(f.questions).map((q, qi) => (
-                      <li key={q.id} className="flex gap-3 text-[13px]">
-                        <span className="font-mono text-[11px] text-rt-faint pt-0.5 w-4 text-right tabular">{qi + 1}</span>
-                        <span className="flex-1 text-rt-muted">{q.label}</span>
-                        {q.knockout && (
-                          <span className="chip shrink-0" style={{ ["--tone" as string]: "var(--rt-primary)" }}>
-                            must-have
-                          </span>
-                        )}
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>

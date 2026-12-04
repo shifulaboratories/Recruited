@@ -23,6 +23,7 @@ import * as users from "@/lib/data/users";
 import * as settings from "@/lib/data/settings";
 import * as team from "@/lib/data/team";
 import * as onboarding from "@/lib/data/onboarding";
+import * as forms from "@/lib/data/forms";
 import { updateAccount, userByLogin } from "@/lib/data/users";
 import { loginFailed, loginLocked, overLimit, TOO_MANY_LOGINS } from "@/lib/data/ratelimit";
 import { UserError } from "@/lib/data/errors";
@@ -156,7 +157,25 @@ export async function createJob(_: ActionState, form: FormData): Promise<ActionS
   const { userId } = await seated({ full: true });
   let id = "";
   const r = await attempt(async () => {
-    const j = await jobs.createJob(userId, { title: String(form.get("title") ?? ""), description: String(form.get("description") ?? "") });
+    const text = (k: string) => String(form.get(k) ?? "").trim();
+    const money = (k: string) => {
+      const v = text(k).replace(/[, ]/g, "");
+      if (!v) return null;
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0) throw new UserError("Pay is a number, like 800 or 1,200.");
+      return n;
+    };
+    const j = await jobs.createJob(userId, {
+      title: text("title"),
+      description: text("description"),
+      employmentType: text("employmentType") || undefined,
+      workplace: text("workplace") || undefined,
+      location: text("location"),
+      salaryMin: money("salaryMin"),
+      salaryMax: money("salaryMax"),
+      salaryCurrency: text("salaryCurrency") || undefined,
+      salaryPeriod: text("salaryPeriod") || undefined,
+    });
     id = j.id;
   });
   if (r?.error) return r;
@@ -167,6 +186,21 @@ export async function setJobStatus(jobId: string, status: JobStatus) {
   const { userId } = await seated({ full: true });
   await jobs.updateJob(userId, jobId, { status });
   revalidatePath(`/jobs/${jobId}`);
+}
+
+/** Make a listing from the job page: a board, the words, and optionally live straight away. */
+export async function createListingAction(jobId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ full: true, jobId });
+  return attempt(async () => {
+    await listings.createListing(userId, {
+      jobId,
+      board: String(form.get("board") ?? ""),
+      title: String(form.get("title") ?? ""),
+      body: String(form.get("body") ?? ""),
+      status: form.get("live") ? "LIVE" : "DRAFT",
+    });
+    revalidatePath(`/jobs/${jobId}`);
+  }, "Made. Copy the text and the apply link from its card.");
 }
 
 export async function setListingStatus(listingId: string, status: ListingStatus) {
@@ -181,6 +215,25 @@ export async function moveStage(applicationId: string, stage: Stage | undefined,
   const a = await applications.moveStage(userId, applicationId, stage, step);
   revalidatePath(`/applications/${applicationId}`);
   revalidatePath(`/jobs/${a.jobId}`);
+}
+
+/**
+ * Save a form from the job page's editor: the job's application form (made on
+ * first save when formId is null) or one of its screening forms. The questions
+ * replace what was there, as update_form does.
+ */
+export async function saveFormAction(jobId: string, formId: string | null, questions: unknown): Promise<ActionState> {
+  const s = await seated({ full: true, jobId });
+  return attempt(async () => {
+    if (formId) {
+      const f = await forms.requireForm(s.userId, formId);
+      if (f.jobId !== jobId) throw new UserError("That form belongs to another job.");
+      await forms.replaceFormQuestions(s.userId, formId, questions);
+    } else {
+      await forms.setApplicationForm(s.userId, jobId, questions);
+    }
+    revalidatePath(`/jobs/${jobId}`);
+  }, "Saved. The apply page asks this now.");
 }
 
 /** Replace a job's own stages from the job page's editor. */
