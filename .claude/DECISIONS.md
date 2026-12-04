@@ -540,3 +540,15 @@ with `build:` left commented for anyone who wants it.
 
 Building the image needs the sign-in page to be dynamic: it now asks the database whether
 setup is done, and a build with no database can't prerender that.
+
+## 2026-12-04 — Browser tests in the gate
+
+`npm run browser` (tools/browser.mjs) drives Chromium against the production build on a
+probe database: setup with a wrong then a right code, an answer typed and one pasted on
+the apply page (recorded TYPED and PASTED), a refused second application, sign-in and
+every Settings tab, and no console errors. It starts the server itself and reads the
+setup code from its output, so it needs an instance with nobody on it; the gate runs it
+after the probe, which deletes what it made. Playwright is the one devDependency: only
+the tests use it, and the reason everything else sits in dependencies (hosts that skip
+devDependencies at build) doesn't apply. Video answers, booking, the scorecard link and
+a card drag are not covered yet.

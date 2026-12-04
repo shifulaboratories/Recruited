@@ -1,0 +1,209 @@
+/**
+ * The paths only a browser can show, run in one: the provenance recorder lives
+ * in the page, so the probe can't see whether typing is recorded as typed and
+ * a paste as pasted. Ported in spirit from the probe: it drives a real
+ * production build against a database named *probe*.
+ *
+ *   npm run build
+ *   DATABASE_URL=postgresql://…/recruited_probe npm run browser
+ *
+ * It starts `next start` itself on a spare port and reads the setup code from
+ * its output, so it needs an instance with nobody on it: run it on a fresh
+ * probe database, or after `npm run probe`, which deletes what it made.
+ *
+ * What it checks:
+ *   - a fresh instance sends you to /setup; a wrong code keeps what you typed;
+ *     the right code makes the owner and signs them in;
+ *   - an answer typed on the public apply page is recorded as TYPED, and one
+ *     pasted is recorded as PASTED, with the pasted share;
+ *   - a second application from the same email is refused;
+ *   - sign-in works, and every Settings tab renders without a console error.
+ *
+ * Everything it makes is deleted in `finally`.
+ */
+import { spawn } from "node:child_process";
+import { createJiti } from "jiti";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import { chromium } from "playwright";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const dbName = new URL(process.env.DATABASE_URL ?? "postgresql://x/none").pathname.slice(1);
+if (!dbName.includes("probe")) {
+  console.error(`Refusing to run against "${dbName}": the browser tests only touch a database whose name contains "probe".`);
+  process.exit(2);
+}
+
+const jiti = createJiti(import.meta.url, { alias: { "@": path.join(root, "src") }, interopDefault: true });
+const load = (file) => jiti.import(path.join(root, "src/lib", file));
+const { db } = await load("db.ts");
+const jobsData = await load("data/jobs.ts");
+const formsData = await load("data/forms.ts");
+const listingsData = await load("data/listings.ts");
+
+const PORT = Number(process.env.BROWSER_PORT ?? 3210);
+const BASE = `http://127.0.0.1:${PORT}`;
+const stamp = Date.now().toString(36);
+const email = `browser-${stamp}@probe.invalid`;
+const password = "a-long-browser-password";
+
+let passed = 0;
+let failed = 0;
+async function check(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`ok   ${name}`);
+  } catch (e) {
+    failed++;
+    console.log(`FAIL ${name}: ${e?.message ?? e}`);
+  }
+}
+function ok(cond, message) {
+  if (!cond) throw new Error(message);
+}
+
+if ((await db.user.count()) > 0) {
+  console.error("This database already has accounts, so /setup can't be tested. Use a fresh probe database, or run `npm run probe` first, which cleans up after itself.");
+  process.exit(2);
+}
+
+// --- The server ------------------------------------------------------------
+let output = "";
+const server = spawn("npx", ["next", "start", "-p", String(PORT)], { cwd: root, env: { ...process.env, NODE_ENV: "production" }, stdio: ["ignore", "pipe", "pipe"] });
+server.stdout.on("data", (d) => (output += d));
+server.stderr.on("data", (d) => (output += d));
+const code = await new Promise((resolve, reject) => {
+  const started = Date.now();
+  const tick = setInterval(() => {
+    const m = /setup code: (\S+)/.exec(output);
+    if (m) {
+      clearInterval(tick);
+      resolve(m[1]);
+    } else if (Date.now() - started > 60_000) {
+      clearInterval(tick);
+      reject(new Error(`the server printed no setup code in 60 s:\n${output}`));
+    }
+  }, 200);
+});
+
+const browser = await chromium.launch();
+const errors = [];
+let owner = null;
+
+try {
+  const context = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] });
+  const page = await context.newPage();
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(`${page.url()}: ${m.text()}`);
+  });
+
+  await check("a fresh instance opens /setup, keeps the form on a wrong code, and signs the owner in on the right one", async () => {
+    await page.goto(`${BASE}/`);
+    ok(page.url().endsWith("/setup"), `/ went to ${page.url()}, not /setup`);
+    await page.fill("input[name=code]", "zzzz-zzzz");
+    await page.fill("input[name=name]", "Browser Owner");
+    await page.fill("input[name=email]", email);
+    await page.fill("input[name=password]", password);
+    await page.fill("input[name=companyName]", "Browser Co");
+    await page.uncheck("input[name=sample]");
+    await page.click("button:has-text('Create my account')");
+    await page.getByText("That setup code doesn't match").waitFor();
+    ok((await page.inputValue("input[name=email]")) === email, "a wrong code wiped the form");
+    await page.fill("input[name=code]", code.toUpperCase());
+    await page.click("button:has-text('Create my account')");
+    await page.waitForURL("**/jobs");
+    owner = await db.user.findUnique({ where: { email } });
+    ok(owner?.role === "OWNER" && owner.companyName === "Browser Co", "setup didn't make the owner with their company");
+    await page.goto(`${BASE}/setup`);
+    ok(page.url().endsWith("/login") || page.url().endsWith("/jobs"), "/setup still opens after setup");
+  });
+  if (!owner) throw new Error("setup failed; nothing else can run");
+
+  // A job with an apply form and a live listing, made the way Claude makes them.
+  const job = await jobsData.createJob(owner.id, { title: "Support specialist", description: "Answer customers.", status: "OPEN" });
+  await formsData.setApplicationForm(owner.id, job.id, [{ id: "why", label: "Why this role?", type: "long_text", required: true }]);
+  const listing = await listingsData.createListing(owner.id, { jobId: job.id, board: "careers", title: "Support specialist", body: "Answer customers.", status: "LIVE" });
+  const apply = `${BASE}/apply/${listing.slug}`;
+  const typed = "I have run a support inbox for three years and I like writing clear replies.";
+  const pasted = "Customer support is where a company keeps its promises. I have answered thousands of tickets across chat and email for a software company.";
+
+  async function applyAs(p, name, mail, answer, how) {
+    await p.goto(apply);
+    await p.fill("input[name=name]", name);
+    await p.fill("input[name=email]", mail);
+    const field = p.locator("textarea[name=why]");
+    await field.click();
+    if (how === "type") {
+      await field.pressSequentially(answer, { delay: 15 });
+    } else {
+      await p.evaluate((text) => navigator.clipboard.writeText(text), answer);
+      await p.keyboard.press("ControlOrMeta+V");
+    }
+    await p.click("button:has-text('Send application')");
+  }
+
+  await check("an answer typed on the apply page is recorded as TYPED", async () => {
+    const p = await context.newPage();
+    await applyAs(p, "Tina Typed", `typed-${stamp}@probe.invalid`, typed, "type");
+    await p.getByText("Your application is in.").waitFor();
+    const a = await db.answer.findFirst({ where: { userId: owner.id, value: typed } });
+    ok(a, "the typed answer wasn't saved");
+    ok(a.origin === "TYPED", `a typed answer was recorded as ${a.origin}`);
+    await p.close();
+  });
+
+  await check("an answer pasted on the apply page is recorded as PASTED, with its share", async () => {
+    const p = await context.newPage();
+    await applyAs(p, "Pat Pasted", `pasted-${stamp}@probe.invalid`, pasted, "paste");
+    await p.getByText("Your application is in.").waitFor();
+    const a = await db.answer.findFirst({ where: { userId: owner.id, value: pasted } });
+    ok(a, "the pasted answer wasn't saved");
+    ok(a.origin === "PASTED", `a pasted answer was recorded as ${a.origin}`);
+    ok(a.pastedShare > 0.9, `the pasted share is ${a.pastedShare}`);
+    await p.close();
+  });
+
+  await check("a second application from the same email is refused", async () => {
+    const p = await context.newPage();
+    await applyAs(p, "Tina Again", `typed-${stamp}@probe.invalid`, "Again.", "type");
+    await p.getByText(/already applied/i).waitFor({ timeout: 10_000 });
+    ok((await db.application.count({ where: { userId: owner.id } })) === 2, "a second application from one email went in");
+    await p.close();
+  });
+
+  await check("sign-in works and every Settings tab renders", async () => {
+    const fresh = await browser.newContext();
+    const p = await fresh.newPage();
+    p.on("console", (m) => {
+      if (m.type() === "error") errors.push(`${p.url()}: ${m.text()}`);
+    });
+    await p.goto(`${BASE}/login`);
+    await p.fill("input[name=email]", email);
+    await p.fill("input[name=password]", password);
+    await p.click("button:has-text('Sign in')");
+    await p.waitForURL("**/jobs");
+    for (const tab of ["claude", "company", "mailbox", "team", "account", "advanced"]) {
+      await p.goto(`${BASE}/settings?tab=${tab}`);
+      const heading = (await p.textContent("h1"))?.trim().toLowerCase();
+      ok(heading === tab, `the ${tab} tab shows "${heading}"`);
+    }
+    await fresh.close();
+  });
+
+  await check("no page logged a console error", async () => {
+    // Fonts come from Google; a CI runner without network may fail them, which isn't the app's fault.
+    const real = errors.filter((e) => !/fonts\.(googleapis|gstatic)\.com|Failed to load resource/.test(e));
+    ok(real.length === 0, real.join("\n"));
+  });
+} finally {
+  await browser.close();
+  server.kill("SIGTERM");
+  if (owner) await db.user.delete({ where: { id: owner.id } }).catch(() => {});
+  await db.setting.deleteMany({ where: { key: { in: ["setup.codeHash", "instance.publicUrl"] } } });
+  await db.rateHit.deleteMany({});
+  await db.$disconnect();
+}
+
+console.log(`${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
