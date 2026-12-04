@@ -719,4 +719,5 @@ export async function dismissChecklistAction(dismissed: boolean) {
   const { person } = await requireSeat();
   await onboarding.setChecklistDismissed(person.id, dismissed);
   revalidatePath("/jobs");
+  revalidatePath("/interviews");
 }

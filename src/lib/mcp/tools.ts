@@ -524,12 +524,12 @@ export const TOOLS: McpTool[] = [
       "say what was observed ('pasted after 40 seconds away from the page', 'likely written with AI') and weigh it against what they said. " +
       "Answers to file questions list their files; read_upload opens one (video answers are listed but can't be read here; the person watches them in the app). " +
       "Also returns interviews with their scorecards and any booking link, where the panel stands, every offer version, saved follow-up questions (probes), reference checks with what referees said, the read-only share link if it's on, " +
-      "and statusPage: the applicant's own page (received, under review, closed, plus forms and times waiting on them). It's personal to them; put it only in mail to this applicant.",
+      "alsoAppliedTo (the same email's applications to other roles), and statusPage: the applicant's own page (received, under review, closed, plus forms and times waiting on them). It's personal to them; put it only in mail to this applicant.",
     inputSchema: object({ application_id: str("The application's id.") }, ["application_id"]),
     annotations: READ,
     handler: async (args, ctx) => {
       const id = need(args, "application_id");
-      const { screenToken, sharePath, ...rest } = await applications.getApplication(ctx.userId, id);
+      const { screenToken, sharePath, ...rest } = await applications.getApplication(ctx.userId, id, { jobIds: ctx.seat.panelId ? [] : ctx.seat.jobIds });
       const io = await interviews.interviewsAndOffers(ctx.userId, id);
       if (ctx.seat.panelId) {
         // An interviewer: the application and their own rounds, without anyone's verdict, tier, notes, messages or offers.

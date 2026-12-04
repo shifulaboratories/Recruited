@@ -867,7 +867,7 @@ try {
     ok(reset.data?.account === rec.email, "the reset link is for someone other than the recruiter");
   });
 
-  await check("a hiring manager lists, reads and moves only the jobs they were given", async () => {
+  await check("a hiring manager lists, reads and moves only the jobs they were given, and sees no other job in alsoAppliedTo", async () => {
     hm = (await join("HIRING_MANAGER", { job_ids: [job2.id] })).person;
     const listed = (await rpc(hm, { jsonrpc: "2.0", id: 1, method: "tools/list" })).result.tools.map((t) => t.name);
     ok(listed.length === teamRules.SCOPED_TOOLS.HIRING_MANAGER.length, `a hiring manager sees ${listed.length} tools`);
@@ -889,6 +889,13 @@ try {
     ok(!(await rpcCall(hm, "move_stage", { application_id: app2, stage: "SCREEN" })).error, "they can't move their own job's applicant");
     ok((await rpcCall(hm, "move_stage", { application_ids: [app2, app], stage: "SCREEN" })).error, "a bulk move reached an applicant on another job");
     ok(!(await rpcCall(hm, "move_stage", { application_ids: [app2], stage: "SCREEN" })).error, "they can't bulk move their own job's applicant");
+    // The same email on a job they weren't given: the owner sees it, they don't, and archiving hides it.
+    const other = await call("create_job", a, { title: "Also Applied Probe Role", status: "OPEN" });
+    const dup = (await call("add_applicant", a, { job_id: other.id, name: "Eve Probe", email: `eve-${stamp}@probe.invalid` })).applicationId;
+    ok((await call("get_application", a, { application_id: app2 })).alsoAppliedTo.some((o) => o.applicationId === dup), "the owner doesn't see the other application");
+    ok((await rpcCall(hm, "get_application", { application_id: app2 })).data.alsoAppliedTo.length === 0, "a hiring manager learned of a job they weren't given");
+    await jobsData.archiveJob(a.id, other.id);
+    ok(!(await call("get_application", a, { application_id: app2 })).alsoAppliedTo.some((o) => o.applicationId === dup), "an archived job's application is still listed");
   });
 
   await check("an interviewer sees only interviews they're on, no one's verdict, and writes only their own card", async () => {
@@ -1093,6 +1100,26 @@ try {
       ok(got.result?.messages?.[0]?.content?.text, `prompt ${p.name} rendered nothing`);
     }
   });
+  await check("the hot filters use an index (EXPLAIN with sequential scans discouraged)", async () => {
+    // On a probe-sized table Postgres scans anyway, so this turns seq scans off
+    // for the transaction: if a plan still has no index, the index doesn't exist.
+    const plans = [
+      ["applied this week", `SELECT id FROM "Application" WHERE "userId" = $1 AND "createdAt" >= now() - interval '7 days'`, [a.id]],
+      ["also applied to", `SELECT id FROM "Application" WHERE "candidateId" = $1`, ["x"]],
+      ["unsent drafts", `SELECT id FROM "Message" WHERE "userId" = $1 AND status = 'DRAFT'`, [a.id]],
+      ["retention sweep", `SELECT id FROM "Job" WHERE "closedAt" <= now()`, []],
+      ["duplicate email", `SELECT id FROM "Candidate" WHERE "userId" = $1 AND email = $2`, [a.id, "x@probe.invalid"]],
+    ];
+    for (const [name, sql, params] of plans) {
+      const rows = await db.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe("SET LOCAL enable_seqscan = off");
+        return tx.$queryRawUnsafe(`EXPLAIN ${sql}`, ...params);
+      });
+      const plan = rows.map((r) => r["QUERY PLAN"]).join("\n");
+      ok(/Index|Bitmap/.test(plan), `${name} has no index:\n${plan}`);
+    }
+  });
+
   await check("a tool error comes back as a tool result, not a crash", async () => {
     const got = await rpc(b, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "get_job", arguments: { job_id: job.id } } });
     ok(got.result?.isError === true, `expected isError, got ${JSON.stringify(got).slice(0, 200)}`);

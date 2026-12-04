@@ -4,6 +4,8 @@ import { listInterviews } from "@/lib/data/interviews";
 import { openMyScorecard } from "@/server/actions";
 import { LocalTime } from "@/components/forms";
 import { Empty, PageHeader } from "@/components/ui";
+import { teammateWelcome } from "@/lib/data/onboarding";
+import { WelcomeCard } from "@/components/welcome-card";
 
 export const metadata = { title: "Your interviews" };
 
@@ -13,14 +15,15 @@ export const metadata = { title: "Your interviews" };
  * applicant, so every scorecard is written without seeing anyone else's.
  */
 export default async function InterviewsPage() {
-  const { seat, userId } = await requireSeat();
+  const { person, workspace, seat, userId } = await requireSeat();
   if (!seat.panelId) redirect("/jobs");
-  const interviews = await listInterviews(userId, { memberId: seat.panelId });
+  const [interviews, welcome] = await Promise.all([listInterviews(userId, { memberId: seat.panelId }), teammateWelcome(person.id)]);
   const upcoming = interviews.filter((i) => i.status === "SCHEDULED");
   const past = interviews.filter((i) => i.status !== "SCHEDULED");
   return (
     <div className="space-y-6 max-w-2xl">
       <PageHeader eyebrow="Interviewer" title="Your interviews" sub="The interviews you're on. Write your scorecard after each one; nobody else's verdict is shown to you first." />
+      {!welcome.dismissed && seat.role !== "OWNER" && <WelcomeCard role={seat.role} connected={welcome.connected} company={workspace.companyName} />}
       {interviews.length === 0 ? (
         <Empty icon="calendar" title="No interviews yet" note="When you're added to an interview's panel, it shows up here." />
       ) : (

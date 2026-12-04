@@ -45,9 +45,16 @@
 - Custom stages per job (23 Nov, roadmap item 22): a job can name its own steps ("Phone screen", "Trial task"), each sitting inside one of the six fixed stages, which stay what the status page, close-out and the brief read. A stage with no step keeps its usual name. `update_job` takes `stages` (replaces the list; ids keep applicants on a renamed step), `move_stage` takes `step` by name or id, and `get_job`, `get_application` and `list_applications` say the step. The board shows a column per step; the job page has an editor. No new tools.
 - Bulk move and bulk message (23 Nov, roadmap item 23): `move_stage` takes `application_ids` (all or none, up to 200; a step is found by name in each one's own job). `draft_messages` writes one message to up to 50 applicants as a draft each, with {first_name}, {job}, {company}, {sender}, {status_link} and {screening_link} filled in per person, a dry run by default, refusing any other placeholder and offers. `send_message` takes `message_ids` for the batch the person approved; the daily limit is checked for the whole batch first. The Applicants page has tick boxes and a bar to move, write and send. 49 tools, 5 prompts.
 
+- The 3 December improvement plan, first waves (4 Dec): a setup screen with a setup code, backups you can carry between hosts, role starters, the hiring report from a stage history, the decision bar and undo, the form editor in the app, search and J/K on applicants, the apply form against WCAG 2.2 AA, the manual in `docs/` with a generated tool reference, `/how-forms-work` for applicants, a welcome card for teammates, setup recipes for eight clients, "also applied to", and counts and indexes for what the app filters on. 52 tools, 5 prompts. CHANGELOG.md has the user-facing list.
+
 ## Next
 
-Everything on the first plan is built. What's worth doing next should come from using it on a real hire.
+Two documents say what's next, and this file doesn't repeat them:
+
+- The long-term roadmap (19 November, a Claude Doc) for the product's direction.
+- The improvement plan (3 December, a Claude Doc, 117 items) for self-hosting, UX and quality. What's left of it is tracked there; a few items wait on William's accounts (a Railway template, a recorded eval score, publishing the manual on Mintlify).
+
+Real use still outranks both: a problem seen on a real hire goes first.
 
 ## What it deliberately doesn't do
 

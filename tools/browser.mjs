@@ -212,7 +212,7 @@ try {
     await p.close();
   });
 
-  await check("sign-in works, Applicants search narrows the list, J and K walk it, the decision bar's tier and stage undo, and every Settings tab renders", async () => {
+  await check("sign-in works, Applicants search narrows the list, J and K walk it, the decision bar's tier and stage undo, every Settings tab renders, and a new connection URL fills in the client recipes", async () => {
     const fresh = await browser.newContext();
     const p = await fresh.newPage();
     p.on("console", (m) => {
@@ -260,6 +260,15 @@ try {
       await p.goto(`${BASE}/settings?tab=${tab}`);
       const heading = (await p.textContent("h1"))?.trim().toLowerCase();
       ok(heading === tab, `the ${tab} tab shows "${heading}"`);
+      if (tab === "claude") {
+        // A new URL fills every client's recipe in, and Claude's opens by itself.
+        p.once("dialog", (d) => d.accept());
+        await p.click("button:has-text('Make a new URL')");
+        await p.locator("pre:has-text('claude mcp add')").waitFor({ state: "attached" });
+        const code = await p.textContent("pre:has-text('claude mcp add')");
+        ok(/\/api\/mcp\/rct/.test(code) && !code.includes("YOUR_CONNECTION_URL"), `the Claude Code recipe says ${code}`);
+        ok(await p.locator("details[open] summary:has-text('Claude')").count(), "Claude's recipe isn't open");
+      }
     }
     await fresh.close();
   });

@@ -19,12 +19,14 @@ The five prompts (`morning_brief`, `prepare_for_call`, `post_a_role`, `review_ap
 ## Claude Code
 
 ```bash
-claude mcp add --transport http recruited "https://your-recruited-address/api/mcp/…"
+claude mcp add --transport http --scope user recruited "https://your-recruited-address/api/mcp/…"
 ```
+
+`--scope user` makes it available in every project. `claude mcp list` should say it's connected.
 
 ## Other MCP clients
 
-Recruited speaks MCP over Streamable HTTP. Any client that takes a server URL works: give it the connection URL as the server's address, with no headers. In a client configured by JSON, that usually looks like this:
+Settings, Claude has a copy-paste recipe for ChatGPT, Cursor, VS Code and Windsurf, filled in with your URL when you make one. Recruited speaks MCP over Streamable HTTP. Any client that takes a server URL works: give it the connection URL as the server's address, with no headers. In a client configured by JSON, that usually looks like this:
 
 ```json
 {
@@ -33,6 +35,10 @@ Recruited speaks MCP over Streamable HTTP. Any client that takes a server URL wo
   }
 }
 ```
+
+A client that can only launch local commands can reach it through [mcp-remote](https://github.com/geelen/mcp-remote): `npx -y mcp-remote <your URL>`.
+
+Whatever the client, add the URL to your own account or your own machine. Don't commit it to a shared project file, and don't add it to a whole Claude organization: it acts as you.
 
 ## If it doesn't connect
 

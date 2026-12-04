@@ -641,3 +641,19 @@ The page for applicants (1.8.2) is `/how-forms-work` on the instance itself, not
 page: an applicant is already on that host, it works when the docs site doesn't, and it
 can't drift from the recorder without someone editing a file beside it. Not indexed, like
 every public path but the careers page. The docs' provenance page is for the team.
+
+## 4 Dec 2026: small P1s, and an index check that can fail
+
+"Also applied to" (3.1.8) reads the Candidate's other applications, since a workspace
+already has one Candidate per email; the seat's jobIds filter it, so a hiring manager
+never learns a job they weren't given exists (probe line). Client recipes (2.2.4) are
+`src/lib/mcp/clients.ts`, ported from Hired without its bearer-header recipe (Recruited's
+handler takes the token in the path only) and rendered inside ConnectionUrl, because only
+that component knows the URL after it's made. The teammate card (2.1.5) shares
+`checklistDismissedAt` with the owner's checklist: one person only ever sees one of them.
+
+Indexes (3.2.2): Application (userId, createdAt) and (candidateId), Message (userId,
+status), Job (closedAt). The probe EXPLAINs the five hot filters with `enable_seqscan`
+off for the transaction, because a probe-sized table is always seq-scanned otherwise and
+the check would pass with or without the index. Checked by dropping one in a rolled-back
+transaction: the plan goes back to a Seq Scan. 2.7.2 (mailbox prefill) was already done.

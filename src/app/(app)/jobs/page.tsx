@@ -3,11 +3,12 @@ import { redirect } from "next/navigation";
 import { requireSeat } from "@/lib/auth";
 import { seesEverything } from "@/lib/team";
 import { formatPay, listJobs } from "@/lib/data/jobs";
-import { listApplications, STAGES } from "@/lib/data/applications";
+import { applicationCounts, STAGES } from "@/lib/data/applications";
 import { listInterviews } from "@/lib/data/interviews";
 import { boardByKey } from "@/lib/boards";
 import { createJob, dismissChecklistAction, loadSampleAction } from "@/server/actions";
-import { gettingStarted } from "@/lib/data/onboarding";
+import { gettingStarted, teammateWelcome } from "@/lib/data/onboarding";
+import { WelcomeCard } from "@/components/welcome-card";
 import { isConnected } from "@/lib/data/connections";
 import { dailyBrief } from "@/lib/data/brief";
 import { hiringReport } from "@/lib/data/reports";
@@ -21,25 +22,24 @@ export const metadata = { title: "Jobs" };
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 
 export default async function JobsPage() {
-  const { person: user, seat, userId } = await requireSeat();
+  const { person: user, workspace, seat, userId } = await requireSeat();
   if (seat.panelId) redirect("/interviews");
   const full = seesEverything(seat.role);
   const now = new Date();
   const owner = seat.role === "OWNER";
-  const [jobs, { applications }, interviews, brief, start, connected, report] = await Promise.all([
+  const [jobs, counts, interviews, brief, start, connected, report, welcome] = await Promise.all([
     listJobs(userId, { jobIds: seat.jobIds }),
-    listApplications(userId, { limit: 500, jobIds: seat.jobIds }),
+    applicationCounts(userId, { jobIds: seat.jobIds, now }),
     listInterviews(userId, { from: now.toISOString(), to: new Date(now.getTime() + WEEK).toISOString(), status: "SCHEDULED", jobIds: seat.jobIds }),
     // The brief covers the whole workspace, so a hiring manager doesn't get it.
     full ? dailyBrief(userId, { now }) : null,
     owner ? gettingStarted(userId, user.id) : null,
     isConnected(user.id),
     full ? hiringReport(userId, { now }) : null,
+    owner ? null : teammateWelcome(user.id),
   ]);
   const today = brief ? todayItems(brief) : [];
-  const thisWeek = applications.filter((a) => now.getTime() - a.appliedAt.getTime() < WEEK).length;
-  const aTier = applications.filter((a) => a.effectiveTier === "A" && a.stage !== "REJECTED" && a.stage !== "HIRED").length;
-  const undecided = applications.filter((a) => a.tierIsProposal).length;
+  const { thisWeek, aTierOpen: aTier, undecided } = counts;
   // "Owner" was the name instances made before the setup screen gave everyone their own.
   const first = user.name === "Owner" ? "" : user.name?.split(/\s+/)[0];
 
@@ -56,9 +56,10 @@ export default async function JobsPage() {
       />
 
       {start && !start.dismissed && start.remaining > 0 && <Checklist steps={start.steps} connected={connected} />}
+      {welcome && !welcome.dismissed && seat.role !== "OWNER" && <WelcomeCard role={seat.role} connected={welcome.connected} company={workspace.companyName} />}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Stat i={1} label="Applied this week" value={thisWeek} hint={`${applications.length} in all`} />
+        <Stat i={1} label="Applied this week" value={thisWeek} hint={`${counts.total} in all`} />
         <Stat i={2} label="A tier, still open" value={aTier} tone="var(--rt-tier-a)" hint="worth a call" />
         <Stat i={3} label="Waiting on you" value={undecided} tone={undecided ? "var(--rt-primary)" : undefined} hint="proposed tiers to accept or change" />
         <Stat i={4} label="Interviews, next 7 days" value={interviews.length} hint={interviews[0]?.scheduledAt ? `next: ${interviews[0].candidate}` : "none booked"} />

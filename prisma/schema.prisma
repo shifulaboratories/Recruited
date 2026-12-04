@@ -209,6 +209,7 @@ model Job {
   applications Application[]
 
   @@index([userId, status])
+  @@index([closedAt])
 }
 
 enum ListingStatus {
@@ -361,6 +362,8 @@ model Application {
 
   @@unique([jobId, candidateId])
   @@index([userId, jobId, stage])
+  @@index([userId, createdAt])
+  @@index([candidateId])
 }
 
 /// One filled-in form.
@@ -508,6 +511,7 @@ model Message {
   application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 
   @@index([userId, applicationId])
+  @@index([userId, status])
 }
 
 enum InterviewStatus {

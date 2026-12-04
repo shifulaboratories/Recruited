@@ -37,3 +37,16 @@ export async function gettingStarted(userId: string, personId: string) {
 export async function setChecklistDismissed(personId: string, dismissed: boolean) {
   await db.user.update({ where: { id: personId }, data: { checklistDismissedAt: dismissed ? new Date() : null } });
 }
+
+/**
+ * A teammate's first look: whether they hid the welcome card, and whether their
+ * own Claude is connected. The card shares checklistDismissedAt with the owner's
+ * checklist; a person only ever sees one of the two.
+ */
+export async function teammateWelcome(personId: string) {
+  const [person, connected] = await Promise.all([
+    db.user.findUnique({ where: { id: personId }, select: { checklistDismissedAt: true } }),
+    db.connection.count({ where: { userId: personId, lastUsedAt: { not: null } } }),
+  ]);
+  return { dismissed: !!person?.checklistDismissedAt, connected: connected > 0 };
+}

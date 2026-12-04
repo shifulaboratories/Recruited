@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import type { ActionState } from "@/server/actions";
 import { claudeLink } from "@/lib/claude-link";
+import { MCP_CLIENTS } from "@/lib/mcp/clients";
 
 /** A form bound to a server action, showing its error or confirmation under the button. */
 export function ActionForm({
@@ -129,6 +130,59 @@ export function ConnectionUrl({ url, masked, rotate }: { url?: string; masked: s
       >
         {pending ? "Working…" : "Make a new URL (the old one stops working)"}
       </button>
+      <ClientRecipes url={shown} />
+    </div>
+  );
+}
+
+/**
+ * How to add the URL to each client, from src/lib/mcp/clients.ts. Claude is
+ * open by default. Until a URL has just been made, the recipes show a
+ * placeholder where it goes.
+ */
+function ClientRecipes({ url }: { url?: string }) {
+  const u = url ?? "YOUR_CONNECTION_URL";
+  return (
+    <div className="pt-2 divide-y divide-rt-border border-y border-rt-border">
+      {MCP_CLIENTS.map((c, i) => (
+        <details key={c.id} open={i === 0} className="py-2.5 group">
+          <summary className="cursor-pointer flex items-baseline gap-2 text-[13.5px]">
+            <span className="font-medium">{c.name}</span>
+            <span className="text-[12.5px] text-rt-faint">{c.tagline}</span>
+          </summary>
+          <ol className="mt-2 list-decimal pl-5 text-rt-muted space-y-2 marker:text-rt-faint text-[13px]">
+            {c.steps(u).map((s, j) => (
+              <li key={j} className="space-y-1.5">
+                <span>{s.text}</span>
+                {s.code && (
+                  <div className="flex items-start gap-2">
+                    <pre className="text-xs inset px-2.5 py-2 whitespace-pre-wrap break-all flex-1" aria-label={s.codeLabel}>
+                      {s.code}
+                    </pre>
+                    {url && <CopyButton text={s.code} />}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ol>
+          <div className="mt-2 flex flex-wrap items-center gap-3 pl-5 text-[12.5px]">
+            {c.launch && url && (
+              <a
+                className="btn btn-primary text-xs"
+                href={c.launch.href(url)}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => navigator.clipboard?.writeText(url).catch(() => {})}
+              >
+                {c.launch.label}
+              </a>
+            )}
+            <a className="link" href={c.docs} target="_blank" rel="noreferrer">
+              {c.docsLabel ?? `${c.name} docs`}
+            </a>
+          </div>
+        </details>
+      ))}
     </div>
   );
 }
