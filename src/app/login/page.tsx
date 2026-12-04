@@ -7,6 +7,8 @@ import { ActionForm } from "@/components/forms";
 import { Lockup } from "@/components/brand";
 
 export const metadata = { title: "Sign in" };
+// Asks the database whether setup is done, so it can never be prerendered at build time, when there may be no database.
+export const dynamic = "force-dynamic";
 
 export default async function LoginPage() {
   if (await needsSetup()) redirect("/setup");
