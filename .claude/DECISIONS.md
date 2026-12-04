@@ -520,3 +520,23 @@ Every sentence the app suggests saying to Claude now has Copy and Open in Claude
 opens claude.ai/new with the prompt filled in. Where this person's Claude has never used
 a connection, it adds a link to connect first. Empty states that aren't a prompt ("the
 owner chooses which jobs you see") take `note` instead of `ask`.
+
+## 2026-12-04 — A published, two-stage, non-root image
+
+The image is now two stages: the first builds Next's standalone server, the second keeps
+that server, its static files, the Prisma client and engines, the migrations and a
+separately installed Prisma CLI (in /opt/prisma, at the app's own version) to apply them.
+It runs as `node` and has a HEALTHCHECK on /api/health. Measured locally: about 800 MB
+uncompressed, down from the one-stage image's node_modules alone at 808 MB plus .next
+and the base. The standalone output is switched on only by STANDALONE=1 in the
+Dockerfile, so Railway's Nixpacks build and `npm start` keep the ordinary server.
+
+`.github/workflows/image.yml` builds amd64 and arm64 on every push to main and every v*
+tag and pushes to ghcr.io/shifulaboratories/recruited, after starting the amd64 build
+against an empty Postgres and checking /api/health, the setup code in the log and /setup.
+Until the first v* tag, :latest follows main so compose has something to pull; after it,
+:latest is the newest release. docker-compose.yml now pulls the image rather than building,
+with `build:` left commented for anyone who wants it.
+
+Building the image needs the sign-in page to be dynamic: it now asks the database whether
+setup is done, and a build with no database can't prerender that.

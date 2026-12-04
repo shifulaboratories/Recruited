@@ -36,22 +36,35 @@ of `docker/Dockerfile`.
 
 ## Docker
 
+You need `docker-compose.yml` from this repository, nothing else. Give the database
+its own password first; the file's default is fine on your laptop and wrong anywhere else:
+
 ```bash
+curl -O https://raw.githubusercontent.com/shifulaboratories/Recruited/main/docker-compose.yml
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
 docker compose up -d
 docker compose logs app | grep "setup code"    # then open http://localhost:3000/setup
 ```
 
-That starts the app on port 3000 and a Postgres 16 beside it, with data in the
-`db-data` volume. `docker-compose.yml` lists the two optional variables
-(`POSTGRES_PASSWORD`, `PORT`). To upgrade, pull the repository and run
-`docker compose up -d --build`; migrations apply on start.
+That pulls the published image (`ghcr.io/shifulaboratories/recruited`, for amd64 and
+arm64, so a Raspberry Pi or an Apple-silicon Mac works) and starts it on port 3000 with
+a Postgres 16 beside it, data in the `db-data` volume. `docker-compose.yml` lists the two
+optional variables (`POSTGRES_PASSWORD`, `PORT`). To upgrade:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+Migrations apply on start. The image runs as an unprivileged user and checks its own
+health at `/api/health`.
 
 To run only the image against a database you already have:
 
 ```bash
-docker build -f docker/Dockerfile -t recruited .
-docker run -p 3000:3000 -e DATABASE_URL="postgresql://…" recruited
+docker run -d -p 3000:3000 -e DATABASE_URL="postgresql://…" ghcr.io/shifulaboratories/recruited:latest
 ```
+
+To build it yourself from a checkout: `docker build -f docker/Dockerfile -t recruited .`
 
 ## Anywhere else
 

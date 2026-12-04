@@ -45,7 +45,11 @@ npm run build && npm start
 
 ## Deploying it
 
-`docker compose up -d` runs it with its own Postgres, and `railway.json` deploys it on Railway with a Postgres beside it. Both are in [docs/DEPLOY.md](docs/DEPLOY.md).
+`docker compose up -d` runs the published image (amd64 and arm64) with its own Postgres, and `railway.json` deploys it on Railway with a Postgres beside it. Both are in [docs/DEPLOY.md](docs/DEPLOY.md). With a Postgres you already have, it's one line:
+
+```bash
+docker run -d -p 3000:3000 -e DATABASE_URL="postgresql://…" ghcr.io/shifulaboratories/recruited:latest
+```
 
 ## Working on it
 
