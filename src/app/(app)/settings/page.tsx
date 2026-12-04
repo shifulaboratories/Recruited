@@ -22,7 +22,7 @@ import { getMailbox } from "@/lib/data/mailbox";
 import { MAX_RETENTION_MONTHS, privacyNotice } from "@/lib/privacy";
 import { addressWarning, publicAddress, spamCheckStatus } from "@/lib/data/settings";
 import { hasSample } from "@/lib/data/sample";
-import { instanceHealth } from "@/lib/data/system";
+import { instanceHealth, latestRelease } from "@/lib/data/system";
 import { ActionForm, ConnectionUrl, LocalTime } from "@/components/forms";
 import { TOOLS } from "@/lib/mcp/tools";
 import pkg from "../../../../package.json";
@@ -359,7 +359,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   }
 
   async function AdvancedTab() {
-    const [spam, sample, health] = await Promise.all([spamCheckStatus(), hasSample(userId), instanceOwner ? instanceHealth(person.id) : null]);
+    const [spam, sample, health, release] = await Promise.all([
+      spamCheckStatus(),
+      hasSample(userId),
+      instanceOwner ? instanceHealth(person.id) : null,
+      instanceOwner ? latestRelease(pkg.version) : null,
+    ]);
     return (
       <div className="space-y-6">
         {health && (
@@ -370,7 +375,23 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               <HealthRow ok={!health.publicAddress.warning} label="Public address" detail={health.publicAddress.address ? `${health.publicAddress.address}${health.publicAddress.warning ? `. ${health.publicAddress.warning}` : ""}` : health.publicAddress.warning!} />
               <HealthRow ok={health.spamCheck === "on"} neutral label="Spam check" detail={health.spamCheck === "on" ? "on" : "off: apply pages rely on the trap field and the hourly limit"} />
               <HealthRow ok={health.errors.lastSevenDays === 0} label="Errors" detail={`${health.errors.lastSevenDays} in the last seven days`} />
-              <HealthRow ok neutral label="Version" detail={pkg.version} />
+              <HealthRow
+                ok={!!health.backgroundJobs.retention && Date.now() - health.backgroundJobs.retention.getTime() < 2 * 86400_000}
+                label="Background jobs"
+                detail={health.backgroundJobs.retention ? `retention sweep last ran ${health.backgroundJobs.retention.toISOString().slice(0, 16).replace("T", " ")} UTC` : "not run yet; the first runs a minute after the server starts"}
+              />
+              <HealthRow
+                ok={!release?.newer}
+                neutral={!release?.latest}
+                label="Version"
+                detail={
+                  release?.newer
+                    ? `${pkg.version}; ${release.latest} is out. With Docker Compose: docker compose pull && docker compose up -d. On Railway: redeploy from the latest main.`
+                    : release?.latest
+                      ? `${pkg.version}, the newest`
+                      : pkg.version
+                }
+              />
             </ul>
             {health.errors.recent.length > 0 && (
               <details className="text-[12.5px]">

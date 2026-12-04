@@ -235,17 +235,62 @@ export async function sendReceipt(userId: string, applicationId: string) {
         writtenBy: "app",
       },
     });
-    if ((await sentLast24h(userId)) >= DAILY_LIMIT) {
-      await db.message.update({ where: { id: message.id }, data: { sendError: `Held: ${DAILY_LIMIT} already sent in the last 24 hours.` } });
-      return message;
-    }
-    try {
-      return await deliver(userId, mailbox, message.id);
-    } catch {
-      return db.message.findUnique({ where: { id: message.id } });
-    }
+    return await tryReceipt(userId, mailbox, message.id);
   } catch (e) {
     await recordError("receipt", e);
     return null;
   }
+}
+
+/** One try at a receipt: held if today's limit is spent, otherwise sent, counting the try either way. */
+async function tryReceipt(userId: string, mailbox: NonNullable<Awaited<ReturnType<typeof db.mailbox.findUnique>>>, messageId: string) {
+  await db.message.update({ where: { id: messageId }, data: { attempts: { increment: 1 } } });
+  if ((await sentLast24h(userId)) >= DAILY_LIMIT) {
+    return db.message.update({ where: { id: messageId }, data: { sendError: `Held: ${DAILY_LIMIT} already sent in the last 24 hours.` } });
+  }
+  try {
+    return await deliver(userId, mailbox, messageId);
+  } catch {
+    return db.message.findUnique({ where: { id: messageId } });
+  }
+}
+
+export const RECEIPT_TRIES = 3;
+
+/**
+ * Try again the receipts that didn't go: the mail server was down, or the day's
+ * limit was spent. Only receipts, only unsent ones the app wrote, made in the
+ * last two days, at most three tries each, and only while the receipt is still
+ * switched on. A draft a person wrote is never sent by this. Instance-level:
+ * it walks each workspace's own receipts by its own userId. Never throws.
+ */
+export async function retryReceipts(now = new Date()) {
+  let sent = 0;
+  let tried = 0;
+  try {
+    const due = await db.message.findMany({
+      where: {
+        kind: "RECEIPT",
+        status: "DRAFT",
+        writtenBy: "app",
+        sendError: { not: "" },
+        attempts: { lt: RECEIPT_TRIES },
+        createdAt: { gte: new Date(now.getTime() - 2 * 86400_000) },
+        application: { archivedAt: null, job: { archivedAt: null } },
+      },
+      select: { id: true, userId: true },
+      orderBy: { createdAt: "asc" },
+      take: 200,
+    });
+    for (const m of due) {
+      const mailbox = await db.mailbox.findUnique({ where: { userId: m.userId } });
+      if (!mailbox?.receiptOn) continue;
+      tried++;
+      const r = await tryReceipt(m.userId, mailbox, m.id);
+      if (r?.status === "SENT") sent++;
+    }
+  } catch (e) {
+    await recordError("receipt-retry", e);
+  }
+  return { tried, sent };
 }

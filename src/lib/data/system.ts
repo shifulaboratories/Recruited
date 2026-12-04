@@ -38,7 +38,8 @@ export async function instanceHealth(userId: string) {
   const migrations = await db.$queryRaw<{ migration_name: string; finished_at: Date | null }[]>`
     SELECT migration_name, finished_at FROM "_prisma_migrations" ORDER BY started_at DESC LIMIT 1`;
   const week = new Date(Date.now() - 7 * 86400_000);
-  const [users, jobs, applications, errorsThisWeek, recentErrors, spam, address] = await Promise.all([
+  const { lastRuns } = await import("@/lib/data/scheduled");
+  const [users, jobs, applications, errorsThisWeek, recentErrors, spam, address, loop] = await Promise.all([
     db.user.count(),
     db.job.count({ where: { archivedAt: null } }),
     db.application.count({ where: { archivedAt: null, job: { archivedAt: null } } }),
@@ -46,6 +47,7 @@ export async function instanceHealth(userId: string) {
     db.errorEvent.findMany({ orderBy: { createdAt: "desc" }, take: 20, select: { where: true, message: true, createdAt: true } }),
     spamCheckStatus(),
     publicAddress(),
+    lastRuns(),
   ]);
   return {
     database: { ok: true, roundTripMs: dbMs, latestMigration: migrations[0]?.migration_name ?? null, migrationFinished: !!migrations[0]?.finished_at },
@@ -53,5 +55,51 @@ export async function instanceHealth(userId: string) {
     spamCheck: spam.on ? "on" : "off",
     publicAddress: { address, warning: address ? addressWarning(address) : "Not set: links use whatever address each request came in on." },
     errors: { lastSevenDays: errorsThisWeek, recent: recentErrors },
+    backgroundJobs: loop,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Is there a newer release? The owner's health tab asks GitHub once a day and
+// keeps the answer in a Setting. It says what's new and how to upgrade; it
+// never upgrades anything. A failed check is quiet: it just says unknown.
+// ---------------------------------------------------------------------------
+
+const RELEASE_KEY = "release.latest";
+const RELEASES = "https://api.github.com/repos/shifulaboratories/Recruited/releases/latest";
+
+/** "0.10.1" > "0.9.3". Anything that isn't three numbers compares as older. */
+export function newerThan(a: string, b: string) {
+  const parse = (v: string) => (/^v?(\d+)\.(\d+)\.(\d+)$/.exec(v.trim()) ?? []).slice(1).map(Number);
+  const x = parse(a);
+  const y = parse(b);
+  if (x.length !== 3) return false;
+  if (y.length !== 3) return true;
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+
+export async function latestRelease(current: string, now = new Date()): Promise<{ latest: string | null; url: string | null; newer: boolean }> {
+  const row = await db.setting.findUnique({ where: { key: RELEASE_KEY } });
+  let cached: { version: string; url: string; checkedAt: number } | null = null;
+  try {
+    cached = row ? JSON.parse(row.value) : null;
+  } catch {
+    cached = null;
+  }
+  if (!cached || now.getTime() - cached.checkedAt > 86400_000) {
+    try {
+      const r = await fetch(RELEASES, { headers: { accept: "application/vnd.github+json", "user-agent": "recruited-update-check" }, signal: AbortSignal.timeout(4000) });
+      if (r.ok) {
+        const j = (await r.json()) as { tag_name?: string; html_url?: string };
+        cached = { version: (j.tag_name ?? "").replace(/^v/, ""), url: j.html_url ?? "", checkedAt: now.getTime() };
+        const value = JSON.stringify(cached);
+        await db.setting.upsert({ where: { key: RELEASE_KEY }, create: { key: RELEASE_KEY, value }, update: { value } });
+      }
+    } catch {
+      // Offline, rate-limited or blocked: keep what we had.
+    }
+  }
+  if (!cached?.version) return { latest: null, url: null, newer: false };
+  return { latest: cached.version, url: cached.url || null, newer: newerThan(cached.version, current) };
 }
