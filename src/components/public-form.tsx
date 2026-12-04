@@ -152,7 +152,59 @@ function useRecorder() {
     return out;
   }
 
-  return { bind, snapshot };
+  /** The recorder's counts as they stand, to keep with a draft on this device. */
+  function peek() {
+    return JSON.parse(JSON.stringify(rec.current.t)) as Record<string, FieldTelemetry>;
+  }
+
+  /**
+   * Put back a field from a draft saved on this device, with the counts it was
+   * saved with, so text restored after a refresh keeps how it was written
+   * instead of counting as set from outside.
+   */
+  function restore(id: string, el: HTMLInputElement | HTMLTextAreaElement, value: string, t: FieldTelemetry | undefined) {
+    const r = rec.current;
+    el.value = value;
+    r.prevLen[id] = value.length;
+    if (t) r.t[id] = { ...EMPTY_TELEMETRY, ...t };
+  }
+
+  return { bind, snapshot, peek, restore };
+}
+
+/**
+ * A draft of the form kept in this browser until it's sent, so a refresh or a
+ * dropped mobile connection doesn't lose a ten-minute application. It holds
+ * the answers and the recorder's counts, never files or videos, and it never
+ * leaves the device: the server sees nothing until Send. Wrapped in try, since
+ * storage can be full, blocked or private.
+ */
+type Draft = { v: 1; values: Record<string, string[]>; telemetry: Record<string, FieldTelemetry>; savedAt: number };
+const DRAFT_DAYS = 14;
+function draftKey(endpoint: string) {
+  return `recruited:draft:${endpoint}`;
+}
+function readDraft(endpoint: string): Draft | null {
+  try {
+    const d = JSON.parse(localStorage.getItem(draftKey(endpoint)) ?? "null") as Draft | null;
+    if (!d || d.v !== 1 || Date.now() - d.savedAt > DRAFT_DAYS * 86400_000) return null;
+    return d;
+  } catch {
+    return null;
+  }
+}
+function writeDraft(endpoint: string, d: Draft) {
+  try {
+    localStorage.setItem(draftKey(endpoint), JSON.stringify(d));
+    return true;
+  } catch {
+    return false;
+  }
+}
+function clearDraft(endpoint: string) {
+  try {
+    localStorage.removeItem(draftKey(endpoint));
+  } catch {}
 }
 
 function wordCount(s: string) {
@@ -191,7 +243,7 @@ export function PublicForm({
   /** Who gets the application, how long it's kept and where to write. Shown on the apply form. */
   privacyNotice?: string;
 }) {
-  const { bind, snapshot } = useRecorder();
+  const { bind, snapshot, peek, restore } = useRecorder();
   const startedAt = useRef(Date.now());
   const formRef = useRef<HTMLFormElement>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -201,6 +253,8 @@ export function PublicForm({
   const [words, setWords] = useState<Record<string, number>>({});
   const [videos, setVideos] = useState<Record<string, File | null>>({});
   const [filled, setFilled] = useState(0);
+  // On a phone the notice folds to three lines, so the first question isn't a screen away.
+  const [noticeOpen, setNoticeOpen] = useState(false);
 
   const total = questions.length + (askIdentity ? 2 : 0);
 
@@ -225,6 +279,41 @@ export function PublicForm({
     setFilled(n);
   }
   useEffect(recount, [videos]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Bring back a draft saved on this device, once, after the fields are bound.
+  const [savedNote, setSavedNote] = useState("");
+  useEffect(() => {
+    const el = formRef.current;
+    const d = readDraft(endpoint);
+    if (!el || !d) return;
+    for (const [name, vals] of Object.entries(d.values)) {
+      const fields = Array.from(el.elements).filter((f) => (f as HTMLInputElement).name === name) as (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)[];
+      for (const f of fields) {
+        if (f instanceof HTMLInputElement && (f.type === "radio" || f.type === "checkbox")) f.checked = vals.includes(f.value);
+        else if (f instanceof HTMLInputElement && f.type === "file") continue;
+        else if (f instanceof HTMLSelectElement) f.value = vals[0] ?? "";
+        else restore(name, f, vals[0] ?? "", d.telemetry[name]);
+      }
+    }
+    setSavedNote("Picked up where you left off. Saved on this device.");
+    recount();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Keep the draft on this device as the person writes. */
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  function saveDraft() {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      const el = formRef.current;
+      if (!el) return;
+      const values: Record<string, string[]> = {};
+      for (const [k, v] of new FormData(el).entries()) {
+        if (typeof v !== "string" || k === "trap" || k.startsWith("cf-")) continue;
+        (values[k] ??= []).push(v);
+      }
+      if (writeDraft(endpoint, { v: 1, values, telemetry: peek(), savedAt: Date.now() })) setSavedNote("Saved on this device.");
+    }, 600);
+  }
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -277,6 +366,7 @@ export function PublicForm({
       });
       const answer = await res.json().catch(() => ({}));
       if (res.ok) {
+        clearDraft(endpoint);
         setDone(true);
         window.scrollTo({ top: 0, behavior: "smooth" });
       } else {
@@ -327,7 +417,20 @@ export function PublicForm({
   let number = 0;
 
   return (
-    <form ref={formRef} onSubmit={onSubmit} onInput={recount} onChange={recount} className="space-y-6" noValidate>
+    <form
+      ref={formRef}
+      onSubmit={onSubmit}
+      onInput={() => {
+        recount();
+        saveDraft();
+      }}
+      onChange={() => {
+        recount();
+        saveDraft();
+      }}
+      className="space-y-6"
+      noValidate
+    >
       {/* Left empty by people, who never see it; software that fills every field fills this one too. */}
       <div aria-hidden="true" style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }}>
         <label>
@@ -340,6 +443,7 @@ export function PublicForm({
           <span className="tabular">
             {filled} of {total} answered
           </span>
+          {savedNote && <span className="hidden sm:inline text-rt-faint">{savedNote}</span>}
           <div className="flex-1 h-1.5 rounded-full bg-rt-subtle overflow-hidden">
             <div className="h-full rounded-full bg-rt-primary transition-[width] duration-500" style={{ width: `${pct}%` }} />
           </div>
@@ -352,13 +456,19 @@ export function PublicForm({
           <path d="M12 16v-4" />
           <path d="M12 8h.01" />
         </svg>
-        <span>
+        <span className={noticeOpen ? "" : "line-clamp-3 sm:line-clamp-none"}>
           This form notes how each written answer is entered (typed, pasted, or filled in some other way) and shares that with the hiring team. It
-          keeps counts and timings, not your keystrokes, and nothing is sent until you press the button. Using tools to help you write is your call;
+          keeps counts and timings, not your keystrokes, and nothing is sent until you press the button. Until then your answers are saved in this
+          browser only, so a refresh doesn&apos;t lose them. Using tools to help you write is your call;
           this just lets the team see how the answer got here.
           {privacyNotice && <span className="block mt-1.5">{privacyNotice}</span>}
         </span>
       </p>
+      {!noticeOpen && (
+        <button type="button" className="sm:hidden -mt-4 text-[12.5px] text-rt-muted underline" onClick={() => setNoticeOpen(true)}>
+          Read the whole notice
+        </button>
+      )}
 
       {askIdentity && (
         <div className="grid sm:grid-cols-2 gap-4">

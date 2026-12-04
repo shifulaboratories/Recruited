@@ -4,7 +4,8 @@ import { baseUrl, requireSeat } from "@/lib/auth";
 import { listTeam, reaches } from "@/lib/data/team";
 import { ROLE_LABEL, seesEverything } from "@/lib/team";
 import { listReferences } from "@/lib/data/references";
-import { getApplication, TIERS } from "@/lib/data/applications";
+import { applicationNeighbors, getApplication, TIERS } from "@/lib/data/applications";
+import { KeyNav } from "@/components/key-nav";
 import { boardByKey } from "@/lib/boards";
 import { filePath } from "@/lib/data/uploads";
 import type { StyleSignal } from "@/lib/provenance";
@@ -46,8 +47,9 @@ function minutes(ms: number) {
   return m < 1 ? "under a minute" : `${m} minute${m === 1 ? "" : "s"}`;
 }
 
-export default async function ApplicationPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ApplicationPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string }> }) {
   const { id } = await params;
+  const q = ((await searchParams).q ?? "").trim().slice(0, 100);
   const { seat, userId } = await requireSeat();
   if (seat.panelId) redirect("/interviews");
   if (!(await reaches(seat, { applicationId: id }))) notFound();
@@ -62,12 +64,42 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
   const latestOffer = io.offers.at(-1);
   const board = a.listing ? `${boardByKey(a.listing.board)?.name ?? a.listing.board} · listing ${a.listing.variant}` : a.source || "added by hand";
   const tone = tierTone(a.effectiveTier);
+  // The same order as the Applicants list (A tier first), narrowed by its search when you came from one.
+  const near = await applicationNeighbors(userId, id, { sort: "tier", jobIds: seat.jobIds, search: q || undefined });
+  const hrefOf = (other: string | null) => (other ? (q ? `/applications/${other}?q=${encodeURIComponent(q)}` : `/applications/${other}`) : null);
+  const prevHref = hrefOf(near.prev);
+  const nextHref = hrefOf(near.next);
   return (
     <div className="space-y-6">
-      <Link href={`/jobs/${a.job.id}`} className="rise inline-flex items-center gap-1 text-[12.5px] text-rt-muted hover:text-rt-foreground">
-        <Icon name="chevron" size={13} className="rotate-180" />
-        {a.job.title}
-      </Link>
+      <div className="rise flex flex-wrap items-center justify-between gap-3">
+        <Link href={`/jobs/${a.job.id}`} className="inline-flex items-center gap-1 text-[12.5px] text-rt-muted hover:text-rt-foreground">
+          <Icon name="chevron" size={13} className="rotate-180" />
+          {a.job.title}
+        </Link>
+        {near.position && near.count > 1 && (
+          <nav aria-label="Other applicants" className="flex items-center gap-1 text-[12.5px] text-rt-muted">
+            <span className="mr-1" title="J and K move between applicants">
+              {near.position} of {near.count}
+              {q ? ` matching "${q}"` : ""}
+            </span>
+            {prevHref ? (
+              <Link href={prevHref} className="btn btn-quiet text-xs" aria-label="Previous applicant (K)">
+                Previous
+              </Link>
+            ) : (
+              <span className="btn btn-quiet text-xs opacity-50" aria-disabled="true">Previous</span>
+            )}
+            {nextHref ? (
+              <Link href={nextHref} className="btn btn-quiet text-xs" aria-label="Next applicant (J)">
+                Next
+              </Link>
+            ) : (
+              <span className="btn btn-quiet text-xs opacity-50" aria-disabled="true">Next</span>
+            )}
+            <KeyNav prev={prevHref} next={nextHref} />
+          </nav>
+        )}
+      </div>
 
       <header className="card rise p-5 sm:p-6 flex flex-wrap items-center gap-5" style={{ boxShadow: tone ? `var(--rt-shadow-card), inset 0 3px 0 ${tone}` : undefined }}>
         <Avatar name={a.candidate.name} tone={tone} size={52} />

@@ -301,6 +301,21 @@ try {
     await call("daily_brief", a, {});
   });
 
+  await check("list_applications finds someone by name or email, and next and previous walk the same list", async () => {
+    const byName = (await call("list_applications", a, { search: "ben probe" })).applications;
+    ok(byName.length === 1 && byName[0].id === failing.applicationId, `search by name found ${JSON.stringify(byName.map((r) => r.candidate))}`);
+    const byMail = (await call("list_applications", a, { search: `ANA-${stamp}` })).applications;
+    ok(byMail.length === 1 && byMail[0].id === passing.applicationId, "search by email doesn't find exactly Ana");
+    ok((await call("list_applications", a, { search: "nobody-by-this-name" })).applications.length === 0, "a search that matches nothing returns rows");
+    const order = (await appsData.listApplications(a.id, { jobId: job.id, sort: "tier" })).applications.map((r) => r.id);
+    const near = await appsData.applicationNeighbors(a.id, order[0], { jobId: job.id, sort: "tier" });
+    ok(near.prev === null && near.next === order[1] && near.position === 1 && near.count === order.length, `neighbors are ${JSON.stringify(near)}`);
+    const narrowed = await appsData.applicationNeighbors(a.id, passing.applicationId, { search: `ana-${stamp}` });
+    ok(narrowed.count === 1 && !narrowed.prev && !narrowed.next, "a search doesn't narrow next and previous");
+    const foreign = await appsData.applicationNeighbors(b.id, passing.applicationId, {});
+    ok(foreign.position === null && !foreign.prev && !foreign.next, "another workspace walks into A's applicants");
+  });
+
   await check("the job, form and listing writes land", async () => {
     await call("update_job", a, { job_id: job.id, team: "Operations" });
     await call("update_form", a, {
