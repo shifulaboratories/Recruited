@@ -595,3 +595,20 @@ because a backup with files is bigger than an action takes; it checks Origin.
 Undo after a tier click puts back the tier with its reason and who decided it
 (`restoreTier`), because clearing a reason Claude wrote is the kind of silent loss the
 undo exists to prevent. It has no tool: an assistant sets the tier again.
+
+## 4 Dec 2026: reports read a stage history, starters carry no pay
+
+Reports (3.1.2) needed to know when people moved, which nothing recorded. `StageChange`
+is written in the same transaction as every move between stages (one, many, closing a
+role); a move between two of a job's own steps within one stage isn't one, and a
+re-application that resets to NEW isn't either. Applicants moved before it existed count
+as reaching the stage they're on and add nothing to the times, and the report and the
+tool say so. One tool, `hiring_report`, for recruiters and the owner; listing_report
+stays for comparing one job's listings.
+
+Starters (3.1.1) are `src/lib/starters.ts`, chosen by `create_job`'s `starter` and the
+New role picker, rather than a template library with its own tools: five roles cover
+the first hires this product is for, and a tool per template would cost routing. They
+write a description that says "Pay and hours: to be set", a form with no must-haves
+marked, and DRAFT listings only. A rule test fails if a starter states pay or marks a
+must-have (invariant 8).

@@ -14,6 +14,7 @@ import { jobPostingLd, ldJson } from "../src/lib/job-posting.ts";
 import { publicStatusOf, STATUS_COPY } from "../src/lib/applicant-status.ts";
 import { privacyNotice, retentionSentence } from "../src/lib/privacy.ts";
 import { whereLine } from "../src/lib/place.ts";
+import { STARTERS } from "../src/lib/starters.ts";
 import { OWNER_TOOLS, SCOPED_TOOLS, toolAllowed, jobScope, MEMBER_ROLES } from "../src/lib/team.ts";
 
 const t = (o) => ({ ...EMPTY_TELEMETRY, ...o });
@@ -380,4 +381,16 @@ test("the workplace label is dropped when the location already says it", () => {
   assert.equal(whereLine("onsite", "On-site in Lisbon"), "On-site in Lisbon");
   assert.equal(whereLine("hybrid", ""), "Hybrid");
   assert.equal(whereLine("", "Cebu"), "Cebu");
+});
+
+test("every starter's form fits the question format, names real boards, and invents no pay or must-have", () => {
+  assert.ok(STARTERS.length >= 5);
+  for (const s of STARTERS) {
+    const r = QuestionsSchema.safeParse(s.questions);
+    assert.ok(r.success, `${s.key}: ${r.success ? "" : r.error.issues.map((i) => i.message).join("; ")}`);
+    assert.ok(r.data.every((q) => !q.knockout), `${s.key} marks a must-have`);
+    for (const b of s.boards) assert.ok(boardByKey(b), `${s.key} names board ${b}`);
+    assert.doesNotMatch(s.description, /[$€£₱]\s?\d|\d+\s?(USD|PHP|per hour|an hour|\/h)/i, `${s.key} states pay`);
+    assert.match(s.description, /Pay and hours[\s\S]*To be set\./, `${s.key} doesn't say pay is to be set`);
+  }
 });

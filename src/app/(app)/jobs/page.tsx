@@ -10,6 +10,8 @@ import { createJob, dismissChecklistAction, loadSampleAction } from "@/server/ac
 import { gettingStarted } from "@/lib/data/onboarding";
 import { isConnected } from "@/lib/data/connections";
 import { dailyBrief } from "@/lib/data/brief";
+import { hiringReport } from "@/lib/data/reports";
+import { STARTERS } from "@/lib/starters";
 import { ActionForm, AskClaude } from "@/components/forms";
 import { Empty, Icon, PageHeader, Stat } from "@/components/ui";
 import { STAGE_LABEL, STAGE_TONE, StageChip } from "@/components/provenance";
@@ -24,7 +26,7 @@ export default async function JobsPage() {
   const full = seesEverything(seat.role);
   const now = new Date();
   const owner = seat.role === "OWNER";
-  const [jobs, { applications }, interviews, brief, start, connected] = await Promise.all([
+  const [jobs, { applications }, interviews, brief, start, connected, report] = await Promise.all([
     listJobs(userId, { jobIds: seat.jobIds }),
     listApplications(userId, { limit: 500, jobIds: seat.jobIds }),
     listInterviews(userId, { from: now.toISOString(), to: new Date(now.getTime() + WEEK).toISOString(), status: "SCHEDULED", jobIds: seat.jobIds }),
@@ -32,6 +34,7 @@ export default async function JobsPage() {
     full ? dailyBrief(userId, { now }) : null,
     owner ? gettingStarted(userId, user.id) : null,
     isConnected(user.id),
+    full ? hiringReport(userId, { now }) : null,
   ]);
   const today = brief ? todayItems(brief) : [];
   const thisWeek = applications.filter((a) => now.getTime() - a.appliedAt.getTime() < WEEK).length;
@@ -95,16 +98,30 @@ export default async function JobsPage() {
             <summary className="btn text-xs cursor-pointer">New role</summary>
             <div className="card absolute right-0 z-30 mt-2 w-[min(420px,calc(100vw-32px))] p-4 shadow-[var(--rt-shadow-raised)]">
               <ActionForm action={createJob} submit="Create job">
-                <input className="field" name="title" placeholder="Job title" required />
+                <label className="block space-y-1">
+                  <span className="text-[12px] text-rt-muted">Start from</span>
+                  <select className="field" name="starter" defaultValue="" aria-label="Start from">
+                    <option value="">A blank role</option>
+                    {STARTERS.map((s) => (
+                      <option key={s.key} value={s.key}>
+                        {s.name}: {s.blurb}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="text-[11.5px] text-rt-faint -mt-1">A starter writes the description, a short form and draft listings. Pay, hours and must-haves stay yours to set.</p>
+                <input className="field" name="title" placeholder="Job title (a starter fills one in)" />
                 <div className="grid grid-cols-2 gap-2">
-                  <select className="field" name="employmentType" defaultValue="full_time" aria-label="Type">
+                  <select className="field" name="employmentType" defaultValue="" aria-label="Type">
+                    <option value="">Type: full time, or the starter&apos;s</option>
                     <option value="full_time">Full time</option>
                     <option value="part_time">Part time</option>
                     <option value="contract">Contract</option>
                     <option value="internship">Internship</option>
                     <option value="temporary">Temporary</option>
                   </select>
-                  <select className="field" name="workplace" defaultValue="remote" aria-label="Workplace">
+                  <select className="field" name="workplace" defaultValue="" aria-label="Workplace">
+                    <option value="">Where: remote, or the starter&apos;s</option>
                     <option value="remote">Remote</option>
                     <option value="hybrid">Hybrid</option>
                     <option value="onsite">On site</option>
@@ -209,7 +226,71 @@ export default async function JobsPage() {
           </div>
         )}
       </section>
+
+      {report && report.applied > 0 && <Report r={report} />}
     </div>
+  );
+}
+
+type HiringReport = Awaited<ReturnType<typeof hiringReport>>;
+
+/** The last 90 days across every job: how far people get, where they wait, and where hires come from. */
+function Report({ r }: { r: HiringReport }) {
+  const top = r.funnel[0].reached || 1;
+  const waited = r.medianDaysInStage.filter((s) => s.days !== null);
+  return (
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-baseline gap-x-3">
+        <h2 className="h-section">The last {r.window.days} days</h2>
+        <span className="text-[12px] text-rt-faint">Across every role. Ask Claude for one role or another window.</span>
+      </div>
+      <div className="grid lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-3">
+        <div className="card p-5 space-y-2.5">
+          <h3 className="text-[13px] font-medium">How far people get</h3>
+          <ul className="space-y-2">
+            {r.funnel.map((f) => (
+              <li key={f.stage} className="grid grid-cols-[84px_1fr_64px] items-center gap-3 text-[12.5px]">
+                <span className="text-rt-muted">{STAGE_LABEL[f.stage]}</span>
+                <span className="h-2 rounded-full bg-rt-subtle overflow-hidden" aria-hidden="true">
+                  <span className="block h-full rounded-full" style={{ width: `${(f.reached / top) * 100}%`, background: STAGE_TONE[f.stage] }} />
+                </span>
+                <span className="tabular text-right">
+                  {f.reached} <span className="text-rt-faint">{f.share}%</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-[11.5px] text-rt-faint">Of {r.applied} who applied; {r.rejected} not this time.</p>
+        </div>
+        <div className="card p-5 space-y-3 text-[13px]">
+          <div>
+            <h3 className="font-medium">Time to hire</h3>
+            <p className="text-rt-muted">
+              {r.medianDaysToHire !== null ? `${r.medianDaysToHire} days, median, over ${r.hires} hire${r.hires === 1 ? "" : "s"}` : r.hires ? `${r.hires} hire${r.hires === 1 ? "" : "s"}, not timed yet` : "No hires in this window yet."}
+            </p>
+          </div>
+          <div>
+            <h3 className="font-medium">Where people wait</h3>
+            <p className="text-rt-muted">
+              {waited.length ? waited.map((s) => `${STAGE_LABEL[s.stage]} ${s.days} d`).join(" · ") : "Not enough moves yet to say."}
+            </p>
+          </div>
+          <div>
+            <h3 className="font-medium">Where people come from</h3>
+            <ul className="text-rt-muted">
+              {r.sources.slice(0, 5).map((s) => (
+                <li key={s.source} className="flex gap-2">
+                  <span className="flex-1 truncate">{s.source}</span>
+                  <span className="tabular">
+                    {s.applicants} applied{s.hires ? `, ${s.hires} hired` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 

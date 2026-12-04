@@ -1,5 +1,6 @@
 import type { Stage } from "@prisma/client";
 import { db } from "@/lib/db";
+import { stageChanges } from "@/lib/data/applications";
 import { UserError } from "@/lib/data/errors";
 import { requireJob } from "@/lib/data/jobs";
 
@@ -69,7 +70,12 @@ export async function closeOutJob(
         },
       }),
     ),
-    ...(input.moveToRejected ? [db.application.updateMany({ where: { userId, id: { in: apps.map((a) => a.id) } }, data: { stage: "REJECTED", step: null } })] : []),
+    ...(input.moveToRejected
+      ? [
+          db.application.updateMany({ where: { userId, id: { in: apps.map((a) => a.id) } }, data: { stage: "REJECTED", step: null } }),
+          ...stageChanges(userId, apps.map((a) => ({ id: a.id, from: a.stage, to: "REJECTED" as const }))),
+        ]
+      : []),
     ...(input.closeJob
       ? [
           db.job.update({ where: { id: job.id }, data: { status: "CLOSED", closedAt: job.status === "CLOSED" ? undefined : new Date() } }),

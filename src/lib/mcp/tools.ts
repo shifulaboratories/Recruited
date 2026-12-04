@@ -20,6 +20,9 @@ import * as settings from "@/lib/data/settings";
 import * as system from "@/lib/data/system";
 import * as team from "@/lib/data/team";
 import * as transfer from "@/lib/data/transfer";
+import * as reports from "@/lib/data/reports";
+import * as starters from "@/lib/data/starters";
+import { STARTERS } from "@/lib/starters";
 import { UserError } from "@/lib/data/errors";
 import { careersPath } from "@/lib/data/public";
 import { statusPath } from "@/lib/applicant-status";
@@ -246,11 +249,32 @@ export const TOOLS: McpTool[] = [
     title: "Create a job",
     description:
       "Open a new role. Write a full markdown description from what the person told you; ask for anything you'd otherwise have to invent (pay, hours, must-haves). " +
-      "Starts as DRAFT. Next steps are usually set_application_form, then create_listing once per board.",
-    inputSchema: object({ ...JOB_FIELDS, status: oneOf(JOB_STATUS, "DRAFT unless they say it's open.") }, ["title"]),
+      "Starts as DRAFT. Next steps are usually set_application_form, then create_listing once per board. " +
+      `starter begins from a ready role instead (${STARTERS.map((s) => `${s.key}: ${s.name}`).join("; ")}): it also writes the description, what makes an A, a short application form with no must-haves marked, and draft listings for the careers page and the usual boards, in one step. ` +
+      "Anything you pass wins over the starter's. A starter's description says pay and hours are to be set: ask the person for them and set them with update_job, and ask which questions are must-haves, before anything goes live.",
+    inputSchema: object(
+      {
+        ...JOB_FIELDS,
+        status: oneOf(JOB_STATUS, "DRAFT unless they say it's open."),
+        starter: oneOf(STARTERS.map((s) => s.key), "Begin from this starter. title becomes optional."),
+      },
+      [],
+    ),
     annotations: ADD,
     handler: async (args, ctx) => {
       const input = jobInput(args);
+      const key = s(args, "starter");
+      if (key) {
+        const made = await starters.createFromStarter(ctx.userId, key, { ...input, title: s(args, "title") });
+        return {
+          id: made.job.id,
+          title: made.job.title,
+          status: made.job.status,
+          questions: made.questions,
+          listings: made.listings,
+          next: "Ask for pay, hours and which questions are must-haves; then update_job and update_form, and update_listing to put a listing live.",
+        };
+      }
       const j = await jobs.createJob(ctx.userId, { ...input, title: need(args, "title") });
       return { id: j.id, title: j.title, status: j.status, next: "set_application_form, then create_listing for each board" };
     },
@@ -383,6 +407,17 @@ export const TOOLS: McpTool[] = [
     inputSchema: object({ job_id: str("The job's id.") }, ["job_id"]),
     annotations: READ,
     handler: async (args, ctx) => listings.listingReport(ctx.userId, need(args, "job_id")),
+  },
+  {
+    name: "hiring_report",
+    title: "Hiring report",
+    description:
+      "How hiring is going, across every job or one: how many applied in a window (90 days unless you say), how many reached each stage (funnel, with the share of applicants), median days spent in each stage, hires and median days from applying to hire, and applicants and hires per source. " +
+      "Reach for it for 'how's hiring going', 'where do people get stuck', 'how long does a hire take', 'which board brings hires'. For one job's listings against each other, listing_report is the better fit. " +
+      "Stage history starts in December 2026, so older moves aren't timed; the result's note says so, and so should you. Small numbers are small: say so before drawing a conclusion.",
+    inputSchema: object({ job_id: str("Only this job. Leave it out for every job."), days: num("How far back to look, in days: 90 unless you say, up to 730.") }),
+    annotations: READ,
+    handler: async (args, ctx) => reports.hiringReport(ctx.userId, { jobId: s(args, "job_id"), jobIds: ctx.seat.jobIds, days: n(args, "days") }),
   },
   {
     name: "set_application_form",
