@@ -19,7 +19,9 @@
  *   - a second application from the same email is refused;
  *   - sign-in works; a search narrows Applicants, and J and K walk from one applicant to
  *     the next; a tier click and a stage move on the decision bar both undo; every
- *     Settings tab renders without a console error.
+ *     Settings tab renders without a console error;
+ *   - without Claude, a role made with pay gets a form from the editor and a listing
+ *     from the dialog, and its apply page shows both.
  *
  * Everything it makes is deleted in `finally`.
  */
@@ -250,6 +252,54 @@ try {
       const heading = (await p.textContent("h1"))?.trim().toLowerCase();
       ok(heading === tab, `the ${tab} tab shows "${heading}"`);
     }
+    await fresh.close();
+  });
+
+  await check("without Claude: a new role with pay, its form written in the editor, a listing from the dialog, and the apply page shows them", async () => {
+    const fresh = await browser.newContext();
+    const p = await fresh.newPage();
+    p.on("console", (m) => {
+      if (m.type() === "error") errors.push(`${p.url()}: ${m.text()}`);
+    });
+    await p.goto(`${BASE}/login`);
+    await p.fill("input[name=email]", email);
+    await p.fill("input[name=password]", password);
+    await p.click("button:has-text('Sign in')");
+    await p.waitForURL("**/jobs");
+    await p.click("summary:has-text('New role')");
+    await p.fill("input[name=title]", "Bookkeeper");
+    await p.selectOption("select[name=employmentType]", "part_time");
+    await p.fill("input[name=location]", "Philippines");
+    await p.fill("input[name=salaryMin]", "600");
+    await p.fill("input[name=salaryMax]", "800");
+    await p.click("button:has-text('Create job')");
+    await p.waitForURL(/\/jobs\/[^/]+$/);
+    const made = await db.job.findFirst({ where: { userId: owner.id, title: "Bookkeeper" } });
+    ok(made?.employmentType === "part_time" && made.salaryMin === 600 && made.salaryMax === 800 && made.location === "Philippines", "New role didn't save type, place and pay");
+
+    await p.click("button:has-text('Write the application form')");
+    await p.selectOption("select[aria-label='Add a question']", "yes_no");
+    await p.fill("input[aria-label='Question 1']", "Can you work four hours a day?");
+    await p.check("text=Must-have: only Yes passes");
+    await p.selectOption("select[aria-label='Add a question']", "long_text");
+    await p.fill("input[aria-label='Question 2']", "Tell us about a reconciliation you untangled.");
+    await p.click("button[aria-label='Move question 2 up']");
+    await p.click("button:has-text('Save the form')");
+    await p.getByText("Saved. The apply page asks this now.").waitFor();
+    const form = await db.form.findFirst({ where: { jobId: made.id, kind: "APPLICATION" } });
+    const qs = form?.questions ?? [];
+    ok(qs.length === 2 && qs[0].type === "long_text" && qs[1].id === "can_you_work_four_hours_a_day" && qs[1].knockout?.accept?.[0] === "Yes", `the editor saved ${JSON.stringify(qs)}`);
+
+    await p.click("summary:has-text('New listing')");
+    await p.selectOption("select[name=board]", "careers");
+    await p.fill("textarea[name=body]", "Keep our books.");
+    await p.click("button:has-text('Make the listing')");
+    await p.getByText("Made. Copy the text").waitFor();
+    const listing = await db.listing.findFirst({ where: { jobId: made.id } });
+    ok(listing?.board === "careers" && listing.status === "DRAFT", "the dialog didn't make a draft careers listing");
+    await p.goto(`${BASE}/apply/${listing.slug}`);
+    await p.getByText("Tell us about a reconciliation you untangled.").waitFor();
+    ok(await p.getByText(/600/).first().isVisible(), "the apply page doesn't show the pay");
     await fresh.close();
   });
 
