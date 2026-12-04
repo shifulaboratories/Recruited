@@ -13,9 +13,10 @@
     "typecheck": "tsc --noEmit",
     "check": "node --test tools/rules.test.mjs && node tools/eval-tool-choice.mjs --check",
     "eval": "node tools/eval-tool-choice.mjs",
-    "probe": "node tools/probe.mjs"
+    "probe": "node tools/probe.mjs",
+    "browser": "node tools/browser.mjs"
   },
-  "//": "Everything lives in dependencies on purpose, as in Hired: a host that builds with NODE_ENV=production skips devDependencies, and the build must not fail on a missing compiler.",
+  "//": "Everything lives in dependencies on purpose, as in Hired: a host that builds with NODE_ENV=production skips devDependencies, and the build must not fail on a missing compiler. The one exception is playwright, in devDependencies: only the browser tests use it, and a host never runs them.",
   "dependencies": {
     "@prisma/client": "^6.19.3",
     "@tailwindcss/postcss": "^4.1.8",
@@ -34,5 +35,8 @@
     "zod": "^3.25.28"
   },
   "license": "AGPL-3.0-only",
-  "description": "An applicant tracking system you run from a conversation: listings for every board, forms that know how an answer was written, and Claude over MCP."
+  "description": "An applicant tracking system you run from a conversation: listings for every board, forms that know how an answer was written, and Claude over MCP.",
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
 }

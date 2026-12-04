@@ -42,6 +42,9 @@ const noDevices = "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 const withVideo = "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()";
 
 const nextConfig: NextConfig = {
+  // The Docker image builds the standalone server (docker/Dockerfile sets STANDALONE=1);
+  // Railway and `npm start` run the ordinary one.
+  ...(process.env.STANDALONE ? { output: "standalone" as const } : {}),
   eslint: { ignoreDuringBuilds: true },
   typescript: { ignoreBuildErrors: false },
   serverExternalPackages: ["@prisma/client"],

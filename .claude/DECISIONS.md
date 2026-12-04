@@ -520,3 +520,35 @@ Every sentence the app suggests saying to Claude now has Copy and Open in Claude
 opens claude.ai/new with the prompt filled in. Where this person's Claude has never used
 a connection, it adds a link to connect first. Empty states that aren't a prompt ("the
 owner chooses which jobs you see") take `note` instead of `ask`.
+
+## 2026-12-04 — A published, two-stage, non-root image
+
+The image is now two stages: the first builds Next's standalone server, the second keeps
+that server, its static files, the Prisma client and engines, the migrations and a
+separately installed Prisma CLI (in /opt/prisma, at the app's own version) to apply them.
+It runs as `node` and has a HEALTHCHECK on /api/health. Measured locally: about 800 MB
+uncompressed, down from the one-stage image's node_modules alone at 808 MB plus .next
+and the base. The standalone output is switched on only by STANDALONE=1 in the
+Dockerfile, so Railway's Nixpacks build and `npm start` keep the ordinary server.
+
+`.github/workflows/image.yml` builds amd64 and arm64 on every push to main and every v*
+tag and pushes to ghcr.io/shifulaboratories/recruited, after starting the amd64 build
+against an empty Postgres and checking /api/health, the setup code in the log and /setup.
+Until the first v* tag, :latest follows main so compose has something to pull; after it,
+:latest is the newest release. docker-compose.yml now pulls the image rather than building,
+with `build:` left commented for anyone who wants it.
+
+Building the image needs the sign-in page to be dynamic: it now asks the database whether
+setup is done, and a build with no database can't prerender that.
+
+## 2026-12-04 — Browser tests in the gate
+
+`npm run browser` (tools/browser.mjs) drives Chromium against the production build on a
+probe database: setup with a wrong then a right code, an answer typed and one pasted on
+the apply page (recorded TYPED and PASTED), a refused second application, sign-in and
+every Settings tab, and no console errors. It starts the server itself and reads the
+setup code from its output, so it needs an instance with nobody on it; the gate runs it
+after the probe, which deletes what it made. Playwright is the one devDependency: only
+the tests use it, and the reason everything else sits in dependencies (hosts that skip
+devDependencies at build) doesn't apply. Video answers, booking, the scorecard link and
+a card drag are not covered yet.
