@@ -11,12 +11,13 @@
     "start": "prisma migrate deploy && next start",
     "postinstall": "prisma generate",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
     "check": "node --test tools/rules.test.mjs && node tools/eval-tool-choice.mjs --check && node tools/gen-tool-docs.mjs --check",
     "eval": "node tools/eval-tool-choice.mjs",
     "probe": "node tools/probe.mjs",
     "browser": "node tools/browser.mjs"
   },
-  "//": "Everything lives in dependencies on purpose, as in Hired: a host that builds with NODE_ENV=production skips devDependencies, and the build must not fail on a missing compiler. The one exception is playwright, in devDependencies: only the browser tests use it, and a host never runs them.",
+  "//": "Everything lives in dependencies on purpose, as in Hired: a host that builds with NODE_ENV=production skips devDependencies, and the build must not fail on a missing compiler. The exceptions are in devDependencies because only the gate uses them and a host never runs them: playwright and axe for the browser tests, and eslint with its plugins for npm run lint.",
   "dependencies": {
     "@prisma/client": "^6.19.3",
     "@tailwindcss/postcss": "^4.1.8",
@@ -38,6 +39,10 @@
   "description": "An applicant tracking system you run from a conversation: listings for every board, forms that know how an answer was written, and Claude over MCP.",
   "devDependencies": {
     "@axe-core/playwright": "^4.10.2",
-    "playwright": "1.63.0"
+    "@next/eslint-plugin-next": "^15.5.29",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "playwright": "1.63.0",
+    "typescript-eslint": "^8.74.0"
   }
 }

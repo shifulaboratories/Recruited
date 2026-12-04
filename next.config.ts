@@ -45,6 +45,7 @@ const nextConfig: NextConfig = {
   // The Docker image builds the standalone server (docker/Dockerfile sets STANDALONE=1);
   // Railway and `npm start` run the ordinary one.
   ...(process.env.STANDALONE ? { output: "standalone" as const } : {}),
+  // Lint runs in the gate (npm run lint), not in a host's build, which skips devDependencies.
   eslint: { ignoreDuringBuilds: true },
   typescript: { ignoreBuildErrors: false },
   serverExternalPackages: ["@prisma/client"],

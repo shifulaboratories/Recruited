@@ -23,7 +23,7 @@ export function VideoAnswer({ maxSeconds, onChange }: { maxSeconds: number; onCh
   useEffect(() => {
     setCanRecord(typeof window !== "undefined" && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== "undefined");
     return () => stop(true);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   function stop(teardown = false) {
     if (timer.current) clearInterval(timer.current);

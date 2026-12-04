@@ -26,7 +26,8 @@ export type BoardCard = {
 
 /**
  * The pipeline for one job, a column per step: the job's own steps, or the
- * usual stage where it has none. Drag a card to move it; the
+ * usual stage where it has none. Drag a card to move it, or use its Move to…
+ * menu from the keyboard; the
  * move is the same server action the applicant page's stage control uses, so
  * there is one rule for it. Cards arrive in tier order (decided, then proposed
  * by rank), which is the order you'd call people in.
@@ -39,10 +40,7 @@ export function Board({ cards, steps }: { cards: BoardCard[]; steps: Step[] }) {
 
   const [toast, offerUndo] = useUndo();
 
-  function drop(e: React.DragEvent, step: Step) {
-    e.preventDefault();
-    e.currentTarget.removeAttribute("data-over");
-    const id = e.dataTransfer.getData("text/plain");
+  function moveTo(id: string, step: Step) {
     const card = view.find((c) => c.id === id);
     if (!card || card.stepId === step.id) return;
     const from = steps.find((s) => s.id === card.stepId);
@@ -51,6 +49,12 @@ export function Board({ cards, steps }: { cards: BoardCard[]; steps: Step[] }) {
       await moveStage(id, step.stage, step.id);
       if (from) offerUndo(`Moved ${card.candidate} to ${step.label}.`, () => moveStage(id, from.stage, from.id));
     });
+  }
+
+  function drop(e: React.DragEvent, step: Step) {
+    e.preventDefault();
+    e.currentTarget.removeAttribute("data-over");
+    moveTo(e.dataTransfer.getData("text/plain"), step);
   }
 
   return (
@@ -80,25 +84,47 @@ export function Board({ cards, steps }: { cards: BoardCard[]; steps: Step[] }) {
                 <span className="font-mono text-[10.5px] text-rt-faint tabular">{col.length}</span>
               </header>
               {col.map((c, ci) => (
-                <Link
+                <div
                   key={c.id}
-                  href={`/applications/${c.id}`}
                   draggable
                   onDragStart={(e) => e.dataTransfer.setData("text/plain", c.id)}
-                  className="card card-link rise p-3 flex flex-col gap-2.5 cursor-grab active:cursor-grabbing"
+                  className="card card-link rise relative p-3 flex flex-col gap-2.5 cursor-grab active:cursor-grabbing"
                   style={{ ["--i" as string]: si + ci }}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <Avatar name={c.candidate} tone={tierTone(c.tier)} size={28} />
                     <div className="min-w-0 flex-1">
-                      <div className="font-medium text-[13px] truncate">{c.candidate}</div>
+                      {/* The link covers the card, so a click anywhere opens them; the menu sits above it. */}
+                      <Link href={`/applications/${c.id}`} draggable={false} className="block font-medium text-[13px] truncate after:absolute after:inset-0 after:rounded-[inherit]">
+                        {c.candidate}
+                      </Link>
                       <div className="text-[11.5px] text-rt-faint truncate">{c.source}</div>
                     </div>
                     <TierChip tier={c.tier} proposal={c.proposal} bare />
                   </div>
                   <ProvenanceBar r={c.provenance} compact />
                   {c.qualified === false && <span className="text-[11.5px] text-rt-faint">Misses a must-have</span>}
-                </Link>
+                  <select
+                    aria-label={`Move ${c.candidate} to`}
+                    className="relative z-10 self-start text-[11.5px] text-rt-muted bg-transparent rounded-md border border-transparent hover:border-rt-border focus-visible:border-rt-primary px-1 py-0.5 cursor-pointer"
+                    value=""
+                    onChange={(e) => {
+                      const step = steps.find((x) => x.id === e.target.value);
+                      if (step) moveTo(c.id, step);
+                    }}
+                  >
+                    <option value="" disabled>
+                      Move to…
+                    </option>
+                    {steps
+                      .filter((x) => x.id !== c.stepId)
+                      .map((x) => (
+                        <option key={x.id} value={x.id}>
+                          {x.label}
+                        </option>
+                      ))}
+                  </select>
+                </div>
               ))}
               {col.length === 0 && <p className="text-[12px] text-rt-faint px-1.5 py-3 text-center">Drop someone here</p>}
             </section>
