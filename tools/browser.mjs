@@ -63,6 +63,12 @@ async function check(name, fn) {
   } catch (e) {
     failed++;
     console.log(`FAIL ${name}: ${e?.message ?? e}`);
+    // Where every open page was when it failed, and what it said: a failure in CI is otherwise a timeout and nothing else.
+    for (const ctx of globalThis.__browser?.contexts() ?? [])
+      for (const pg of ctx.pages()) {
+        const h1 = await pg.textContent("h1", { timeout: 1000 }).catch(() => null);
+        console.log(`     open page: ${pg.url()} (h1: ${h1?.trim() ?? "none"})`);
+      }
   }
 }
 function ok(cond, message) {
@@ -107,6 +113,7 @@ const code = await new Promise((resolve, reject) => {
 });
 
 const browser = await chromium.launch();
+globalThis.__browser = browser;
 const errors = [];
 let owner = null;
 
