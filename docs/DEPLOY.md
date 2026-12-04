@@ -115,3 +115,15 @@ docker compose up -d
 
 **Anywhere else**, run `pg_dump --format=custom` against `DATABASE_URL` on a schedule
 and restore with `pg_restore`, as above.
+
+**A backup that doesn't depend on the host.** Settings, Advanced, Download a backup
+saves your whole workspace as one JSON file: jobs, listings, forms, applicants, answers
+with how they arrived, files, messages, interviews, scorecards, offers and references.
+It's also how you move between hosts, say from Railway to your own server: set up the
+new instance, then Settings, Advanced, Restore a backup. It restores only into a
+workspace with no jobs, so it can't overwrite anything, and apply links keep their
+address, so links already posted on job boards keep working once you point the domain
+at the new host. A backup leaves out credentials and accounts: invite teammates, connect
+Claude and connect the mailbox again afterwards. Claude can do the same with
+`export_workspace` and `import_workspace`. A database dump is still the backup to keep
+on a schedule; this one is for moving and for peace of mind.

@@ -77,6 +77,8 @@ export const OWNER_TOOLS: readonly string[] = [
   "instance_health",
   "load_sample_workspace",
   "wipe_sample_workspace",
+  "export_workspace",
+  "import_workspace",
 ];
 
 export function toolAllowed(role: TeamRole, name: string) {

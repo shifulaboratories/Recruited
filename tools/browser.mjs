@@ -247,6 +247,13 @@ try {
     await p.getByRole("button", { name: "Undo" }).click();
     await p.getByRole("button", { name: "Undo" }).waitFor({ state: "detached" });
     ok((await db.application.findUnique({ where: { id: appId } })).stage === stageBefore, "Undo didn't move them back");
+    // The session cookie is Secure; Chromium sends it to 127.0.0.1, Playwright's request client doesn't, so pass it by hand.
+    const cookie = (await fresh.cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+    const backup = await p.request.get(`${BASE}/files/workspace`, { headers: { cookie } });
+    const doc = await backup.json();
+    ok(backup.ok() && doc.format === "recruited-workspace" && doc.counts.Application === 3, `Download a backup gave ${backup.status()} with ${JSON.stringify(doc.counts)}`);
+    const forged = await p.request.post(`${BASE}/files/workspace?dry_run=1`, { data: doc, headers: { cookie, origin: "https://elsewhere.invalid" } });
+    ok(forged.status() === 403, `a restore posted from another site got ${forged.status()}`);
     for (const tab of ["claude", "company", "mailbox", "team", "account", "advanced"]) {
       await p.goto(`${BASE}/settings?tab=${tab}`);
       const heading = (await p.textContent("h1"))?.trim().toLowerCase();
