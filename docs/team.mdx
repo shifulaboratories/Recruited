@@ -1,0 +1,22 @@
+---
+title: "Your team"
+description: "Invite the people you hire with as recruiter, hiring manager or interviewer. Each role sees only what it needs."
+icon: "users"
+---
+
+The owner invites people from Settings, Team, or by asking Claude. An invite is a link; the person opens it, sets their own password, and connects their own Claude from Settings, Claude. Their connection reaches only what their role does.
+
+| Role | What they see and do |
+| --- | --- |
+| Owner | Everything, including the team, the company settings, the mailbox, data requests, backups and the instance's health. |
+| Recruiter | Runs the hiring: jobs, listings, forms, applicants, interviews, offers and messages. Not the team or the company settings. |
+| Hiring manager | Only the jobs the owner gives them: those jobs' applicants, stages, notes, tiers, interviews and scorecards. |
+| Interviewer | Only the interviews they're on, the applicant's answers for those, and their own scorecard. |
+
+The roles are checked twice. A tool a role can't use is hidden from that person's Claude, not just refused. And every job, applicant, interview or file a tool is asked about is checked against the person's role before the tool runs, so a hiring manager's Claude can't reach a job they weren't given by guessing its id.
+
+The [tool reference](/tools/overview) says which roles can call each tool.
+
+## Someone without an account
+
+To show one applicant to someone outside the team, `share_applicant` makes a read-only link to their answers. It never shows email, phone, notes or files, and you can turn it off again.

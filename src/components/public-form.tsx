@@ -464,7 +464,10 @@ export function PublicForm({
           This form notes how each written answer is entered (typed, pasted, or filled in some other way) and shares that with the hiring team. It
           keeps counts and timings, not your keystrokes, and nothing is sent until you press the button. Until then your answers are saved in this
           browser only, so a refresh doesn&apos;t lose them. Using tools to help you write is your call;
-          this just lets the team see how the answer got here.
+          this just lets the team see how the answer got here.{" "}
+          <a className="underline" href="/how-forms-work" target="_blank" rel="noopener">
+            What it records
+          </a>
           {privacyNotice && <span className="block mt-1.5">{privacyNotice}</span>}
         </span>
       </p>

@@ -22,11 +22,11 @@
 # Backups: the backup service writes a compressed dump of the database to
 # ./backups once a day and keeps the last 14. Copy that folder off the machine
 # (a synced folder, rsync, anything); a backup on the same disk doesn't survive
-# the disk. To restore one, see docs/DEPLOY.md.
+# the disk. To restore one, see docs/hosting.md.
 #
 # Applicants reach the apply and screening pages at whatever address you serve
 # this from, so put it behind HTTPS with a real domain before posting a listing:
-# docker-compose.https.yml does that with Caddy (see docs/DEPLOY.md).
+# docker-compose.https.yml does that with Caddy (see docs/hosting.md).
 
 services:
   app:

@@ -1,0 +1,37 @@
+---
+title: "How answers are recorded"
+description: "What the form observes about each written answer, what the style hint means, and how to read both fairly."
+icon: "keyboard"
+---
+
+Every apply and screening form records how each written answer got into its box. It's two separate kinds of evidence, and they are kept apart on purpose.
+
+## Origin: what the browser saw
+
+The form counts characters by the browser's own input events: typed (spellcheck and autocorrect count as typed), pasted, dropped, and text that appeared with no input event at all, which is what autofill, some extensions and scripts do. It also keeps how long the field was in use, how fast the typing was, and how often the applicant left the page while on that question. It never keeps keystrokes, only counts and timings.
+
+From those counts, each answer gets one origin:
+
+| Origin | What it means |
+| --- | --- |
+| Typed | Nine-tenths or more of the text was typed. |
+| Pasted | Nine-tenths or more came from pasting or dropping. |
+| Mixed | Somewhere in between. The summary gives the share. |
+| Injected | Most of the text appeared without typing or pasting, or was "typed" faster than 25 characters a second, which no person sustains. |
+| Unknown | No recording, for example an applicant you added by hand or imported. |
+
+And sometimes a flag: pasted right after coming back to the page, pasted and then barely edited, or typed faster than a person.
+
+## Style: a weak hint
+
+Separately, each answer gets a style label from features common in generated writing: stock phrases, markdown in a form field, sentences that barely vary in length. The label always says "likely": **Likely written with AI**, **Some signs of AI writing**, or **No signs of AI writing**. It misfires on people writing in a second language and on people who use grammar tools. Treat it as a reason to read more closely, nothing more.
+
+## Reading it fairly
+
+Neither kind of evidence proves anything about who wrote an answer. Pasting from your own notes is pasting. So:
+
+- Read what was observed, and ask about it. "Walk me through how you'd handle that charge-twice customer" on a call settles more than any label. Claude can save these follow-up questions with `save_probes`.
+- Weigh it against the role. For a writing-heavy job, a pasted answer is worth a question. For a bookkeeper, maybe not.
+- Nothing in Recruited declines anyone on provenance, or on anything else, by itself.
+
+Applicants are told on the form what it records, and the form links to a page on your own instance, `/how-forms-work`, that explains it in full.

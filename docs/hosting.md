@@ -1,8 +1,13 @@
-# Deploying Recruited
+---
+title: "Hosting"
+description: "Run Recruited on Railway, with Docker, or anywhere Node and Postgres run, and keep it backed up."
+icon: "server"
+---
 
 Recruited needs Node 22 or later and a Postgres database. `DATABASE_URL` is the only
-setting. Every start applies any new migrations, and the first start on an empty
-database creates the owner account and prints its email and password to the log, once.
+setting. Every start applies any new migrations, and a start on an empty database
+prints a setup code to the log, which the setup screen asks for before it makes your
+account.
 Uploaded files are stored in Postgres, so the app keeps nothing on its own disk and a
 redeploy loses nothing.
 

@@ -1,0 +1,39 @@
+---
+title: "Connect Claude"
+description: "Add your Recruited connection URL to Claude, Claude Code or another MCP client."
+icon: "plug"
+---
+
+Every person on a team has their own connection URL, in Settings, Claude. It acts as that person, with their role, so a hiring manager's Claude sees only the jobs they were given. No sign-in is needed: the URL is the key, so treat it like a password. If it leaks, press **Make a new URL** in the same place, and the old one stops working at once.
+
+Settings, Claude also says when the URL was last used, which is the quickest way to confirm a client is really connected.
+
+## Claude on the web, desktop and phone
+
+1. Open [Connectors](https://claude.ai/customize/connectors) in Claude and choose **Add custom connector**.
+2. Paste the URL and save. The connector is available on every device you sign in to.
+3. Ask: "I'm hiring a part-time bookkeeper. Post it on OnlineJobs.ph."
+
+The five prompts (`morning_brief`, `prepare_for_call`, `post_a_role`, `review_applicants`, `message_applicants`) show up in the connector's menu, so you can pick one instead of typing it.
+
+## Claude Code
+
+```bash
+claude mcp add --transport http recruited "https://your-recruited-address/api/mcp/…"
+```
+
+## Other MCP clients
+
+Recruited speaks MCP over Streamable HTTP. Any client that takes a server URL works: give it the connection URL as the server's address, with no headers. In a client configured by JSON, that usually looks like this:
+
+```json
+{
+  "mcpServers": {
+    "recruited": { "url": "https://your-recruited-address/api/mcp/…" }
+  }
+}
+```
+
+## If it doesn't connect
+
+A client that says "This connection URL isn't valid" has an old or mistyped URL; see [Troubleshooting](/troubleshooting#this-connection-url-isnt-valid).

@@ -1,0 +1,25 @@
+---
+title: "Applicants' data"
+description: "What every form tells applicants, how long applications are kept, and how to answer a request for a copy or deletion."
+icon: "shield"
+---
+
+You run this instance, so you are the one responsible for what it holds about applicants. Recruited makes the usual obligations a setting and two tools.
+
+## What every form says
+
+Each apply form carries a short notice, built from Settings, Company: who gets the application (your company and no one else), how long you keep it, and where to write for a copy or deletion. If you set no privacy email, it tells applicants to reply to any email you send them. The form also says what it records about how answers were written, and links to [the page](/provenance) that explains it.
+
+## How long applications are kept
+
+Set a retention period in Settings, Company, in months, up to ten years. When a role closes, the clock starts for everyone who applied to it and wasn't hired; when it runs out, their applications are deleted, files included. Reopening the role stops the clock. Zero means you keep applications until you delete them. The daily brief warns you when deletions are due in the next 30 days.
+
+## A request for a copy
+
+`export_applicant_data` returns everything this workspace holds about one person, by email or by one of their applications: contact details, every application with its answers and how each arrived, files by name, messages, notes, interviews with scorecards, offers and references. Archived applications are included, because archiving keeps them in the database.
+
+## A request to be deleted
+
+`delete_applicant_data` deletes one person and everything above, for good. By default it's a dry run that only lists what would go; Claude shows you that list and deletes only after you say yes. Only the owner can call it.
+
+Both work from Claude. Ask: "Dana Cruz asked for a copy of what we hold about them. Get it ready to send."

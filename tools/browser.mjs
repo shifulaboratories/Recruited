@@ -322,7 +322,7 @@ try {
     await fresh.close();
   });
 
-  await check("the apply page, with every kind of question, passes axe at WCAG 2.2 AA, and its errors point at their fields", async () => {
+  await check("the apply page, with every kind of question, passes axe at WCAG 2.2 AA, its errors point at their fields, and its notice links to /how-forms-work", async () => {
     const all = await jobsData.createJob(owner.id, { title: "Every question", description: "Every kind of question.", status: "OPEN" });
     await formsData.setApplicationForm(owner.id, all.id, [
       { id: "short", label: "Short answer", type: "short_text", required: true },
@@ -354,6 +354,11 @@ try {
     for (const f of invalid) {
       ok(f.by && (await p.locator(`[id="${f.by.split(" ")[0]}"]`).count()) === 1, `field ${f.id} is invalid without an error it points at`);
     }
+    // The notice links to the page that explains it, and that page passes too.
+    ok((await p.locator("a[href='/how-forms-work']").count()) === 1, "the form's notice doesn't link to /how-forms-work");
+    await p.goto(`${BASE}/how-forms-work`);
+    ok((await p.textContent("h1"))?.includes("What this form records"), "/how-forms-work didn't render");
+    await scan("on /how-forms-work");
     await p.close();
   });
 

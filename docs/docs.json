@@ -1,0 +1,52 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "Recruited",
+  "description": "An applicant tracking system for small teams hiring their first people, run from a conversation with Claude.",
+  "colors": {
+    "primary": "#0075BA",
+    "light": "#3CA9E5",
+    "dark": "#0075BA"
+  },
+  "favicon": "/favicon.svg",
+  "logo": {
+    "light": "/logo/light.svg",
+    "dark": "/logo/dark.svg",
+    "href": "https://recruited.tools"
+  },
+  "appearance": {
+    "default": "system"
+  },
+  "navbar": {
+    "links": [
+      { "label": "GitHub", "href": "https://github.com/shifulaboratories/Recruited" },
+      { "label": "recruited.tools", "href": "https://recruited.tools" }
+    ]
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/shifulaboratories/Recruited"
+    }
+  },
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Guide",
+        "groups": [
+          { "group": "Start here", "pages": ["index", "quickstart", "connect", "hosting"] },
+          { "group": "How it works", "pages": ["provenance", "team", "data-rights"] },
+          { "group": "Help", "pages": ["troubleshooting"] }
+        ]
+      },
+      {
+        "tab": "Tools",
+        "groups": [
+          {
+            "group": "Reference",
+            "pages": ["tools/overview", "tools/jobs", "tools/forms", "tools/applicants", "tools/interviews", "tools/messages", "tools/privacy", "tools/workspace"]
+          }
+        ]
+      }
+    ]
+  }
+}

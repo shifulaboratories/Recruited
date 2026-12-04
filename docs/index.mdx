@@ -1,0 +1,26 @@
+---
+title: "Recruited"
+sidebarTitle: "Introduction"
+description: "An applicant tracking system for small teams hiring their first people, run from a conversation with Claude."
+icon: "house"
+---
+
+Recruited is an applicant tracking system you host yourself and run from a conversation. You tell Claude what you're hiring for. It writes the job, a short application form, and a listing for each board you post on, in that board's own format and with its own apply link. Applicants fill in the form, and each written answer records how it got there: typed, pasted, or filled in some other way. You read the pipeline in the app, or ask Claude who's worth a call.
+
+The app has the screens a person needs to look and adjust: jobs, applicants, one applicant's answers, and Settings. Everything else, Claude does with the [tools](/tools/overview).
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">From an empty instance to your first live listing.</Card>
+  <Card title="Hosting" icon="server" href="/hosting">Railway, Docker, or anywhere Node and Postgres run.</Card>
+  <Card title="Connect Claude" icon="plug" href="/connect">Claude on the web, desktop and phone, Claude Code, and other MCP clients.</Card>
+  <Card title="How answers are recorded" icon="keyboard" href="/provenance">What the form observes, what the style hint means, and how to read both.</Card>
+</CardGroup>
+
+## What it won't do
+
+- **Invent facts about a role.** Pay, hours and must-haves come from you. Claude asks for them rather than guessing.
+- **Decide for you.** Claude can propose a tier and a rank with reasons. Declining, moving and sending stay yours.
+- **Call anyone a cheat.** How an answer arrived is an observation, not proof, and the style hint always says "likely".
+- **Send mail on its own.** Messages are drafts until you say send. The one exception is a short receipt to each person who applies, which you can reword or turn off.
+
+Recruited is open source under AGPL-3.0. The code is at [github.com/shifulaboratories/Recruited](https://github.com/shifulaboratories/Recruited).
