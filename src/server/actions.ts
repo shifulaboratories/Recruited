@@ -23,7 +23,7 @@ import * as users from "@/lib/data/users";
 import * as settings from "@/lib/data/settings";
 import * as team from "@/lib/data/team";
 import { updateAccount, userByLogin } from "@/lib/data/users";
-import { overLimit } from "@/lib/data/ratelimit";
+import { loginFailed, loginLocked, overLimit, TOO_MANY_LOGINS } from "@/lib/data/ratelimit";
 import { UserError } from "@/lib/data/errors";
 import { toolAllowed } from "@/lib/team";
 
@@ -62,8 +62,14 @@ async function attempt(fn: () => Promise<void>, okMessage?: string): Promise<Act
 }
 
 export async function login(_: ActionState, form: FormData): Promise<ActionState> {
-  const user = await userByLogin(String(form.get("email") ?? ""), String(form.get("password") ?? ""));
-  if (!user) return { error: "That email and password don't match an account." };
+  const request = new Request("http://local/login", { headers: await headers() });
+  const email = String(form.get("email") ?? "").slice(0, 320);
+  if (await loginLocked(request, email)) return { error: TOO_MANY_LOGINS };
+  const user = await userByLogin(email, String(form.get("password") ?? ""));
+  if (!user) {
+    await loginFailed(request, email);
+    return { error: "That email and password don't match an account." };
+  }
   await createSession(user.id);
   redirect("/jobs");
 }
@@ -231,10 +237,11 @@ export async function saveAccount(_: ActionState, form: FormData): Promise<Actio
   }, "Saved.");
 }
 
-export async function rotateConnection(connectionId: string) {
+/** Make a new URL for your connection and hand it back, once: only its hash is kept. The old URL stops working. */
+export async function rotateConnection(connectionId: string): Promise<{ url: string }> {
   const { person } = await requireSeat();
-  await connections.rotateConnection(person.id, connectionId);
-  revalidatePath("/settings");
+  const c = await connections.rotateConnection(person.id, connectionId);
+  return { url: `${await baseUrl()}${connections.mcpPath(c.token)}` };
 }
 
 export async function setTier(applicationId: string, tier: Tier | null) {

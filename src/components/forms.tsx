@@ -74,3 +74,43 @@ export function DateTimeInput({ name }: { name: string }) {
     </>
   );
 }
+
+/**
+ * The MCP connection URL. Only its hash is stored, so the full URL shows only
+ * when it was just made; after that the screen shows its last characters and
+ * offers a new one.
+ */
+export function ConnectionUrl({ url, masked, rotate }: { url?: string; masked: string; rotate: () => Promise<{ url: string }> }) {
+  const [shown, setShown] = useState(url);
+  const [pending, setPending] = useState(false);
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <code className="text-xs inset px-2.5 py-2 break-all flex-1">{shown ?? masked}</code>
+        {shown && <CopyButton text={shown} label="Copy URL" />}
+      </div>
+      {shown ? (
+        <p className="text-[12.5px] text-rt-faint">Copy it now. Recruited keeps only a fingerprint of it, so it isn&apos;t shown again; if you lose it, make a new one.</p>
+      ) : (
+        <p className="text-[12.5px] text-rt-faint">For safety the full URL is shown only when it&apos;s made. If you need it again, make a new one and paste that into Claude.</p>
+      )}
+      <button
+        type="button"
+        className="btn btn-quiet text-xs"
+        disabled={pending}
+        onClick={async () => {
+          if (!shown || confirm("Make a new URL? The current one stops working at once, and Claude needs the new one.")) {
+            setPending(true);
+            try {
+              setShown((await rotate()).url);
+            } finally {
+              setPending(false);
+            }
+          }
+        }}
+      >
+        {pending ? "Working…" : "Make a new URL (the old one stops working)"}
+      </button>
+    </div>
+  );
+}

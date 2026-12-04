@@ -117,8 +117,10 @@ model Invite {
   @@index([workspaceId])
 }
 
+/// A signed-in browser. The cookie holds the token; only its SHA-256 is
+/// stored, so a database read or a leaked backup can't be turned into a sign-in.
 model Session {
-  token     String   @id
+  tokenHash String   @id
   userId    String
   expiresAt DateTime
   createdAt DateTime @default(now())
@@ -146,7 +148,11 @@ model Connection {
   id         String    @id @default(cuid())
   userId     String
   name       String    @default("Claude")
-  token      String    @unique
+  /// SHA-256 of the token in the connection URL. The URL itself is shown once,
+  /// when it's made, and never stored.
+  tokenHash  String    @unique
+  /// The token's last four characters, so Settings can say which URL is live.
+  hint       String    @default("")
   lastUsedAt DateTime?
   createdAt  DateTime  @default(now())
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)

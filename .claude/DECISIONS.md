@@ -451,3 +451,35 @@ rest still go. In the app, the Applicants page's bar saves the drafts first and 
 "Send all N" as a second press. Server actions now also check the role's tool list
 (`seated({ tool })`), which closed a gap where an interviewer's session could have moved
 an applicant they were interviewing through the old stage action.
+
+## 2026-12-04 — Hardening from the improvement plan: sign-in limit, hashed tokens, headers, health
+
+Wave 1 of the 3 December improvement plan, security and hosting half.
+
+Sign-in is limited on FAILED attempts only: 10 an hour for one address and one email, 30
+an hour for one address across emails. Not per email alone, because then anyone could lock
+the owner out by failing on their address from anywhere; the passwords are long and
+generated, so a distributed guess against one account isn't the threat worth that cost.
+Counted in RateHit like the public forms, under their own keys, so a burst of applications
+from a shared carrier-NAT address doesn't eat anyone's sign-in tries.
+
+Session and MCP connection tokens are now stored as SHA-256, as reset links and invites
+already were, hashed in place by the migration so nobody is signed out or has to
+reconnect. The cost is the one Hired never paid: Settings can show the connection URL
+only when it's made. It shows the last four characters after that, and "Make a new URL"
+hands the new one back once. That's how every API key works and a leaked backup is no
+longer a key to every workspace, which was the point.
+
+Security headers come from next.config.ts, not a middleware. The CSP keeps
+'unsafe-inline' for scripts because Next's bootstrap is inline and nonces need a
+middleware on every page; what it does stop is script from elsewhere, framing and
+plugins. Camera and microphone are allowed on /apply/ and /f/ only. Files that aren't
+pictures, audio or video download instead of opening.
+
+/api/health answers 200 when the database does and reports pending migrations without
+failing, since the start command applies them before the server listens. Railway and
+Compose check it instead of /login, which never touched the database. Node 22 everywhere:
+Node 20 stopped getting security fixes on 30 April 2026.
+
+The probe had fixed interview dates in early December 2026 that expired on the 3rd; they
+are now days from now.

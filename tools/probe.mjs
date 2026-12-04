@@ -368,10 +368,12 @@ try {
   });
 
   await check("interviews, scorecards and offers", async () => {
-    const i = await call("schedule_interview", a, { application_id: app, title: "Call with the founder", format: "video", scheduled_at: "2026-12-01T14:00:00+08:00", interviewers: "William" });
+    // Days from now, not fixed dates: offered times must be in the future, and fixed ones expired on 3 December 2026.
+    const days = (n) => new Date(Date.now() + n * 86400_000).toISOString();
+    const i = await call("schedule_interview", a, { application_id: app, title: "Call with the founder", format: "video", scheduled_at: days(2), interviewers: "William" });
     const interviewId = i.id ?? i.interviewId ?? i.interview?.id;
     ok(interviewId, `no interview id in ${JSON.stringify(i).slice(0, 200)}`);
-    const offered = await call("schedule_interview", a, { application_id: app, title: "Second round", offer_times: ["2026-12-02T09:00:00+08:00", "2026-12-03T09:00:00+08:00"] });
+    const offered = await call("schedule_interview", a, { application_id: app, title: "Second round", offer_times: [days(3), days(4)] });
     ok(JSON.stringify(offered).includes("/book/"), "offering times returned no booking link");
     await call("record_scorecard", a, { interview_id: interviewId, interviewer: "William", recommendation: "YES", summary: "Clear and warm." });
     ok((await call("list_interviews", a, { job_id: job.id })).length >= 2, "list_interviews misses a round");
@@ -668,7 +670,7 @@ try {
     const got = await call("get_password_reset_link", b, {});
     ok(got.account === b.email, "the link is for another account");
     const token = got.url.split("/reset/")[1];
-    await db.session.create({ data: { token: `sess-${stamp}`, userId: b.id, expiresAt: new Date(Date.now() + 86400_000) } });
+    await db.session.create({ data: { tokenHash: `sess-${stamp}`, userId: b.id, expiresAt: new Date(Date.now() + 86400_000) } });
     await refuses(usersData.resetPassword(token, "short"), /10 characters/);
     ok(await usersData.resetIsUsable(token), "a refused password spent the link");
     await usersData.resetPassword(token, "a-long-new-password");
@@ -724,6 +726,36 @@ try {
     const team = await call("list_team", a, {});
     ok(team.members.some((m) => m.id === rec.id && m.role === "RECRUITER"), "list_team doesn't show the recruiter");
     ok(!/passwordHash|tokenHash/.test(JSON.stringify(team)), "list_team leaks a secret");
+  });
+
+  await check("connection and session tokens are stored only as hashes, and a new URL retires the old", async () => {
+    const conn = await connectionsData.createConnection(b.id, "Probe");
+    const row = await db.connection.findUnique({ where: { id: conn.id } });
+    ok(row.tokenHash !== conn.token && !JSON.stringify(row).includes(conn.token), "the raw connection token is stored");
+    ok(row.hint === conn.token.slice(-4), "the hint isn't the token's last four characters");
+    ok((await connectionsData.userByConnectionToken(conn.token))?.user.id === b.id, "the token doesn't resolve");
+    const rotated = await connectionsData.rotateConnection(b.id, conn.id);
+    ok(rotated.token && rotated.token !== conn.token, "rotating returned no new token");
+    ok(!(await connectionsData.userByConnectionToken(conn.token)), "the old URL still works after rotating");
+    ok((await connectionsData.userByConnectionToken(rotated.token))?.user.id === b.id, "the new URL doesn't work");
+    await refuses(connectionsData.rotateConnection(a.id, conn.id), /not found|No connection/i);
+    const listed = await connectionsData.primaryConnection(b.id);
+    ok(!("token" in listed) || listed.token === undefined || listed.id !== conn.id, "an existing connection's token came back");
+    await db.connection.delete({ where: { id: conn.id } });
+  });
+
+  await check("sign-in shuts for an hour after ten wrong passwords from one address, and only for that address", async () => {
+    const from = (ip) => new Request("http://local/login", { headers: { "x-real-ip": ip } });
+    const ip = `10.${parseInt(stamp, 36) % 250}.${parseInt(stamp, 36) % 199}.9`;
+    const email = `locked-${stamp}@probe.invalid`;
+    for (let i = 0; i < ratelimit.LOGIN_LIMITS.perAccount; i++) {
+      ok(!(await ratelimit.loginLocked(from(ip), email)), `locked after only ${i} failures`);
+      await ratelimit.loginFailed(from(ip), email);
+    }
+    ok(await ratelimit.loginLocked(from(ip), email), "still open after the limit");
+    ok(await ratelimit.loginLocked(from(ip), email.toUpperCase()), "a change of case walks past the limit");
+    ok(!(await ratelimit.loginLocked(from(`${ip}1`), email)), "another address is locked out too");
+    ok(!(await ratelimit.loginLocked(new Request("http://local/login"), email)), "a request with no address is locked");
   });
 
   await check("a recruiter's own connection reaches the whole workspace, but not the team or the company settings", async () => {

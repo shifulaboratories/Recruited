@@ -364,3 +364,11 @@ test("a bulk message refuses placeholders it can't fill", async () => {
   assert.ok(!BULK_KINDS.includes("OFFER"));
   assert.equal(renderReceipt("Hi {first_name}.\nSee {status_link}\n{sender}", { first_name: "Ana", job: "", company: "", sender: "Dana", status_link: "" }), "Hi Ana.\nDana");
 });
+
+test("no tracked path starts with a variable that was undefined or null", async () => {
+  // A screenshot once landed in undefined/careers.png, written to a path built from a missing variable.
+  const { execFileSync } = await import("node:child_process");
+  const files = execFileSync("git", ["ls-files"], { encoding: "utf8" }).split("\n");
+  const bad = files.filter((f) => /(^|\/)(undefined|null|NaN)(\/|$|\.)/.test(f));
+  assert.deepEqual(bad, []);
+});

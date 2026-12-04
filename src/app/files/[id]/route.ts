@@ -43,7 +43,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         "content-type": u.mimeType,
         "content-length": String(u.size),
         "accept-ranges": "bytes",
-        "content-disposition": `inline; filename="${u.filename.replace(/"/g, "")}"`,
+        // Pictures, audio and video play in the page; anything else downloads, so a crafted document never opens on this origin.
+        "content-disposition": `${/^(image|video|audio)\//.test(u.mimeType) ? "inline" : "attachment"}; filename="${u.filename.replace(/["\r\n]/g, "")}"`,
         "x-content-type-options": "nosniff",
         "content-security-policy": "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
         "cache-control": "private, max-age=3600",

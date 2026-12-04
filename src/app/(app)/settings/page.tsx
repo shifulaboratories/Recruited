@@ -21,7 +21,7 @@ import { getMailbox } from "@/lib/data/mailbox";
 import { MAX_RETENTION_MONTHS, privacyNotice } from "@/lib/privacy";
 import { spamCheckStatus } from "@/lib/data/settings";
 import { hasSample } from "@/lib/data/sample";
-import { ActionForm, CopyButton } from "@/components/forms";
+import { ActionForm, ConnectionUrl } from "@/components/forms";
 import { TOOLS } from "@/lib/mcp/tools";
 
 export const metadata = { title: "Connect Claude" };
@@ -32,7 +32,8 @@ export default async function SettingsPage() {
   const owner = seat.role === "OWNER";
   const conn = await primaryConnection(person.id);
   const origin = await baseUrl();
-  const url = `${origin}${mcpPath(conn.token)}`;
+  const url = conn.token ? `${origin}${mcpPath(conn.token)}` : undefined;
+  const masked = `${origin}${mcpPath(`rct_…${conn.hint}`)}`;
   const sample = owner ? await hasSample(userId) : false;
   const spam = await spamCheckStatus();
   const mail = await getMailbox(userId);
@@ -52,10 +53,7 @@ export default async function SettingsPage() {
         </p>
       </header>
       <section className="card rise p-5 space-y-4" style={{ ["--i" as string]: 1 }}>
-        <div className="flex flex-wrap items-center gap-2">
-          <code className="text-xs inset px-2.5 py-2 break-all flex-1">{url}</code>
-          <CopyButton text={url} label="Copy URL" />
-        </div>
+        <ConnectionUrl url={url} masked={masked} rotate={rotateConnection.bind(null, conn.id)} />
         <ol className="list-decimal pl-5 text-rt-muted space-y-1.5 marker:text-rt-faint">
           <li>
             In Claude, open{" "}
@@ -67,9 +65,6 @@ export default async function SettingsPage() {
           <li>Paste the URL. No sign-in is needed: the URL is the key, so treat it like a password.</li>
           <li>Ask: &ldquo;I&apos;m hiring a part-time bookkeeper. Post it on OnlineJobs.ph.&rdquo;</li>
         </ol>
-        <form action={rotateConnection.bind(null, conn.id)}>
-          <button className="btn btn-quiet text-xs">Make a new URL (the old one stops working)</button>
-        </form>
       </section>
 
       {owner && (

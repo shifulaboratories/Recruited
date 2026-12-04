@@ -1,6 +1,6 @@
 # Deploying Recruited
 
-Recruited needs Node 20 or later and a Postgres database. `DATABASE_URL` is the only
+Recruited needs Node 22 or later and a Postgres database. `DATABASE_URL` is the only
 setting. Every start applies any new migrations, and the first start on an empty
 database creates the owner account and prints its email and password to the log, once.
 Uploaded files are stored in Postgres, so the app keeps nothing on its own disk and a
@@ -26,7 +26,8 @@ or use "Forgot your password?" on the sign-in page: the link it makes is printed
 same logs. Links work once, for an hour.
 
 `railway.json` sets everything else: Nixpacks runs `npm run build`, the start command
-applies migrations before starting, and the healthcheck waits for `/login`. Railway
+applies migrations before starting, and the healthcheck waits for `/api/health`, which
+answers 200 once the database does and says whether every migration is applied. Railway
 builds with Nixpacks rather than the Dockerfile on purpose; see the comment at the top
 of `docker/Dockerfile`.
 

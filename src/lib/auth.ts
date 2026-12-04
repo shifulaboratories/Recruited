@@ -3,6 +3,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { User } from "@prisma/client";
 import { db } from "@/lib/db";
+import { hashToken } from "@/lib/ids";
 import { seatFor, type Seat } from "@/lib/data/team";
 
 export const SESSION_COOKIE = "recruited_session";
@@ -11,7 +12,7 @@ const SESSION_DAYS = 30;
 export async function createSession(userId: string) {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400_000);
-  await db.session.create({ data: { token, userId, expiresAt } });
+  await db.session.create({ data: { tokenHash: hashToken(token), userId, expiresAt } });
   const jar = await cookies();
   jar.set(SESSION_COOKIE, token, {
     httpOnly: true,
@@ -25,14 +26,14 @@ export async function createSession(userId: string) {
 export async function destroySession() {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
-  if (token) await db.session.deleteMany({ where: { token } });
+  if (token) await db.session.deleteMany({ where: { tokenHash: hashToken(token) } });
   jar.delete(SESSION_COOKIE);
 }
 
 export async function currentUser() {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  const s = await db.session.findUnique({ where: { token }, include: { user: true } });
+  const s = await db.session.findUnique({ where: { tokenHash: hashToken(token) }, include: { user: true } });
   if (!s || s.expiresAt < new Date()) return null;
   return s.user;
 }

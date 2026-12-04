@@ -70,4 +70,52 @@ export async function overLimit(request: Request, route: Route, target: string):
   }
 }
 
+/**
+ * Sign-in. Counted on FAILED attempts only, so signing in never uses up a
+ * try, and keyed by the address plus the email tried and by the address
+ * alone. Not by the email alone: that would let anyone lock the owner out by
+ * failing on their address from anywhere. Tighter than the public forms
+ * because a password guess, unlike an application, has no good reason to
+ * come ten times an hour.
+ */
+export const LOGIN_LIMITS = { perAccount: 10, perAddress: 30 } as const;
+
+function loginKeys(request: Request, email: string) {
+  const address = clientAddress(request);
+  if (!address) return null;
+  const now = Date.now();
+  return {
+    window: new Date(now - (now % HOUR)),
+    account: hash(address, "login", email.trim().toLowerCase()),
+    all: hash(address, "login*"),
+  };
+}
+
+/** Whether sign-in from this address, for this email, is shut for the rest of the hour. Never throws. */
+export async function loginLocked(request: Request, email: string): Promise<boolean> {
+  const k = loginKeys(request, email);
+  if (!k) return false;
+  try {
+    const rows = await db.rateHit.findMany({ where: { window: k.window, key: { in: [k.account, k.all] } } });
+    const count = (key: string) => rows.find((r) => r.key === key)?.count ?? 0;
+    return count(k.account) >= LOGIN_LIMITS.perAccount || count(k.all) >= LOGIN_LIMITS.perAddress;
+  } catch (e) {
+    console.error("[ratelimit] login check failed", e);
+    return false;
+  }
+}
+
+/** Count one failed sign-in. */
+export async function loginFailed(request: Request, email: string) {
+  const k = loginKeys(request, email);
+  if (!k) return;
+  try {
+    await Promise.all([bump(k.account, k.window), bump(k.all, k.window)]);
+  } catch (e) {
+    console.error("[ratelimit] login count failed", e);
+  }
+}
+
+export const TOO_MANY_LOGINS = "Too many wrong passwords from your network in the last hour. Try again in an hour, or reset your password.";
+
 export const TOO_MANY = "Too many forms have been sent from your network in the last hour. Try again in an hour.";
