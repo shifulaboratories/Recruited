@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { baseUrl, requireSeat } from "@/lib/auth";
 import { listTeam } from "@/lib/data/team";
 import { listJobs } from "@/lib/data/jobs";
@@ -19,40 +20,95 @@ import {
 } from "@/server/actions";
 import { getMailbox } from "@/lib/data/mailbox";
 import { MAX_RETENTION_MONTHS, privacyNotice } from "@/lib/privacy";
-import { spamCheckStatus } from "@/lib/data/settings";
+import { addressWarning, publicAddress, spamCheckStatus } from "@/lib/data/settings";
 import { hasSample } from "@/lib/data/sample";
-import { ActionForm, ConnectionUrl } from "@/components/forms";
+import { instanceHealth } from "@/lib/data/system";
+import { ActionForm, ConnectionUrl, LocalTime } from "@/components/forms";
 import { TOOLS } from "@/lib/mcp/tools";
+import pkg from "../../../../package.json";
 
-export const metadata = { title: "Connect Claude" };
+export const metadata = { title: "Settings" };
 
-export default async function SettingsPage() {
+/**
+ * One nav item, six tabs. Each tab is its own query string, so a link can open
+ * the one it means (/settings?tab=mailbox) and the checklist on Jobs can send
+ * each step to the right place. A role sees only the tabs it can use.
+ */
+const TABS = [
+  { key: "claude", label: "Claude" },
+  { key: "company", label: "Company" },
+  { key: "mailbox", label: "Mailbox" },
+  { key: "team", label: "Team" },
+  { key: "account", label: "Account" },
+  { key: "advanced", label: "Advanced" },
+] as const;
+type Tab = (typeof TABS)[number]["key"];
+
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   // person: your own account and connection. user: the workspace (its owner's account), for the company and the mailbox.
   const { person, workspace: user, seat, userId } = await requireSeat();
   const owner = seat.role === "OWNER";
-  const conn = await primaryConnection(person.id);
+  const instanceOwner = owner && person.role === "OWNER";
+  const visible: Tab[] = owner
+    ? ["claude", "company", "mailbox", "team", "account", "advanced"]
+    : seat.role === "RECRUITER"
+      ? ["claude", "team", "account"]
+      : ["claude", "account"];
+  const asked = (await searchParams).tab as Tab | undefined;
+  const tab: Tab = asked && visible.includes(asked) ? asked : "claude";
   const origin = await baseUrl();
-  const url = conn.token ? `${origin}${mcpPath(conn.token)}` : undefined;
-  const masked = `${origin}${mcpPath(`rct_…${conn.hint}`)}`;
-  const sample = owner ? await hasSample(userId) : false;
-  const spam = await spamCheckStatus();
-  const mail = await getMailbox(userId);
-  const team = await listTeam(userId);
-  const jobs = owner ? await listJobs(userId) : [];
-  const tools = TOOLS.filter((t) => toolAllowed(seat.role, t.name)).length;
+
   return (
-    <div className="space-y-8 max-w-2xl">
+    <div className="space-y-6 max-w-2xl">
       <header className="rise space-y-1.5">
         <p className="eyebrow">Settings</p>
-        <h1 className="h-page">Connect Claude</h1>
-        <p className="text-rt-muted">
-          Recruited is built to be run from a conversation. Add this URL as a custom connector and Claude gets {tools} tools
-          {owner || seat.role === "RECRUITER"
-            ? ": writing listings for each board, building forms, reading applicants and moving them along."
-            : `, the ones a ${ROLE_LABEL[seat.role].toLowerCase()} gets. The URL is yours alone: it acts as you, with your role.`}
-        </p>
+        <h1 className="h-page">{TABS.find((t) => t.key === tab)!.label}</h1>
       </header>
-      <section className="card rise p-5 space-y-4" style={{ ["--i" as string]: 1 }}>
+      <nav className="flex flex-wrap gap-1 border-b border-rt-border" aria-label="Settings sections">
+        {TABS.filter((t) => visible.includes(t.key)).map((t) => (
+          <Link
+            key={t.key}
+            href={`/settings?tab=${t.key}`}
+            aria-current={t.key === tab ? "page" : undefined}
+            className={`px-3 py-2 -mb-px border-b-2 text-[13px] ${t.key === tab ? "border-rt-primary text-rt-foreground font-medium" : "border-transparent text-rt-muted hover:text-rt-foreground"}`}
+          >
+            {t.label}
+          </Link>
+        ))}
+      </nav>
+      {tab === "claude" && <ClaudeTab />}
+      {tab === "company" && <CompanyTab />}
+      {tab === "mailbox" && <MailboxTab />}
+      {tab === "team" && <TeamTab />}
+      {tab === "account" && <AccountTab />}
+      {tab === "advanced" && <AdvancedTab />}
+    </div>
+  );
+
+  async function ClaudeTab() {
+    const conn = await primaryConnection(person.id);
+    const url = conn.token ? `${origin}${mcpPath(conn.token)}` : undefined;
+    const masked = `${origin}${mcpPath(`rct_…${conn.hint}`)}`;
+    const tools = TOOLS.filter((t) => toolAllowed(seat.role, t.name)).length;
+    return (
+      <section className="card rise p-5 space-y-4">
+        <div className="space-y-1">
+          <p className="text-rt-muted">
+            Recruited is built to be run from a conversation. Add this URL as a custom connector and Claude can do what you can here
+            {owner || seat.role === "RECRUITER"
+              ? ": write listings for each board, build forms, read applicants and move them along."
+              : `, as a ${ROLE_LABEL[seat.role].toLowerCase()}. The URL is yours alone: it acts as you, with your role.`}
+          </p>
+          <p className={`text-[12.5px] ${conn.lastUsedAt ? "text-rt-success" : "text-rt-faint"}`}>
+            {conn.lastUsedAt ? (
+              <>
+                Connected. Claude last used it <LocalTime iso={conn.lastUsedAt.toISOString()} />.
+              </>
+            ) : (
+              "Not connected yet. Once Claude uses the URL, this says so."
+            )}
+          </p>
+        </div>
         <ConnectionUrl url={url} masked={masked} rotate={rotateConnection.bind(null, conn.id)} />
         <ol className="list-decimal pl-5 text-rt-muted space-y-1.5 marker:text-rt-faint">
           <li>
@@ -65,253 +121,324 @@ export default async function SettingsPage() {
           <li>Paste the URL. No sign-in is needed: the URL is the key, so treat it like a password.</li>
           <li>Ask: &ldquo;I&apos;m hiring a part-time bookkeeper. Post it on OnlineJobs.ph.&rdquo;</li>
         </ol>
+        <p className="text-[12.5px] text-rt-faint">{tools} tools are available to your role.</p>
       </section>
+    );
+  }
 
-      {owner && (
-      <section className="card p-5">
-        <h2 className="h-section mb-1">Your company</h2>
-        <p className="text-[12.5px] text-rt-faint mb-3">Shown at the top of every public job page. Claude can write the description with you.</p>
-        <ActionForm action={saveAccount} submit="Save">
-          <label className="block space-y-1">
-            <span className="text-rt-muted">Name</span>
-            <input className="field" name="companyName" defaultValue={user.companyName} />
-          </label>
-          <label className="block space-y-1">
-            <span className="text-rt-muted">About, in a few sentences: what you make, who for, how you work</span>
-            <textarea className="field min-h-24" name="companyAbout" defaultValue={user.companyAbout} maxLength={2000} />
-          </label>
-          <label className="block space-y-1">
-            <span className="text-rt-muted">Website</span>
-            <input className="field" name="companyWebsite" type="url" placeholder="https://" defaultValue={user.companyWebsite} />
-          </label>
-          <label className="block space-y-1">
-            <span className="text-rt-muted">
-              Careers page address: {origin}/careers/<b>{user.careersSlug || "your-company"}</b>. It lists every open job with a live careers listing.
-            </span>
-            <input className="field" name="careersSlug" placeholder="acme" defaultValue={user.careersSlug ?? ""} />
-          </label>
-          <div className="grid grid-cols-1 sm:grid-cols-[150px_1fr] gap-3">
-            <label className="block space-y-1">
-              <span className="text-rt-muted">Keep applicants for (months)</span>
-              <input className="field" name="retentionMonths" type="number" min={0} max={MAX_RETENTION_MONTHS} defaultValue={user.retentionMonths} />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-rt-muted">Address for data requests</span>
-              <input className="field" name="privacyEmail" type="email" placeholder={mail.connected ? mail.fromEmail : "privacy@yourcompany.com"} defaultValue={user.privacyEmail} />
-            </label>
-          </div>
-          <p className="text-[12.5px] text-rt-faint">
-            Every apply form says: &ldquo;{privacyNotice({ company: user.companyName, retentionMonths: user.retentionMonths, contactEmail: user.privacyEmail || (mail.connected ? mail.fromEmail : "") })}&rdquo;
-            Recruited deletes an applicant&apos;s data that long after their role closes, except people you hire. 0 keeps it until you delete it.
-          </p>
-          {user.careersSlug && (
-            <p className="text-[12.5px]">
-              <a className="text-rt-primary underline" href={`/careers/${user.careersSlug}`} target="_blank" rel="noreferrer">
-                Open your careers page
-              </a>
+  async function CompanyTab() {
+    const [mail, address] = await Promise.all([getMailbox(userId), publicAddress()]);
+    const addressWarn = addressWarning(address);
+    return (
+          <section className="card p-5">
+            <h2 className="h-section mb-1">Your company</h2>
+            <p className="text-[12.5px] text-rt-faint mb-3">
+              Shown at the top of every public job page; a listing can&apos;t go live until the company has a name. Claude can write the description with you.
             </p>
-          )}
-        </ActionForm>
-      </section>
-      )}
-
-      {owner && (
-      <section className="card p-5 space-y-4">
-        <div>
-          <h2 className="h-section mb-1">Your mailbox</h2>
-          <p className="text-[12.5px] text-rt-muted">
-            Recruited sends from your own email account, never from an address of its own. Once it&apos;s connected, everyone who applies through
-            an apply link gets a short receipt, and a draft goes out when you press Send on it or tell Claude to send it. Nothing else leaves
-            by itself, and no more than {mail.dailyLimit} a day.
-            {mail.connected ? ` Connected as ${mail.fromEmail}; ${mail.sentLast24h} sent in the last 24 hours.` : " Not connected."}
-          </p>
-        </div>
-        <ActionForm action={connectMailboxAction} submit={mail.connected ? "Save and test" : "Connect"}>
-          <p className="text-[12.5px] text-rt-faint">
-            Gmail: smtp.gmail.com, port 587, and an app password (Google account, Security, App passwords). Microsoft 365: smtp.office365.com, port 587.
-            Recruited signs in before saving, so a saved mailbox is one that works.
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-[1fr_90px_170px] gap-3">
-            <label className="block space-y-1">
-              <span className="text-rt-muted">Mail server</span>
-              <input className="field" name="host" placeholder="smtp.gmail.com" defaultValue={mail.connected ? mail.host : ""} autoComplete="off" />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-rt-muted">Port</span>
-              <input className="field" name="port" inputMode="numeric" defaultValue={mail.connected ? mail.port : 587} />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-rt-muted">Security</span>
-              <select className="field" name="security" defaultValue={mail.connected ? mail.security : "starttls"}>
-                <option value="starttls">STARTTLS (587)</option>
-                <option value="tls">TLS (465)</option>
-                <option value="none">None (private relay)</option>
-              </select>
-            </label>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block space-y-1">
-              <span className="text-rt-muted">Username</span>
-              <input className="field" name="username" defaultValue={mail.connected ? mail.username : user.email} autoComplete="off" />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-rt-muted">Password or app password{mail.connected ? " (saved; leave empty to keep it)" : ""}</span>
-              <input className="field" name="password" type="password" autoComplete="new-password" />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-rt-muted">From address applicants see</span>
-              <input className="field" name="fromEmail" type="email" defaultValue={mail.connected ? mail.fromEmail : user.email} />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-rt-muted">From name</span>
-              <input className="field" name="fromName" placeholder={user.companyName ? `${user.name || "Dana"} at ${user.companyName}` : ""} defaultValue={mail.connected ? mail.fromName : ""} />
-            </label>
-          </div>
-        </ActionForm>
-        {mail.connected && (
-          <>
-            <ActionForm action={saveReceiptAction} submit="Save receipt" className="border-t border-rt-border pt-4">
-              <label className="flex items-center gap-2">
-                <input type="checkbox" name="on" defaultChecked={mail.receipt.on} />
-                <span>Send a receipt to everyone who applies</span>
+            <ActionForm action={saveAccount} submit="Save">
+              <label className="block space-y-1">
+                <span className="text-rt-muted">Name</span>
+                <input className="field" name="companyName" defaultValue={user.companyName} />
               </label>
-              <p className="text-[12.5px] text-rt-faint">
-                Leave these empty for the wording shown. You can use {"{first_name}"}, {"{job}"}, {"{company}"}, {"{sender}"} and {"{status_link}"}, the applicant&apos;s own page showing where their application stands. A receipt says the
-                application arrived; promise a reply only if you mean to keep it.
-              </p>
-              <input className="field" name="subject" placeholder={mail.defaultReceipt.subject} defaultValue={mail.receipt.subject} />
-              <textarea className="field min-h-28" name="body" placeholder={mail.defaultReceipt.body} defaultValue={mail.receipt.body} />
-            </ActionForm>
-            <form action={disconnectMailboxAction}>
-              <button className="btn btn-quiet text-xs">Disconnect the mailbox</button>
-            </form>
-          </>
-        )}
-      </section>
-      )}
-
-      <section className="card p-5 space-y-4">
-        <div>
-          <h2 className="h-section mb-1">Your team</h2>
-          <p className="text-[12.5px] text-rt-muted">
-            {owner
-              ? "Invite the people you hire with. Each signs in with their own password and connects their own Claude, which reaches only what their role does."
-              : `You're a ${ROLE_LABEL[seat.role].toLowerCase()} here. ${ROLE_FOR_YOU[seat.role]}`}
-          </p>
-        </div>
-        <ul className="divide-y divide-rt-border">
-          {team.members.map((m) => (
-            <li key={m.id} className="py-2.5 space-y-2">
-              <div className="flex flex-wrap items-baseline gap-x-3">
-                <span className="font-medium">{m.name || m.email}</span>
-                {m.name && <span className="text-xs text-rt-muted">{m.email}</span>}
-                <span className="chip">{ROLE_LABEL[m.role]}</span>
-                {m.jobs.length > 0 && <span className="text-xs text-rt-faint">{m.jobs.map((j) => j.title).join(", ")}</span>}
-              </div>
-              {owner && m.role !== "OWNER" && (
-                <details className="text-sm">
-                  <summary className="btn btn-quiet text-xs cursor-pointer">Change or remove</summary>
-                  <ActionForm action={updateTeammateAction} submit="Save role" className="pt-3">
-                    <input type="hidden" name="memberId" value={m.id} />
-                    <RoleFields jobs={jobs} role={m.role} jobIds={m.jobs.map((j) => j.id)} />
-                  </ActionForm>
-                  <form action={removeTeammateAction.bind(null, m.id)} className="pt-3">
-                    <button className="btn btn-quiet text-xs">Remove {m.name || m.email}: they&apos;re signed out and their connection stops</button>
-                  </form>
-                </details>
+              <label className="block space-y-1">
+                <span className="text-rt-muted">About, in a few sentences: what you make, who for, how you work</span>
+                <textarea className="field min-h-24" name="companyAbout" defaultValue={user.companyAbout} maxLength={2000} />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-rt-muted">Website</span>
+                <input className="field" name="companyWebsite" type="url" placeholder="https://" defaultValue={user.companyWebsite} />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-rt-muted">
+                  Careers page address: {origin}/careers/<b>{user.careersSlug || "your-company"}</b>. It lists every open job with a live careers listing.
+                </span>
+                <input className="field" name="careersSlug" placeholder="acme" defaultValue={user.careersSlug ?? ""} />
+              </label>
+              {instanceOwner && (
+                <label className="block space-y-1">
+                  <span className="text-rt-muted">
+                    Public address applicants use. Every link Recruited hands out starts with it; empty uses whatever address you&apos;re on.
+                  </span>
+                  <input className="field" name="publicAddress" placeholder="https://hire.yourcompany.com" defaultValue={address ?? ""} />
+                  {addressWarn && <span className="block text-[12.5px] text-rt-destructive">{addressWarn}</span>}
+                </label>
               )}
-            </li>
-          ))}
-          {team.invites.map((i) => (
-            <li key={i.id} className="py-2.5 flex flex-wrap items-baseline gap-x-3">
-              <span className="text-rt-muted">{i.email}</span>
-              <span className="chip">{ROLE_LABEL[i.role]}</span>
-              <span className="text-xs text-rt-faint">Invited, not joined yet</span>
-              {owner && (
-                <form action={revokeInviteAction.bind(null, i.id)} className="ml-auto">
-                  <button className="btn btn-quiet text-xs">Withdraw</button>
+              <div className="grid grid-cols-1 sm:grid-cols-[150px_1fr] gap-3">
+                <label className="block space-y-1">
+                  <span className="text-rt-muted">Keep applicants for (months)</span>
+                  <input className="field" name="retentionMonths" type="number" min={0} max={MAX_RETENTION_MONTHS} defaultValue={user.retentionMonths} />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-rt-muted">Address for data requests</span>
+                  <input className="field" name="privacyEmail" type="email" placeholder={mail.connected ? mail.fromEmail : "privacy@yourcompany.com"} defaultValue={user.privacyEmail} />
+                </label>
+              </div>
+              <p className="text-[12.5px] text-rt-faint">
+                Every apply form says: &ldquo;{privacyNotice({ company: user.companyName, retentionMonths: user.retentionMonths, contactEmail: user.privacyEmail || (mail.connected ? mail.fromEmail : "") })}&rdquo;
+                Recruited deletes an applicant&apos;s data that long after their role closes, except people you hire. 0 keeps it until you delete it.
+              </p>
+              {user.careersSlug && (
+                <p className="text-[12.5px]">
+                  <a className="text-rt-primary underline" href={`/careers/${user.careersSlug}`} target="_blank" rel="noreferrer">
+                    Open your careers page
+                  </a>
+                </p>
+              )}
+            </ActionForm>
+          </section>
+    );
+  }
+
+  async function MailboxTab() {
+    const mail = await getMailbox(userId);
+    // Never prefill the address made before the setup screen existed.
+    const realEmail = user.email.endsWith("@localhost") ? "" : user.email;
+    return (
+          <section className="card p-5 space-y-4">
+            <div>
+              <h2 className="h-section mb-1">Your mailbox</h2>
+              <p className="text-[12.5px] text-rt-muted">
+                Recruited sends from your own email account, never from an address of its own. Once it&apos;s connected, everyone who applies through
+                an apply link gets a short receipt, and a draft goes out when you press Send on it or tell Claude to send it. Nothing else leaves
+                by itself, and no more than {mail.dailyLimit} a day.
+                {mail.connected ? ` Connected as ${mail.fromEmail}; ${mail.sentLast24h} sent in the last 24 hours.` : " Not connected."}
+              </p>
+            </div>
+            <ActionForm action={connectMailboxAction} submit={mail.connected ? "Save and test" : "Connect"}>
+              <p className="text-[12.5px] text-rt-faint">
+                Gmail: smtp.gmail.com, port 587, and an app password (Google account, Security, App passwords). Microsoft 365: smtp.office365.com, port 587.
+                Recruited signs in before saving, so a saved mailbox is one that works.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_90px_170px] gap-3">
+                <label className="block space-y-1">
+                  <span className="text-rt-muted">Mail server</span>
+                  <input className="field" name="host" placeholder="smtp.gmail.com" defaultValue={mail.connected ? mail.host : ""} autoComplete="off" />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-rt-muted">Port</span>
+                  <input className="field" name="port" inputMode="numeric" defaultValue={mail.connected ? mail.port : 587} />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-rt-muted">Security</span>
+                  <select className="field" name="security" defaultValue={mail.connected ? mail.security : "starttls"}>
+                    <option value="starttls">STARTTLS (587)</option>
+                    <option value="tls">TLS (465)</option>
+                    <option value="none">None (private relay)</option>
+                  </select>
+                </label>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-rt-muted">Username</span>
+                  <input className="field" name="username" defaultValue={mail.connected ? mail.username : realEmail} autoComplete="off" />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-rt-muted">Password or app password{mail.connected ? " (saved; leave empty to keep it)" : ""}</span>
+                  <input className="field" name="password" type="password" autoComplete="new-password" />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-rt-muted">From address applicants see</span>
+                  <input className="field" name="fromEmail" type="email" defaultValue={mail.connected ? mail.fromEmail : realEmail} />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-rt-muted">From name</span>
+                  <input className="field" name="fromName" placeholder={user.companyName ? `${user.name || "Dana"} at ${user.companyName}` : ""} defaultValue={mail.connected ? mail.fromName : ""} />
+                </label>
+              </div>
+            </ActionForm>
+            {mail.connected && (
+              <>
+                <ActionForm action={saveReceiptAction} submit="Save receipt" className="border-t border-rt-border pt-4">
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" name="on" defaultChecked={mail.receipt.on} />
+                    <span>Send a receipt to everyone who applies</span>
+                  </label>
+                  <p className="text-[12.5px] text-rt-faint">
+                    Leave these empty for the wording shown. You can use {"{first_name}"}, {"{job}"}, {"{company}"}, {"{sender}"} and {"{status_link}"}, the applicant&apos;s own page showing where their application stands. A receipt says the
+                    application arrived; promise a reply only if you mean to keep it.
+                  </p>
+                  <input className="field" name="subject" placeholder={mail.defaultReceipt.subject} defaultValue={mail.receipt.subject} />
+                  <textarea className="field min-h-28" name="body" placeholder={mail.defaultReceipt.body} defaultValue={mail.receipt.body} />
+                </ActionForm>
+                <form action={disconnectMailboxAction}>
+                  <button className="btn btn-quiet text-xs">Disconnect the mailbox</button>
                 </form>
-              )}
-            </li>
-          ))}
-        </ul>
-        {owner && (
-          <details className="text-sm">
-            <summary className="btn text-xs cursor-pointer">Invite someone</summary>
-            <ActionForm action={inviteTeammateAction} submit="Make an invite link" className="pt-3">
-              <p className="text-[12.5px] text-rt-faint">
-                Nothing is emailed. You get a link that works once, for 7 days; send it to them yourself. They choose their own password.
+              </>
+            )}
+          </section>
+    );
+  }
+
+  async function TeamTab() {
+    const [team, jobs] = await Promise.all([listTeam(userId), owner ? listJobs(userId) : Promise.resolve([])]);
+    return (
+          <section className="card p-5 space-y-4">
+            <div>
+              <h2 className="h-section mb-1">Your team</h2>
+              <p className="text-[12.5px] text-rt-muted">
+                {owner
+                  ? "Invite the people you hire with. Each signs in with their own password and connects their own Claude, which reaches only what their role does."
+                  : `You're a ${ROLE_LABEL[seat.role].toLowerCase()} here. ${ROLE_FOR_YOU[seat.role]}`}
               </p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <input className="field" name="email" type="email" placeholder="Their email" required />
-                <input className="field" name="name" placeholder="Their name" />
-              </div>
-              <RoleFields jobs={jobs} />
+            </div>
+            <ul className="divide-y divide-rt-border">
+              {team.members.map((m) => (
+                <li key={m.id} className="py-2.5 space-y-2">
+                  <div className="flex flex-wrap items-baseline gap-x-3">
+                    <span className="font-medium">{m.name || m.email}</span>
+                    {m.name && <span className="text-xs text-rt-muted">{m.email}</span>}
+                    <span className="chip">{ROLE_LABEL[m.role]}</span>
+                    {m.jobs.length > 0 && <span className="text-xs text-rt-faint">{m.jobs.map((j) => j.title).join(", ")}</span>}
+                  </div>
+                  {owner && m.role !== "OWNER" && (
+                    <details className="text-sm">
+                      <summary className="btn btn-quiet text-xs cursor-pointer">Change or remove</summary>
+                      <ActionForm action={updateTeammateAction} submit="Save role" className="pt-3">
+                        <input type="hidden" name="memberId" value={m.id} />
+                        <RoleFields jobs={jobs} role={m.role} jobIds={m.jobs.map((j) => j.id)} />
+                      </ActionForm>
+                      <form action={removeTeammateAction.bind(null, m.id)} className="pt-3">
+                        <button className="btn btn-quiet text-xs">Remove {m.name || m.email}: they&apos;re signed out and their connection stops</button>
+                      </form>
+                    </details>
+                  )}
+                </li>
+              ))}
+              {team.invites.map((i) => (
+                <li key={i.id} className="py-2.5 flex flex-wrap items-baseline gap-x-3">
+                  <span className="text-rt-muted">{i.email}</span>
+                  <span className="chip">{ROLE_LABEL[i.role]}</span>
+                  <span className="text-xs text-rt-faint">Invited, not joined yet</span>
+                  {owner && (
+                    <form action={revokeInviteAction.bind(null, i.id)} className="ml-auto">
+                      <button className="btn btn-quiet text-xs">Withdraw</button>
+                    </form>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {owner && (
+              <details className="text-sm">
+                <summary className="btn text-xs cursor-pointer">Invite someone</summary>
+                <ActionForm action={inviteTeammateAction} submit="Make an invite link" className="pt-3">
+                  <p className="text-[12.5px] text-rt-faint">
+                    Nothing is emailed. You get a link that works once, for 7 days; send it to them yourself. They choose their own password.
+                  </p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <input className="field" name="email" type="email" placeholder="Their email" required />
+                    <input className="field" name="name" placeholder="Their name" />
+                  </div>
+                  <RoleFields jobs={jobs} />
+                </ActionForm>
+              </details>
+            )}
+          </section>
+    );
+  }
+
+  function AccountTab() {
+    return (
+          <section className="card p-5">
+            <h2 className="h-section mb-3">Your account</h2>
+            <ActionForm action={saveAccount} submit="Save">
+              <label className="block space-y-1">
+                <span className="text-rt-muted">Your name</span>
+                <input className="field" name="name" defaultValue={person.name} />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-rt-muted">Email</span>
+                <input className="field" name="email" defaultValue={person.email} />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-rt-muted">New password (leave empty to keep it)</span>
+                <input className="field" name="password" type="password" autoComplete="new-password" />
+              </label>
             </ActionForm>
-          </details>
+          </section>
+    );
+  }
+
+  async function AdvancedTab() {
+    const [spam, sample, health] = await Promise.all([spamCheckStatus(), hasSample(userId), instanceOwner ? instanceHealth(person.id) : null]);
+    return (
+      <div className="space-y-6">
+        {health && (
+          <section className="card p-5 space-y-3">
+            <h2 className="h-section">Health</h2>
+            <ul className="text-[13px] space-y-1.5">
+              <HealthRow ok label="Database" detail={`answers in ${health.database.roundTripMs} ms, migration ${health.database.latestMigration ?? "none"}`} />
+              <HealthRow ok={!health.publicAddress.warning} label="Public address" detail={health.publicAddress.address ? `${health.publicAddress.address}${health.publicAddress.warning ? `. ${health.publicAddress.warning}` : ""}` : health.publicAddress.warning!} />
+              <HealthRow ok={health.spamCheck === "on"} neutral label="Spam check" detail={health.spamCheck === "on" ? "on" : "off: apply pages rely on the trap field and the hourly limit"} />
+              <HealthRow ok={health.errors.lastSevenDays === 0} label="Errors" detail={`${health.errors.lastSevenDays} in the last seven days`} />
+              <HealthRow ok neutral label="Version" detail={pkg.version} />
+            </ul>
+            {health.errors.recent.length > 0 && (
+              <details className="text-[12.5px]">
+                <summary className="cursor-pointer text-rt-muted">The most recent errors</summary>
+                <ul className="mt-2 space-y-1 font-mono text-[11.5px]">
+                  {health.errors.recent.map((e, i) => (
+                    <li key={i}>
+                      <LocalTime iso={e.createdAt.toISOString()} /> {e.where}: {e.message}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </section>
         )}
-      </section>
-
-      <section className="card p-5">
-        <h2 className="h-section mb-3">Your account</h2>
-        <ActionForm action={saveAccount} submit="Save">
-          <label className="block space-y-1">
-            <span className="text-rt-muted">Your name</span>
-            <input className="field" name="name" defaultValue={person.name} />
-          </label>
-          <label className="block space-y-1">
-            <span className="text-rt-muted">Email</span>
-            <input className="field" name="email" defaultValue={person.email} />
-          </label>
-          <label className="block space-y-1">
-            <span className="text-rt-muted">New password (leave empty to keep it)</span>
-            <input className="field" name="password" type="password" autoComplete="new-password" />
-          </label>
-        </ActionForm>
-      </section>
-
-      {owner && person.role === "OWNER" && (
-        <section className="card p-5">
-          <h2 className="h-section mb-1">Spam check</h2>
-          <p className="text-[12.5px] text-rt-muted mb-3">
-            Apply pages already have a hidden trap field and an hourly limit per address. If fake applications still get through, add a
-            Cloudflare Turnstile widget for your apply pages&apos; domain (free, in the Cloudflare dashboard under Turnstile) and paste its keys
-            here. {spam.on ? "It's on now." : "It's off now."}
-          </p>
-          <ActionForm action={setSpamCheck} submit={spam.on ? "Replace keys" : "Turn on"}>
-            <label className="block space-y-1">
-              <span className="text-rt-muted">Site key</span>
-              <input className="field" name="siteKey" defaultValue={spam.siteKey ?? ""} autoComplete="off" />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-rt-muted">Secret key{spam.on ? " (saved; paste it again to change the keys)" : ""}</span>
-              <input className="field" name="secretKey" type="password" autoComplete="off" />
-            </label>
-          </ActionForm>
-          {spam.on && (
-            <ActionForm action={setSpamCheck} submit="Turn off" className="mt-3">
-              <input type="hidden" name="off" value="1" />
-            </ActionForm>
-          )}
+        {instanceOwner && (
+            <section className="card p-5">
+              <h2 className="h-section mb-1">Spam check</h2>
+              <p className="text-[12.5px] text-rt-muted mb-3">
+                Apply pages already have a hidden trap field and an hourly limit per address. If fake applications still get through, add a
+                Cloudflare Turnstile widget for your apply pages&apos; domain (free, in the Cloudflare dashboard under Turnstile) and paste its keys
+                here. {spam.on ? "It's on now." : "It's off now."}
+              </p>
+              <ActionForm action={setSpamCheck} submit={spam.on ? "Replace keys" : "Turn on"}>
+                <label className="block space-y-1">
+                  <span className="text-rt-muted">Site key</span>
+                  <input className="field" name="siteKey" defaultValue={spam.siteKey ?? ""} autoComplete="off" />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-rt-muted">Secret key{spam.on ? " (saved; paste it again to change the keys)" : ""}</span>
+                  <input className="field" name="secretKey" type="password" autoComplete="off" />
+                </label>
+              </ActionForm>
+              {spam.on && (
+                <ActionForm action={setSpamCheck} submit="Turn off" className="mt-3">
+                  <input type="hidden" name="off" value="1" />
+                </ActionForm>
+              )}
+            </section>
+        )}
+        <section className="card p-5 flex flex-wrap items-center gap-3">
+          <div className="flex-1 min-w-[220px]">
+            <h2 className="h-section">Sample workspace</h2>
+            <p className="text-[12.5px] text-rt-muted">
+              {sample
+                ? "A made-up support role with six applicants is loaded. Removing it deletes only that role and its made-up people."
+                : "A made-up support role with six applicants, so you can see how everything works before posting a real one."}
+            </p>
+          </div>
+          <form action={sample ? wipeSampleAction : loadSampleAction}>
+            <button className={`btn text-xs ${sample ? "" : "btn-primary"}`}>{sample ? "Remove sample" : "Load sample"}</button>
+          </form>
         </section>
-      )}
+      </div>
+    );
+  }
+}
 
-      {owner && (
-      <section className="card p-5 flex flex-wrap items-center gap-3">
-        <div className="flex-1 min-w-[220px]">
-          <h2 className="h-section">Sample workspace</h2>
-          <p className="text-[12.5px] text-rt-muted">
-            {sample
-              ? "A made-up support role with six applicants is loaded. Removing it deletes only that role and its made-up people."
-              : "A made-up support role with six applicants, so you can see how everything works before posting a real one."}
-          </p>
-        </div>
-        <form action={sample ? wipeSampleAction : loadSampleAction}>
-          <button className={`btn text-xs ${sample ? "" : "btn-primary"}`}>{sample ? "Remove sample" : "Load sample"}</button>
-        </form>
-      </section>
-      )}
-    </div>
+function HealthRow({ ok, neutral, label, detail }: { ok: boolean; neutral?: boolean; label: string; detail: string }) {
+  return (
+    <li className="flex gap-2">
+      <span aria-hidden className={ok ? "text-rt-success" : neutral ? "text-rt-faint" : "text-rt-warning"}>
+        {ok ? "●" : "○"}
+      </span>
+      <span>
+        <span className="font-medium">{label}</span> <span className="text-rt-muted">{detail}</span>
+      </span>
+    </li>
   );
 }
 

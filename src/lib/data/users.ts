@@ -27,17 +27,67 @@ export async function userByLogin(email: string, password: string) {
   return user;
 }
 
+// ---------------------------------------------------------------------------
+// First run. An instance with nobody on it opens /setup, where the first
+// person names themselves, their company and the public address, and becomes
+// the owner. So that a stranger can't claim a fresh public instance first, the
+// page asks for a one-time code the server prints when it starts with nobody
+// on it; only its SHA-256 is kept. `npm run dev` skips the code.
+// ---------------------------------------------------------------------------
+
+const SETUP_CODE = "setup.codeHash";
+const SETUP_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+
+/** True while the instance has no accounts: every page sends you to /setup. */
+export async function needsSetup() {
+  return (await db.user.count()) === 0;
+}
+
+/** A setup code like "k7mp-q2xa", printed once at boot on an empty instance. Replaces any earlier one. */
+export async function issueSetupCode(): Promise<string | null> {
+  if (!(await needsSetup())) {
+    await db.setting.deleteMany({ where: { key: SETUP_CODE } });
+    return null;
+  }
+  const bytes = randomBytes(8);
+  let code = "";
+  for (let i = 0; i < 8; i++) code += SETUP_ALPHABET[bytes[i] % SETUP_ALPHABET.length];
+  code = `${code.slice(0, 4)}-${code.slice(4)}`;
+  const value = hashToken(normalizeCode(code));
+  await db.setting.upsert({ where: { key: SETUP_CODE }, create: { key: SETUP_CODE, value }, update: { value } });
+  return code;
+}
+
+function normalizeCode(code: string) {
+  return code.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+export type SetupInput = { name: string; email: string; password: string; companyName: string; code?: string; skipCode?: boolean };
+
 /**
- * The owner account, made on first boot when the instance has nobody. The
- * password is printed once to the server log; change it from Settings.
- * DATABASE_URL stays the only thing a self-hoster has to set.
+ * Make the owner account on an empty instance. Checks the code (unless
+ * skipCode, for development), then makes the account in one transaction that
+ * fails if anyone got there first. Returns the new owner.
  */
-export async function ensureOwner(): Promise<{ email: string; password: string } | null> {
-  if ((await db.user.count()) > 0) return null;
-  const password = randomBytes(12).toString("base64url");
-  const email = "owner@localhost";
-  await db.user.create({ data: { email, name: "Owner", passwordHash: hashPassword(password), role: "OWNER" } });
-  return { email, password };
+export async function completeSetup(input: SetupInput) {
+  const name = input.name.trim();
+  const email = input.email.trim().toLowerCase();
+  const companyName = input.companyName.trim();
+  if (!name) throw new UserError("Add your name. Applicants see it on messages you send.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new UserError("That email address doesn't look right.");
+  if (input.password.length < 10) throw new UserError("Use at least 10 characters for the password.");
+  if (!companyName) throw new UserError("Add your company's name. Every apply page shows it.");
+  return db.$transaction(async (tx) => {
+    if ((await tx.user.count()) > 0) throw new UserError("This instance is already set up. Sign in instead.");
+    if (!input.skipCode) {
+      const stored = (await tx.setting.findUnique({ where: { key: SETUP_CODE } }))?.value;
+      const given = hashToken(normalizeCode(input.code ?? ""));
+      if (!stored || stored.length !== given.length || !timingSafeEqual(Buffer.from(stored), Buffer.from(given)))
+        throw new UserError("That setup code doesn't match. Use the one in the server's log from its most recent start.");
+    }
+    await tx.setting.deleteMany({ where: { key: SETUP_CODE } });
+    return tx.user.create({ data: { email, name, companyName, passwordHash: hashPassword(input.password), role: "OWNER" } });
+  }, { isolationLevel: "Serializable" });
 }
 
 export async function updateAccount(

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import type { User } from "@prisma/client";
 import { db } from "@/lib/db";
 import { hashToken } from "@/lib/ids";
+import { publicAddress } from "@/lib/data/settings";
 import { seatFor, type Seat } from "@/lib/data/team";
 
 export const SESSION_COOKIE = "recruited_session";
@@ -58,15 +59,24 @@ export async function requireSeat(): Promise<{ person: User; workspace: User; se
   return { person, workspace, seat, userId: seat.userId };
 }
 
-/** Where this instance is reachable, from the request headers. */
+/**
+ * Where this instance is reachable: the public address set in Settings, or,
+ * until one is, the request's own headers. Every link that leaves the app goes
+ * through here or baseUrlFromRequest, so a set address also closes off links
+ * built from a forged Host header.
+ */
 export async function baseUrl() {
+  const set = await publicAddress();
+  if (set) return set;
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
   const proto = h.get("x-forwarded-proto") ?? (/^(localhost|127\.)/.test(host) ? "http" : "https");
   return `${proto}://${host}`;
 }
 
-export function baseUrlFromRequest(request: Request) {
+export async function baseUrlFromRequest(request: Request) {
+  const set = await publicAddress();
+  if (set) return set;
   const url = new URL(request.url);
   const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? url.host;
   const proto = request.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "");

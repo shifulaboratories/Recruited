@@ -5,6 +5,7 @@ import { listJobs } from "@/lib/data/jobs";
 import { Lockup } from "@/components/brand";
 import { Nav } from "@/components/nav";
 import { Icon } from "@/components/ui";
+import { claudeLink } from "@/lib/claude-link";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <Icon name="sparkle" size={13} className="text-rt-ai" />
               Try asking Claude
             </p>
-            <p className="text-rt-muted leading-snug">&ldquo;Who from this week is worth a call?&rdquo;</p>
+            <a className="block text-rt-muted leading-snug hover:text-rt-foreground" href={claudeLink("Who from this week is worth a call?")} target="_blank" rel="noreferrer">
+              &ldquo;Who from this week is worth a call?&rdquo; <span className="text-rt-faint">Open in Claude</span>
+            </a>
           </div>
           )}
           <form action={logout} className="flex items-center gap-2 px-1.5">

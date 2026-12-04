@@ -1,16 +1,18 @@
-import { ensureOwner } from "@/lib/data/users";
+import { issueSetupCode } from "@/lib/data/users";
 
-/** Makes the owner account on an empty instance and prints its password, once. */
+/**
+ * On an instance with nobody on it, prints the one-time code /setup asks for.
+ * A new code on every start until someone completes setup; nothing once they have.
+ */
 export async function provisionOwner() {
   try {
-    const owner = await ensureOwner();
-    if (owner) {
-      console.log("\n  Recruited is ready. Sign in with:");
-      console.log(`    email:    ${owner.email}`);
-      console.log(`    password: ${owner.password}`);
-      console.log("  Change both under Connect Claude, Your account. This password is not shown again.\n");
+    const code = await issueSetupCode();
+    if (code) {
+      console.log("\n  Recruited is ready to set up. Open it in a browser and go to /setup.");
+      console.log(`    setup code: ${code}`);
+      console.log("  The code changes each time the server starts, until setup is done.\n");
     }
   } catch (e) {
-    console.error("Could not provision the owner account:", e);
+    console.error("Could not prepare first-run setup:", e);
   }
 }

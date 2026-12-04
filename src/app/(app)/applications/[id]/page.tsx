@@ -31,7 +31,7 @@ import {
   setOfferStatusAction,
   setTier,
 } from "@/server/actions";
-import { ActionForm, CopyButton, DateTimeInput, LocalTime } from "@/components/forms";
+import { ActionForm, AskClaude, CopyButton, DateTimeInput, LocalTime } from "@/components/forms";
 import { interviewsAndOffers } from "@/lib/data/interviews";
 import { OFFER_TERM_LABEL, RECOMMENDATION_LABEL, RECOMMENDATIONS } from "@/lib/scorecards";
 import { KIND_LABEL, MAILTO_SAFE_LENGTH, MESSAGE_KINDS, mailtoLink } from "@/lib/messages";
@@ -178,9 +178,10 @@ export default async function ApplicationPage({ params }: { params: Promise<{ id
             )}
           </div>
           {a.probes.length === 0 ? (
-            <p className="text-[12.5px] text-rt-muted">
-              Ask Claude: <span className="text-rt-foreground">&ldquo;Prepare me for the call with {a.candidate.name.split(/\s+/)[0]}&rdquo;</span>. It writes follow-up questions aimed at the answers worth a second look.
-            </p>
+            <div className="space-y-1">
+              <AskClaude prompt={`Prepare me for the call with ${a.candidate.name}.`} compact />
+              <p className="text-[12.5px] text-rt-muted">It writes follow-up questions aimed at the answers worth a second look.</p>
+            </div>
           ) : (
             <ol className="space-y-2.5">
               {a.probes.map((p, i) => (

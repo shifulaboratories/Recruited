@@ -3,15 +3,13 @@
 #     docker compose up -d
 #
 # This starts the app and a Postgres it talks to over a private network,
-# applies migrations, creates your owner account and prints its password once.
-# Read it with:
+# and applies migrations. Then open http://localhost:3000, which takes you to
+# the setup screen. It asks for a one-time setup code the app prints on start:
 #
-#     docker compose logs app
+#     docker compose logs app | grep "setup code"
 #
-# then sign in at http://localhost:3000 and change the email and password under
-# Connect Claude, Your account. Data, uploaded files included, lives in the
-# db-data volume across restarts and upgrades. To upgrade, pull the repo and run
-# `docker compose up -d --build`.
+# Data, uploaded files included, lives in the db-data volume across restarts
+# and upgrades. To upgrade, pull the repo and run `docker compose up -d --build`.
 #
 # Both variables below are optional; put them in a .env file next to this one:
 #

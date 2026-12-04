@@ -18,8 +18,11 @@ you already posted keep the old address, though.
 3. On the app's service, add the variable `DATABASE_URL` with the value
    `${{Postgres.DATABASE_URL}}`.
 4. Under Settings, Networking, generate a domain (or add your own).
-5. Open the deploy logs and find the lines after "Recruited is ready. Sign in with:".
-   Sign in, then change the email and password under Connect Claude, Your account.
+5. Open the domain. Recruited opens its setup screen: your name, email, password,
+   company and the address applicants will use. It asks for a setup code, which is in
+   the service's Deploy Logs on the line "setup code:". The code is there so nobody
+   else can claim a fresh instance first, and it changes on every restart until setup
+   is done.
 
 If you lose the password later, ask Claude for a password reset link while it's connected,
 or use "Forgot your password?" on the sign-in page: the link it makes is printed to these
@@ -35,7 +38,7 @@ of `docker/Dockerfile`.
 
 ```bash
 docker compose up -d
-docker compose logs app    # the owner email and password, printed once
+docker compose logs app | grep "setup code"    # then open http://localhost:3000/setup
 ```
 
 That starts the app on port 3000 and a Postgres 16 beside it, with data in the

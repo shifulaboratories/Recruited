@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { baseUrl, requireSeat } from "@/lib/auth";
+import { isConnected } from "@/lib/data/connections";
 import { reaches } from "@/lib/data/team";
 import { seesEverything } from "@/lib/team";
 import { formatPay, getJob } from "@/lib/data/jobs";
@@ -25,13 +26,14 @@ function sourceLabel(source: string) {
 
 export default async function JobPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { seat, userId } = await requireSeat();
+  const { person, seat, userId } = await requireSeat();
   if (seat.panelId) redirect("/interviews");
   if (!(await reaches(seat, { jobId: id }))) notFound();
   // Owners and recruiters run the job; a hiring manager sees it and moves applicants.
   const full = seesEverything(seat.role);
   const job = await getJob(userId, id);
   const base = await baseUrl();
+  const connected = await isConnected(person.id);
   const report = await listingReport(userId, job.id);
   const { applications } = await listApplications(userId, { jobId: job.id, sort: "tier", limit: 500 });
   const byId = new Map(report.listings.map((r) => [r.listingId, r]));
@@ -69,7 +71,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           <span className="text-[12px] text-rt-faint hidden sm:inline">Drag a card to move it. Tier order, A first.</span>
         </SectionHead>
         {applications.length === 0 ? (
-          <Empty icon="board" title="Nobody yet" ask={job.listings.length ? "Import last week's applicants from this Indeed export." : `Post the ${job.title} role on LinkedIn.`} />
+          <Empty icon="board" title="Nobody yet" ask={job.listings.length ? "Import last week's applicants from this Indeed export." : `Post the ${job.title} role on LinkedIn.`} connected={connected} />
         ) : (
           <Board
             steps={job.steps}
@@ -146,7 +148,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
       <section>
         <SectionHead title="Listings" count={job.listings.length} />
         {job.listings.length === 0 ? (
-          <Empty icon="link" title="No listings yet" ask={`Write a listing for ${job.title} on OnlineJobs.ph and one on LinkedIn.`} />
+          <Empty icon="link" title="No listings yet" ask={`Write a listing for ${job.title} on OnlineJobs.ph and one on LinkedIn.`} connected={connected} />
         ) : (
           <div className="grid lg:grid-cols-2 gap-3">
             {job.listings.map((l, i) => {

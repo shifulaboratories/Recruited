@@ -54,3 +54,8 @@ export async function userByConnectionToken(token: string) {
   db.connection.update({ where: { id: c.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
   return { user: c.user, connection: c };
 }
+
+/** Whether this person's Claude has ever used one of their connections: the app's way of knowing it's connected. */
+export async function isConnected(personId: string) {
+  return (await db.connection.count({ where: { userId: personId, lastUsedAt: { not: null } } })) > 0;
+}

@@ -16,7 +16,7 @@ export async function POST(request: Request, { params }: Params) {
   const { token } = await params;
   const found = await userByConnectionToken(token);
   if (!found) return mcpUnauthorized();
-  return handleMcpPost(request, found.user, baseUrlFromRequest(request));
+  return handleMcpPost(request, found.user, await baseUrlFromRequest(request));
 }
 
 export async function GET(_request: Request, { params }: Params) {

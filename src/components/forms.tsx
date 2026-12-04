@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import type { ActionState } from "@/server/actions";
+import { claudeLink } from "@/lib/claude-link";
 
 /** A form bound to a server action, showing its error or confirmation under the button. */
 export function ActionForm({
@@ -16,8 +17,25 @@ export function ActionForm({
   className?: string;
 }) {
   const [state, run, pending] = useActionState(action, undefined);
+  const ref = useRef<HTMLFormElement>(null);
+  const was = useRef(false);
+  useEffect(() => {
+    // Clear the form after a save that worked, as React would; keep what was typed when it didn't.
+    if (was.current && !pending && !state?.error) ref.current?.reset();
+    was.current = pending;
+  }, [pending, state]);
   return (
-    <form action={run} className={`space-y-3 ${className}`}>
+    <form
+      ref={ref}
+      // Submitted by hand rather than through action={run}: React clears a form after every action,
+      // so an error ("that code doesn't match") would wipe everything the person typed.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        startTransition(() => run(data));
+      }}
+      className={`space-y-3 ${className}`}
+    >
       {children}
       <div className="flex items-center gap-3">
         <button className="btn btn-primary" disabled={pending}>
@@ -111,6 +129,33 @@ export function ConnectionUrl({ url, masked, rotate }: { url?: string; masked: s
       >
         {pending ? "Working…" : "Make a new URL (the old one stops working)"}
       </button>
+    </div>
+  );
+}
+
+
+/**
+ * A sentence to say to Claude, as something to press rather than retype: Copy,
+ * and Open in Claude, which starts a new chat with it filled in. When this
+ * person hasn't connected Claude yet, it says so and links to the step.
+ */
+export function AskClaude({ prompt, connected = true, compact = false }: { prompt: string; connected?: boolean; compact?: boolean }) {
+  return (
+    <div className={`flex flex-wrap items-center gap-2 ${compact ? "" : "justify-center"}`}>
+      <span className="text-rt-muted text-[13px]">
+        Ask Claude: <span className="text-rt-foreground">&ldquo;{prompt}&rdquo;</span>
+      </span>
+      <span className="inline-flex gap-1.5">
+        <CopyButton text={prompt} />
+        <a className="btn text-xs" href={claudeLink(prompt)} target="_blank" rel="noreferrer">
+          Open in Claude
+        </a>
+      </span>
+      {!connected && (
+        <a className="text-[12.5px] text-rt-faint underline basis-full" href="/settings?tab=claude">
+          Connect Claude first, so it can reach Recruited
+        </a>
+      )}
     </div>
   );
 }

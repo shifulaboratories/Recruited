@@ -33,6 +33,7 @@ export async function createListing(
     variant = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").find((l) => !used.has(l));
     if (!variant) throw new UserError("This job already has 26 listings on that board.");
   }
+  if (input.status === "LIVE") await requireCompanyName(userId);
   const clash = await db.listing.findFirst({ where: { userId, jobId: job.id, board: input.board, variant } });
   if (clash) throw new UserError(`Variant ${variant} on ${input.board} already exists for this job (listing ${clash.id}). Update it, or leave variant out to get the next free letter.`);
   return db.listing.create({
@@ -48,6 +49,16 @@ export async function createListing(
       postedAt: input.status === "LIVE" ? new Date() : null,
     },
   });
+}
+
+/**
+ * A listing goes LIVE only once the company has a name: the apply page leads
+ * with it, and without one it showed a monogram of the title and "Hiring now".
+ */
+async function requireCompanyName(userId: string) {
+  const u = await db.user.findUnique({ where: { id: userId }, select: { companyName: true } });
+  if (!u?.companyName.trim())
+    throw new UserError("Set the company name before a listing goes live: the apply page leads with it. Ask the person for it, then call update_company, or set it in Settings, Company.");
 }
 
 export async function requireListing(userId: string, listingId: string) {
@@ -66,6 +77,7 @@ export async function updateListing(
   if (input.title !== undefined && !input.title.trim()) throw new UserError("A listing needs a title.");
   if (input.spendCents !== undefined && input.spendCents < 0) throw new UserError("spend can't be negative.");
   if (input.externalUrl && !/^https?:\/\//.test(input.externalUrl)) throw new UserError("externalUrl must start with http.");
+  if (input.status === "LIVE" && l.status !== "LIVE") await requireCompanyName(userId);
   const data: Prisma.ListingUpdateInput = {};
   for (const [k, v] of Object.entries(input)) if (v !== undefined) (data as Record<string, unknown>)[k] = v;
   if (input.status === "LIVE" && !l.postedAt) data.postedAt = new Date();

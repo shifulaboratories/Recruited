@@ -6,9 +6,11 @@ import { formatPay, listJobs } from "@/lib/data/jobs";
 import { listApplications, STAGES } from "@/lib/data/applications";
 import { listInterviews } from "@/lib/data/interviews";
 import { boardByKey } from "@/lib/boards";
-import { createJob, loadSampleAction } from "@/server/actions";
+import { createJob, dismissChecklistAction, loadSampleAction } from "@/server/actions";
+import { gettingStarted } from "@/lib/data/onboarding";
+import { isConnected } from "@/lib/data/connections";
 import { dailyBrief } from "@/lib/data/brief";
-import { ActionForm } from "@/components/forms";
+import { ActionForm, AskClaude } from "@/components/forms";
 import { Empty, Icon, PageHeader, Stat } from "@/components/ui";
 import { STAGE_LABEL, STAGE_TONE, StageChip } from "@/components/provenance";
 
@@ -21,18 +23,22 @@ export default async function JobsPage() {
   if (seat.panelId) redirect("/interviews");
   const full = seesEverything(seat.role);
   const now = new Date();
-  const [jobs, { applications }, interviews, brief] = await Promise.all([
+  const owner = seat.role === "OWNER";
+  const [jobs, { applications }, interviews, brief, start, connected] = await Promise.all([
     listJobs(userId, { jobIds: seat.jobIds }),
     listApplications(userId, { limit: 500, jobIds: seat.jobIds }),
     listInterviews(userId, { from: now.toISOString(), to: new Date(now.getTime() + WEEK).toISOString(), status: "SCHEDULED", jobIds: seat.jobIds }),
     // The brief covers the whole workspace, so a hiring manager doesn't get it.
     full ? dailyBrief(userId, { now }) : null,
+    owner ? gettingStarted(userId, user.id) : null,
+    isConnected(user.id),
   ]);
   const today = brief ? todayItems(brief) : [];
   const thisWeek = applications.filter((a) => now.getTime() - a.appliedAt.getTime() < WEEK).length;
   const aTier = applications.filter((a) => a.effectiveTier === "A" && a.stage !== "REJECTED" && a.stage !== "HIRED").length;
   const undecided = applications.filter((a) => a.tierIsProposal).length;
-  const first = user.name?.split(/\s+/)[0];
+  // "Owner" was the name instances made before the setup screen gave everyone their own.
+  const first = user.name === "Owner" ? "" : user.name?.split(/\s+/)[0];
 
   return (
     <div className="space-y-8">
@@ -46,6 +52,8 @@ export default async function JobsPage() {
         }
       />
 
+      {start && !start.dismissed && start.remaining > 0 && <Checklist steps={start.steps} connected={connected} />}
+
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Stat i={1} label="Applied this week" value={thisWeek} hint={`${applications.length} in all`} />
         <Stat i={2} label="A tier, still open" value={aTier} tone="var(--rt-tier-a)" hint="worth a call" />
@@ -57,7 +65,7 @@ export default async function JobsPage() {
         <section className="space-y-3">
           <div className="flex items-baseline gap-3">
             <h2 className="h-section">Today</h2>
-            <span className="text-xs text-rt-faint">Or ask Claude: &ldquo;What needs me today?&rdquo;</span>
+            <AskClaude prompt="What needs me today?" compact />
           </div>
           <ul className="card rise divide-y divide-rt-border overflow-hidden" style={{ ["--i" as string]: 5 }}>
             {today.map((t, k) => (
@@ -99,7 +107,7 @@ export default async function JobsPage() {
           <div className="space-y-3">
             {full ? (
               <>
-                <Empty icon="jobs" title="No roles yet" ask="I'm hiring an operations VA, full time. Post it on OnlineJobs.ph and LinkedIn." />
+                <Empty icon="jobs" title="No roles yet" ask="I'm hiring an operations VA, full time. Post it on OnlineJobs.ph and LinkedIn." connected={connected} />
                 {seat.role === "OWNER" && (
                   <form action={loadSampleAction} className="text-center">
                     <button className="btn btn-quiet text-xs">Or look around a sample role first</button>
@@ -107,7 +115,7 @@ export default async function JobsPage() {
                 )}
               </>
             ) : (
-              <Empty icon="jobs" title="No roles shared with you yet" ask="The workspace's owner chooses which jobs you see." />
+              <Empty icon="jobs" title="No roles shared with you yet" note="The workspace's owner chooses which jobs you see." />
             )}
           </div>
         ) : (
@@ -214,4 +222,65 @@ function todayItems(b: Brief) {
   for (const r of b.referencesAnswered.items.slice(0, 2))
     out.push({ icon: "check", tone: "var(--rt-success)", title: `${r.referee} answered a reference for ${r.candidate}`, sub: r.job, href: `/applications/${r.applicationId}` });
   return out.slice(0, 7);
+}
+
+const STEP_COPY = {
+  company: { title: "Name your company", sub: "Every apply page leads with it.", href: "/settings?tab=company", ask: null },
+  claude: { title: "Connect Claude", sub: "Paste one URL into Claude's connectors. This ticks itself once Claude uses it.", href: "/settings?tab=claude", ask: null },
+  role: {
+    title: "Post your first role",
+    sub: "Claude writes the listing for each board, the form and the apply link.",
+    href: null,
+    ask: "I'm hiring a full-time operations VA. Write the listing for OnlineJobs.ph and LinkedIn, and an application form.",
+  },
+  mailbox: { title: "Connect your mailbox", sub: "So receipts and messages go from your own address.", href: "/settings?tab=mailbox", ask: null },
+  team: { title: "Invite a teammate", sub: "A recruiter, a hiring manager or an interviewer, each with their own Claude.", href: "/settings?tab=team", ask: null },
+} as const;
+
+/** The first-run checklist: what's left to set up, each step one click from where it's done. */
+function Checklist({ steps, connected }: { steps: { key: keyof typeof STEP_COPY; done: boolean }[]; connected: boolean }) {
+  const done = steps.filter((s) => s.done).length;
+  return (
+    <section className="card rise p-5 space-y-3" aria-labelledby="getting-started">
+      <div className="flex items-baseline gap-3">
+        <h2 id="getting-started" className="h-section">Getting started</h2>
+        <span className="text-xs text-rt-faint">
+          {done} of {steps.length} done
+        </span>
+        <div className="flex-1" />
+        <form action={dismissChecklistAction.bind(null, true)}>
+          <button className="btn btn-quiet text-xs">Hide</button>
+        </form>
+      </div>
+      <ol className="divide-y divide-rt-border">
+        {steps.map((s) => {
+          const c = STEP_COPY[s.key];
+          return (
+            <li key={s.key} className="py-2.5 flex flex-wrap items-start gap-3">
+              <span aria-hidden className={`mt-0.5 ${s.done ? "text-rt-success" : "text-rt-faint"}`}>
+                {s.done ? "●" : "○"}
+              </span>
+              <span className="flex-1 min-w-[200px]">
+                <span className={`block text-[13.5px] font-medium ${s.done ? "line-through text-rt-muted" : ""}`}>
+                  {c.title}
+                  {s.done && <span className="sr-only"> (done)</span>}
+                </span>
+                {!s.done && <span className="block text-[12.5px] text-rt-muted">{c.sub}</span>}
+                {!s.done && c.ask && (
+                  <span className="block mt-2">
+                    <AskClaude prompt={c.ask} connected={connected} compact />
+                  </span>
+                )}
+              </span>
+              {!s.done && c.href && (
+                <Link className="btn text-xs" href={c.href}>
+                  {s.key === "claude" ? "Get the URL" : "Open"}
+                </Link>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
 }

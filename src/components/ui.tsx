@@ -1,3 +1,5 @@
+import { AskClaude } from "@/components/forms";
+
 /**
  * Small presentational pieces shared by every screen: icons, page headers,
  * stat tiles and empty states. Server-safe; no state.
@@ -27,6 +29,12 @@ const PATHS: Record<string, React.ReactNode> = {
       <path d="M9 8V2" />
       <path d="M15 8V2" />
       <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
+    </>
+  ),
+  gear: (
+    <>
+      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+      <circle cx="12" cy="12" r="3" />
     </>
   ),
   out: (
@@ -192,8 +200,12 @@ export function SectionHead({ title, count, children }: { title: string; count?:
   );
 }
 
-/** What a screen says when there's nothing on it yet, with the sentence that fills it. */
-export function Empty({ icon, title, ask }: { icon: IconName; title: string; ask?: string }) {
+/**
+ * What a screen says when there's nothing on it yet: either the sentence to
+ * say to Claude that fills it (ask), or a plain note when there's nothing to
+ * ask (note).
+ */
+export function Empty({ icon, title, ask, note, connected }: { icon: IconName; title: string; ask?: string; note?: string; connected?: boolean }) {
   return (
     <div className="card p-8 text-center flex flex-col items-center gap-2">
       <span className="inset grid place-items-center w-10 h-10 text-rt-muted">
@@ -201,10 +213,11 @@ export function Empty({ icon, title, ask }: { icon: IconName; title: string; ask
       </span>
       <p className="font-medium">{title}</p>
       {ask && (
-        <p className="text-rt-muted text-[13px] max-w-md">
-          Ask Claude: <span className="text-rt-foreground">&ldquo;{ask}&rdquo;</span>
-        </p>
+        <div className="max-w-md">
+          <AskClaude prompt={ask} connected={connected} />
+        </div>
       )}
+      {note && <p className="text-rt-muted text-[13px] max-w-md">{note}</p>}
     </div>
   );
 }

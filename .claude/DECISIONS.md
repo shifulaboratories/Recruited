@@ -483,3 +483,40 @@ Node 20 stopped getting security fixes on 30 April 2026.
 
 The probe had fixed interview dates in early December 2026 that expired on the 3rd; they
 are now days from now.
+
+## 2026-12-04 — A setup screen instead of a password in the log
+
+William chose it on 4 Dec. A fresh instance sends every page to /setup, which makes the
+owner from what they type (name, email, password, company, public address, retention,
+sample) and signs them in. It asks for a one-time code the server prints at boot, stored
+only as a hash and replaced on every start until setup is done, so a stranger can't
+claim a fresh public instance first. The plan had localhost skip the code; the app can't
+tell a real localhost request from one with a forged Host header, so only `npm run dev`
+skips it. completeSetup runs in a serializable transaction that refuses once anyone
+exists, so two people racing can't both become owner. Hired still prints a password;
+it may want the same.
+
+The public address is a Setting (`instance.publicUrl`), asked at setup and editable in
+Settings and through update_company's public_address (owner only, not a new tool). Every
+link that leaves the app comes from it when set, including receipts and the MCP URL, and
+from the request only when it isn't. A listing can't go LIVE until the company has a
+name: the apply page leads with it.
+
+Settings is one nav item with six tabs, each its own query string so the checklist can
+link to the right one. Advanced carries a health card built from instance_health.
+ActionForm now submits by hand rather than through `action=`, because React clears a form
+after its action runs and an error used to wipe what the person typed; it still clears
+after a save that worked.
+
+## 2026-12-04 — Getting-started checklist and Open in Claude
+
+The checklist on Jobs ticks each step from what's in the database (a company name, a
+connection Claude has used, a LIVE listing on a non-sample job, a mailbox, a teammate or
+invite), never from a record of clicks, so doing a step through Claude ticks it too.
+Owners only; hiding it is a per-person display preference (`User.checklistDismissedAt`)
+with no tool, per the UI-native exception.
+
+Every sentence the app suggests saying to Claude now has Copy and Open in Claude, which
+opens claude.ai/new with the prompt filled in. Where this person's Claude has never used
+a connection, it adds a link to connect first. Empty states that aren't a prompt ("the
+owner chooses which jobs you see") take `note` instead of `ask`.
