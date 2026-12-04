@@ -700,3 +700,20 @@ A note for whoever sees it again: PR 38's browser step failed once in CI, on the
 re-run. Locally one run in about eight had one failing check that wasn't captured; the
 rest passed, including one on a database the probe had just used, as CI does. If it
 recurs, capture the page's URL and h1 at the failure.
+
+## 2026-12-04: Recent from Claude, and the public links' review
+
+Recent from Claude (plan 2.2.3) is a `ToolCall` row per call to a tool that isn't
+read-only, written by the MCP handler after `reach`, successful or not, holding the tool
+name and the job and application ids it named, never the arguments. Names resolve at read
+time, so a deleted or archived record just drops its link. It's shown on Jobs to seats
+that see everything, since it's workspace-wide. There's no tool for it on purpose: an
+assistant reading back what assistants did is circular, and every tool costs routing.
+It isn't in the backup (COVERAGE skips it): it's a log of this instance, not workspace
+content. The handler records without awaiting so a slow insert never delays a reply; the
+probe waits a moment before it reads.
+
+Public paths (3.4.10): `submitReference` and `bookSlot` refused a closed link but not an
+archived job, whose pages already 404; now they refuse both. `/s/` printed an uploaded
+file's name as the answer; a name can carry personal detail, so it now says a file was
+given and no more.

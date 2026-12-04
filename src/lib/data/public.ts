@@ -384,8 +384,9 @@ export async function publicReference(token: string) {
 }
 
 export async function submitReference(token: string, answers: Record<string, string>) {
-  const r = await db.reference.findUnique({ where: { token }, include: { application: { select: { archivedAt: true } } } });
-  if (!r || r.application.archivedAt) throw new UserError("This link isn't valid any more.");
+  const r = await db.reference.findUnique({ where: { token }, include: { application: { select: { archivedAt: true, job: { select: { archivedAt: true } } } } } });
+  // The same rule as the page: an archived applicant or job closes the link for posting too.
+  if (!r || r.application.archivedAt || r.application.job.archivedAt) throw new UserError("This link isn't valid any more.");
   if (r.submittedAt) throw new UserError("You've already answered. Thank you.");
   const checked = checkReferenceAnswers(answers);
   if (Object.keys(checked.errors).length) throw new FormErrors(checked.errors);
@@ -422,8 +423,8 @@ export async function publicBooking(token: string) {
 }
 
 export async function bookSlot(token: string, slot: string) {
-  const i = await db.interview.findUnique({ where: { bookToken: token }, include: { application: { select: { archivedAt: true } } } });
-  if (!i || i.application.archivedAt || i.status !== "SCHEDULED") throw new UserError("This booking link isn't valid any more.");
+  const i = await db.interview.findUnique({ where: { bookToken: token }, include: { application: { select: { archivedAt: true, job: { select: { archivedAt: true } } } } } });
+  if (!i || i.application.archivedAt || i.application.job.archivedAt || i.status !== "SCHEDULED") throw new UserError("This booking link isn't valid any more.");
   if (i.scheduledAt) throw new UserError("You've already picked a time. If you need to change it, reply to the email you got this link in.");
   const t = new Date(slot).getTime();
   const pick = i.slots.find((s) => s.getTime() === t);
@@ -510,7 +511,10 @@ export async function publicShared(shareSlug: string) {
       listing: { select: { board: true } },
       submissions: {
         orderBy: { createdAt: "asc" },
-        include: { form: { select: { name: true, kind: true } }, answers: { select: { questionId: true, label: true, value: true, origin: true, pastedShare: true, telemetry: true, styleScore: true } } },
+        include: {
+          form: { select: { name: true, kind: true } },
+          answers: { select: { questionId: true, label: true, value: true, origin: true, pastedShare: true, telemetry: true, styleScore: true, _count: { select: { uploads: true } } } },
+        },
       },
       interviews: { orderBy: { round: "asc" }, include: { scorecards: { select: { interviewer: true, recommendation: true, summary: true } } } },
     },
@@ -533,7 +537,8 @@ export async function publicShared(shareSlug: string) {
       at: s.createdAt,
       answers: s.answers.map((x) => ({
         question: x.label,
-        answer: x.value,
+        // A file's answer is its filename, which can carry a name or a number: the link shows no files, so not that either.
+        answer: x._count.uploads ? "A file, which this link doesn't show." : x.value,
         written: !!x.telemetry && typeof x.telemetry === "object" && Object.keys(x.telemetry as object).length > 0,
         origin: x.origin,
         pastedShare: x.pastedShare,

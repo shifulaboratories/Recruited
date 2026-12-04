@@ -68,6 +68,7 @@ model User {
   /// The teammates in this account's workspace.
   members        Membership[]    @relation("WorkspaceMembers")
   invites        Invite[]
+  toolCalls      ToolCall[]
 }
 
 /// What a teammate may do. The owner is the account the workspace belongs to.
@@ -748,4 +749,25 @@ model StageChange {
 
   @@index([userId, at])
   @@index([applicationId])
+}
+
+/// What a connected Claude changed: one row per tool call that isn't read-only,
+/// for "Recent from Claude" on Jobs. Ids only, no arguments or content, so it
+/// holds nothing about an applicant beyond which record was touched.
+model ToolCall {
+  id            String   @id @default(cuid())
+  /// The workspace.
+  userId        String
+  /// Whose Claude made the call: their own account id.
+  personId      String
+  tool          String
+  ok            Boolean
+  jobId         String?
+  applicationId String?
+  /// How many applicants a bulk call named, when it named more than one.
+  count         Int      @default(0)
+  at            DateTime @default(now())
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, at])
 }
