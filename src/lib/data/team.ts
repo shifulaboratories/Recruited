@@ -104,8 +104,8 @@ export async function reach(seat: Seat, ids: { jobId?: string; applicationId?: s
 /** The owner, every teammate and every open invite. Never a password or a token. */
 export async function listTeam(userId: string) {
   const [owner, members, invites, jobs] = await Promise.all([
-    db.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true } }),
-    db.membership.findMany({ where: { workspaceId: userId }, orderBy: { createdAt: "asc" }, include: { user: { select: { name: true, email: true } } } }),
+    db.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true, totpEnabledAt: true, requireTwoFactor: true } }),
+    db.membership.findMany({ where: { workspaceId: userId }, orderBy: { createdAt: "asc" }, include: { user: { select: { name: true, email: true, totpEnabledAt: true } } } }),
     db.invite.findMany({ where: { workspaceId: userId, acceptedAt: null, expiresAt: { gt: new Date() } }, orderBy: { createdAt: "asc" } }),
     db.job.findMany({ where: { userId, archivedAt: null }, select: { id: true, title: true } }),
   ]);
@@ -113,9 +113,11 @@ export async function listTeam(userId: string) {
   const titles = new Map(jobs.map((j) => [j.id, j.title]));
   const jobsOf = (ids: string[]) => ids.filter((id) => titles.has(id)).map((id) => ({ id, title: titles.get(id)! }));
   return {
+    /** Whether everyone must sign in with two factors. Set by the owner in Settings, Team. */
+    twoFactorRequired: owner.requireTwoFactor,
     members: [
-      { id: owner.id, name: owner.name, email: owner.email, role: "OWNER" as TeamRole, jobs: [] as { id: string; title: string }[] },
-      ...members.map((m) => ({ id: m.userId, name: m.user.name, email: m.user.email, role: m.role, jobs: m.role === "HIRING_MANAGER" ? jobsOf(m.jobIds) : [] })),
+      { id: owner.id, name: owner.name, email: owner.email, role: "OWNER" as TeamRole, jobs: [] as { id: string; title: string }[], twoFactor: !!owner.totpEnabledAt },
+      ...members.map((m) => ({ id: m.userId, name: m.user.name, email: m.user.email, role: m.role, jobs: m.role === "HIRING_MANAGER" ? jobsOf(m.jobIds) : [], twoFactor: !!m.user.totpEnabledAt })),
     ],
     invites: invites.map((i) => ({ id: i.id, email: i.email, name: i.name, role: i.role, jobs: jobsOf(i.jobIds), expiresAt: i.expiresAt })),
   };

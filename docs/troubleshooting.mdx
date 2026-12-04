@@ -11,7 +11,17 @@ Two ways back in, because this server sends no mail of its own:
 - **While Claude is connected**, ask it for a password reset link (`get_password_reset_link`). It works once, for an hour.
 - **From the sign-in page**, use **Forgot your password?** The link is printed to the server's log, not emailed, so whoever runs the instance reads it there: on Railway, the service's Deploy Logs; with Docker, `docker compose logs app`.
 
-Using a link signs the account out everywhere.
+Using a link signs the account out everywhere. If the account has two-factor sign-in on, it still asks for a code afterwards.
+
+## I lost my phone, with two-factor sign-in on
+
+Sign in with one of your recovery codes in place of the code, then set up your new phone under Settings, Account: turn it off with your password, and on again. A teammate who has lost their recovery codes too asks the owner, who clears theirs under Settings, Team.
+
+If you're the owner and you've lost both, whoever runs the server can clear it in the database:
+
+```sql
+UPDATE "User" SET "totpEnabledAt" = NULL, "totpSecret" = NULL, "recoveryCodes" = '{}' WHERE email = 'you@example.com';
+```
 
 ## Apply links show the wrong address
 

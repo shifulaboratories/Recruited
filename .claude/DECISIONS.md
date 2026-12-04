@@ -717,3 +717,38 @@ Public paths (3.4.10): `submitReference` and `bookSlot` refused a closed link bu
 archived job, whose pages already 404; now they refuse both. `/s/` printed an uploaded
 file's name as the answer; a name can carry personal detail, so it now says a file was
 given and no more.
+
+## 2026-12-04: Two-factor sign-in (3.4.4)
+
+TOTP by hand in `src/lib/totp.ts` (node:crypto, about 100 lines, checked against
+RFC 6238's vectors in the rules test) rather than a dependency. A code is good for its
+step and one either side, and `totpLastStep` makes each step work once; the write is
+an `updateMany` on `totpLastStep < step`, so two requests with the same code can't
+both win. Recovery codes are stored as SHA-256 hashes; the secret can't be hashed and
+sits in the row as the mailbox password does.
+
+The second step of sign-in is a `LoginChallenge` row, not a signed cookie: there's no
+server secret to sign with (one variable), and a row works across replicas. Five wrong
+codes or ten minutes end it. A password reset no longer signs someone with it on
+straight in; it opens the same challenge.
+
+No MCP tool turns it on, off, requires it or clears a teammate's, and the probe checks
+none appears. That breaks rule zero on purpose: the connection an assistant holds is
+the credential the rule protects against, and a prompt-injected "turn off two-factor
+for the team" must have nowhere to land. `list_team` reports who has it. When the owner
+requires it, `requireSeat` sends anyone without it to /two-factor and the MCP handler
+refuses every tool call for them, so a connection made earlier can't route around it.
+The owner must have it on before requiring it, so the rule can't lock them out.
+
+No QR code: the page shows the key grouped in fours and an otpauth: link, which every
+authenticator takes. A QR encoder is a dependency or a few hundred lines; add one if
+people find typing the key a problem.
+
+The flaky browser check had a root cause after all: the job page rendered "no form
+yet" and the form list as two different trees, so the first save of an application
+form swapped the editor out for a new card, sometimes before its "Saved" message
+rendered. The list is now one keyed list, so the editor stays mounted. Three local runs
+in a row passed afterwards.
+
+list_team's description gained one sentence (who has two-factor, and that no tool
+changes it). The eval wasn't run; it needs an API key this session doesn't have.

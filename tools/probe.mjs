@@ -67,6 +67,8 @@ const settingsData = await load("data/settings.ts");
 const scheduledData = await load("data/scheduled.ts");
 const transferData = await load("data/transfer.ts");
 const reportsData = await load("data/reports.ts");
+const twoFactorData = await load("data/two-factor.ts");
+const totp = await load("totp.ts");
 const authLib = await load("auth.ts");
 
 const BASE = "http://probe.invalid";
@@ -1162,6 +1164,54 @@ try {
     const rows = await recentToolCalls(a.id);
     ok(rows.length === 1 && rows[0].tool === "update_job" && rows[0].ok && rows[0].jobId === fresh.id, `expected one update_job row, got ${JSON.stringify(rows)}`);
     ok((await recentToolCalls(b.id)).every((r) => r.jobId !== fresh.id), "another workspace sees the call");
+  });
+
+  await check("two-factor sign-in: a code once, recovery codes once, the owner's rule, and nothing over MCP", async () => {
+    const { person: tf } = await join("RECRUITER", { email: `tf-${stamp}@probe.invalid` });
+    const now = Date.now();
+    const { secret } = await twoFactorData.beginTwoFactor(tf.id);
+    await refuses(twoFactorData.confirmTwoFactor(tf.id, "000000", now), /doesn't match/);
+    const { recoveryCodes } = await twoFactorData.confirmTwoFactor(tf.id, totp.codeAt(secret, totp.stepAt(now)), now);
+    ok(recoveryCodes.length === 10, "no recovery codes");
+    const stored = await db.user.findUnique({ where: { id: tf.id } });
+    ok(!stored.recoveryCodes.includes(recoveryCodes[0]) && stored.recoveryCodes.length === 10, "recovery codes are stored as they are");
+    // Sign in: the same step that confirmed it doesn't work again; the next one does, once.
+    let c = await twoFactorData.startChallenge(tf.id);
+    await refuses(twoFactorData.finishChallenge(c.token, totp.codeAt(secret, totp.stepAt(now)), now), /doesn't match/);
+    const later = now + 30_000;
+    const next = totp.codeAt(secret, totp.stepAt(later));
+    ok((await twoFactorData.finishChallenge(c.token, next, later)).personId === tf.id, "the next code doesn't sign in");
+    await refuses(twoFactorData.finishChallenge(c.token, next, later), /expired/);
+    c = await twoFactorData.startChallenge(tf.id);
+    await refuses(twoFactorData.finishChallenge(c.token, next, later), /doesn't match/);
+    // A recovery code, typed in capitals, works once.
+    const r = await twoFactorData.finishChallenge(c.token, recoveryCodes[0].toUpperCase(), later);
+    ok(r.usedRecoveryCode && r.recoveryCodesLeft === 9, "the recovery code didn't sign in");
+    c = await twoFactorData.startChallenge(tf.id);
+    await refuses(twoFactorData.finishChallenge(c.token, recoveryCodes[0], later), /doesn't match/);
+    // Five wrong codes end a challenge.
+    for (let i = 0; i < 4; i++) await refuses(twoFactorData.finishChallenge(c.token, "111111", later), /doesn't match/);
+    ok(!(await twoFactorData.challengeOpen(c.token)), "five wrong codes leave the challenge open");
+    // The owner's rule: only with their own on; then MCP refuses a teammate without it.
+    await refuses(twoFactorData.setRequireTwoFactor(a.id, true), /your own account first/);
+    await db.user.update({ where: { id: a.id }, data: { totpEnabledAt: new Date(), totpSecret: totp.newSecret() } });
+    await twoFactorData.setRequireTwoFactor(a.id, true);
+    const { person: bare } = await join("RECRUITER", { email: `bare-${stamp}@probe.invalid` });
+    ok(await twoFactorData.mustSetUp(bare), "a teammate without it isn't sent to set it up");
+    ok(!(await twoFactorData.mustSetUp(await db.user.findUnique({ where: { id: tf.id } }))), "a teammate with it is sent to set it up");
+    const refused = await rpcCall(bare, "list_jobs", {});
+    ok(/requires two-factor/.test(refused.error ?? ""), `MCP lets a teammate without it in: ${refused.text.slice(0, 120)}`);
+    ok(!(await rpcCall(await db.user.findUnique({ where: { id: tf.id } }), "list_jobs", {})).error, "MCP refuses a teammate with it");
+    ok((await call("list_team", a, {})).members.find((m) => m.id === tf.id)?.twoFactor === true, "list_team doesn't say who has it");
+    await refuses(twoFactorData.disableTwoFactor(tf.id, "a-long-password"), /requires two-factor/);
+    // Clearing a teammate's: only in the owner's own workspace, and it signs them out.
+    await refuses(twoFactorData.resetTeammateTwoFactor(b.id, tf.id), /No teammate/);
+    await twoFactorData.resetTeammateTwoFactor(a.id, tf.id);
+    ok(!(await db.user.findUnique({ where: { id: tf.id } })).totpEnabledAt, "the reset didn't clear it");
+    await twoFactorData.setRequireTwoFactor(a.id, false);
+    await refuses(twoFactorData.disableTwoFactor(a.id, "wrong"), /isn't your password/);
+    await db.user.update({ where: { id: a.id }, data: { totpEnabledAt: null, totpSecret: null } });
+    ok(!TOOLS.some((t) => /two.?factor|totp/i.test(t.name)), "a tool changes two-factor sign-in");
   });
 
   await check("a tool error comes back as a tool result, not a crash", async () => {

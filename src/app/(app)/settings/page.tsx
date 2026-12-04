@@ -16,6 +16,10 @@ import {
   updateTeammateAction,
   saveAccount,
   signOutOthersAction,
+  beginTwoFactorAction,
+  disableTwoFactorAction,
+  requireTwoFactorAction,
+  resetTeammateTwoFactorAction,
   saveReceiptAction,
   setSpamCheck,
   wipeSampleAction,
@@ -27,6 +31,8 @@ import { hasSample } from "@/lib/data/sample";
 import { instanceHealth, latestRelease } from "@/lib/data/system";
 import { ActionForm, ConnectionUrl, LocalTime } from "@/components/forms";
 import { RestoreBackup } from "@/components/restore-backup";
+import { RenewRecoveryCodes, TwoFactorConfirm } from "@/components/two-factor";
+import { pendingTwoFactor, twoFactorStatus } from "@/lib/data/two-factor";
 import { TOOLS } from "@/lib/mcp/tools";
 import pkg from "../../../../package.json";
 
@@ -47,7 +53,7 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
 
-export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ tab?: string; recovered?: string }> }) {
   // person: your own account and connection. user: the workspace (its owner's account), for the company and the mailbox.
   const { person, workspace: user, seat, userId } = await requireSeat();
   const owner = seat.role === "OWNER";
@@ -57,7 +63,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     : seat.role === "RECRUITER"
       ? ["claude", "team", "account"]
       : ["claude", "account"];
-  const asked = (await searchParams).tab as Tab | undefined;
+  const params = await searchParams;
+  const asked = params.tab as Tab | undefined;
   const tab: Tab = asked && visible.includes(asked) ? asked : "claude";
   const origin = await baseUrl();
 
@@ -281,6 +288,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                     {m.name && <span className="text-xs text-rt-muted">{m.email}</span>}
                     <span className="chip">{ROLE_LABEL[m.role]}</span>
                     {m.jobs.length > 0 && <span className="text-xs text-rt-faint">{m.jobs.map((j) => j.title).join(", ")}</span>}
+                    {owner && <span className="text-xs text-rt-faint">{m.twoFactor ? "Two-factor on" : "Two-factor off"}</span>}
                   </div>
                   {owner && m.role !== "OWNER" && (
                     <details className="text-sm">
@@ -289,6 +297,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                         <input type="hidden" name="memberId" value={m.id} />
                         <RoleFields jobs={jobs} role={m.role} jobIds={m.jobs.map((j) => j.id)} />
                       </ActionForm>
+                      {m.twoFactor && (
+                        <form action={resetTeammateTwoFactorAction.bind(null, m.id)} className="pt-3">
+                          <button className="btn btn-quiet text-xs">Clear their two-factor sign-in, if they lost their phone and their codes</button>
+                        </form>
+                      )}
                       <form action={removeTeammateAction.bind(null, m.id)} className="pt-3">
                         <button className="btn btn-quiet text-xs">Remove {m.name || m.email}: they&apos;re signed out and their connection stops</button>
                       </form>
@@ -310,6 +323,19 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               ))}
             </ul>
             {owner && (
+              <div className="border-t border-rt-border pt-4 space-y-2 text-[13px]">
+                <h3 className="font-medium">Two-factor sign-in for everyone</h3>
+                <p className="text-[12.5px] text-rt-muted">
+                  {team.twoFactorRequired
+                    ? "Required. Anyone without it sets it up before they see anything else, and their Claude connection waits until they have."
+                    : "When it's required, everyone signs in with their password and a code from an authenticator app. Turn it on for your own account first, under Account."}
+                </p>
+                <ActionForm action={requireTwoFactorAction} submit={team.twoFactorRequired ? "Stop requiring it" : "Require it"}>
+                  <input type="hidden" name="on" value={team.twoFactorRequired ? "0" : "1"} />
+                </ActionForm>
+              </div>
+            )}
+            {owner && (
               <details className="text-sm">
                 <summary className="btn text-xs cursor-pointer">Invite someone</summary>
                 <ActionForm action={inviteTeammateAction} submit="Make an invite link" className="pt-3">
@@ -329,9 +355,44 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   }
 
   async function AccountTab() {
-    const sessions = await listSessions(person.id, await currentSessionHash());
+    const [sessions, twoFactor, pending] = await Promise.all([listSessions(person.id, await currentSessionHash()), twoFactorStatus(person.id), pendingTwoFactor(person.id)]);
     return (
       <div className="space-y-6">
+          <section className="card p-5 space-y-3" aria-labelledby="two-factor">
+            <div>
+              <h2 id="two-factor" className="h-section">Two-factor sign-in</h2>
+              <p className="text-[12.5px] text-rt-faint">
+                {twoFactor.on
+                  ? `On. Signing in asks for a code from your authenticator app. ${twoFactor.recoveryCodesLeft} recovery code${twoFactor.recoveryCodesLeft === 1 ? "" : "s"} left.`
+                  : "Off. Turn it on and signing in asks for your password and a code from an authenticator app on your phone."}
+              </p>
+            </div>
+            {params.recovered === "1" && twoFactor.on && (
+              <p className="text-[13px]" role="status">
+                You signed in with a recovery code, which now won&apos;t work again. {twoFactor.recoveryCodesLeft < 4 ? "You're running low; make new ones below." : ""}
+              </p>
+            )}
+            {twoFactor.on ? (
+              <div className="space-y-3">
+                <RenewRecoveryCodes />
+                <details className="text-sm">
+                  <summary className="btn btn-quiet text-xs cursor-pointer">Turn it off</summary>
+                  <ActionForm action={disableTwoFactorAction} submit="Turn off" className="pt-3">
+                    <label className="block space-y-1">
+                      <span className="text-rt-muted">Your password</span>
+                      <input className="field" name="password" type="password" autoComplete="current-password" required />
+                    </label>
+                  </ActionForm>
+                </details>
+              </div>
+            ) : pending ? (
+              <TwoFactorConfirm secret={pending.secret} uri={pending.uri} next="/settings?tab=account" />
+            ) : (
+              <form action={beginTwoFactorAction}>
+                <button className="btn text-xs">Set it up</button>
+              </form>
+            )}
+          </section>
           <section className="card p-5">
             <h2 className="h-section mb-3">Your account</h2>
             <ActionForm action={saveAccount} submit="Save">

@@ -16,6 +16,7 @@ import { privacyNotice, retentionSentence } from "../src/lib/privacy.ts";
 import { whereLine } from "../src/lib/place.ts";
 import { STARTERS } from "../src/lib/starters.ts";
 import { OWNER_TOOLS, SCOPED_TOOLS, toolAllowed, jobScope, MEMBER_ROLES } from "../src/lib/team.ts";
+import { base32Decode, base32Encode, codeAt, verifyCode, newRecoveryCodes, normalizeRecoveryCode, otpauthUri } from "../src/lib/totp.ts";
 
 const t = (o) => ({ ...EMPTY_TELEMETRY, ...o });
 
@@ -393,4 +394,26 @@ test("every starter's form fits the question format, names real boards, and inve
     assert.doesNotMatch(s.description, /[$€£₱]\s?\d|\d+\s?(USD|PHP|per hour|an hour|\/h)/i, `${s.key} states pay`);
     assert.match(s.description, /Pay and hours[\s\S]*To be set\./, `${s.key} doesn't say pay is to be set`);
   }
+});
+
+test("authenticator codes match RFC 6238's SHA-1 vectors", () => {
+  const key = Buffer.from("12345678901234567890");
+  for (const [seconds, code] of [[59, "94287082"], [1111111109, "07081804"], [1111111111, "14050471"], [1234567890, "89005924"], [2000000000, "69279037"]])
+    assert.equal(codeAt(key, Math.floor(seconds / 30), 8), code, `at ${seconds}s`);
+  assert.deepEqual(base32Decode(base32Encode(key)), key);
+});
+
+test("a code works for its step and one either side, and only once", () => {
+  const secret = base32Encode(Buffer.from("12345678901234567890"));
+  const now = 1_700_000_000_000;
+  const step = Math.floor(now / 30000);
+  assert.equal(verifyCode(secret, codeAt(secret, step), now), step);
+  assert.equal(verifyCode(secret, codeAt(secret, step - 1), now), step - 1);
+  assert.equal(verifyCode(secret, codeAt(secret, step - 3), now), null);
+  assert.equal(verifyCode(secret, codeAt(secret, step), now, step), null, "a used step counts again");
+  assert.equal(verifyCode(secret, "12345", now), null);
+  assert.match(otpauthUri("Recruited", "a@b.c", secret), /^otpauth:\/\/totp\/Recruited%3Aa%40b\.c\?secret=/);
+  const codes = newRecoveryCodes();
+  assert.equal(new Set(codes).size, 10);
+  assert.equal(normalizeRecoveryCode(codes[0].toUpperCase()), codes[0].replace("-", ""));
 });

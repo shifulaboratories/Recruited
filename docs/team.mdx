@@ -17,6 +17,14 @@ The roles are checked twice. A tool a role can't use is hidden from that person'
 
 The [tool reference](/tools/overview) says which roles can call each tool.
 
+## Two-factor sign-in
+
+Anyone can turn on two-factor sign-in under Settings, Account: you add Recruited to an authenticator app on your phone (1Password, Google Authenticator, Authy or any other), type the code it shows, and save the ten recovery codes you're shown once. From then on, signing in asks for your password and a code. A recovery code stands in for the code once, if you lose your phone. Turning it off asks for your password.
+
+The owner can require it for everyone under Settings, Team, once their own is on. Anyone without it is sent to set it up before they see anything else, and their Claude connection refuses every tool until they have. If a teammate loses both their phone and their recovery codes, the owner clears theirs from the same list, which also signs them out; they set it up again at their next sign-in.
+
+Claude can see who has it on (`list_team`), but no tool turns it on, off or clears it. The connection an assistant holds shouldn't be able to weaken how people sign in.
+
 ## Seeing what Claude changed
 
 Jobs has a Recent from Claude list for owners and recruiters: the last twenty changes made through anyone's connected assistant, who made each one, the applicant or job it touched, and any that didn't go through. Reads aren't listed, and nothing an assistant was told is stored, only which tool it called and the ids it named. The workspace keeps the last 500.

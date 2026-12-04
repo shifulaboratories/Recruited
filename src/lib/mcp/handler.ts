@@ -71,6 +71,12 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
   if (!tool) return { content: [{ type: "text", text: `There is no tool called ${name}.` }], isError: true };
   if (!toolAllowed(ctx.seat.role, name))
     return { content: [{ type: "text", text: `${name} isn't available to a ${ROLE_LABEL[ctx.seat.role].toLowerCase()} in this workspace.` }], isError: true };
+  // A workspace that requires two-factor sign-in doesn't let a connection do what its owner's browser can't.
+  if (ctx.user.requireTwoFactor && !ctx.person.totpEnabledAt)
+    return {
+      content: [{ type: "text", text: "This workspace requires two-factor sign-in, and this account hasn't set it up. Sign in to Recruited in a browser and follow the steps; this connection works again once it's on." }],
+      isError: true,
+    };
   try {
     // Every id a narrow role sends must be one its seat reaches, before the tool runs.
     const id = (k: string) => (typeof args?.[k] === "string" ? (args[k] as string) : undefined);

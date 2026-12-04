@@ -1353,7 +1353,8 @@ export const TOOLS: McpTool[] = [
     title: "List the team",
     description:
       "Who works in this workspace and in what role: the owner, every teammate (with a hiring manager's jobs) and every invite not yet accepted. " +
-      "Reach for it for 'who's on the team', before invite_teammate or update_teammate, and for the ids schedule_interview's member_ids takes. Read-only.",
+      "Reach for it for 'who's on the team', before invite_teammate or update_teammate, and for the ids schedule_interview's member_ids takes. " +
+        "Also says who has two-factor sign-in on and whether the workspace requires it. No tool changes either: send the person to Settings, Account for their own, or Settings, Team for the workspace's rule. Read-only.",
     inputSchema: object({}),
     annotations: READ,
     handler: async (_args, ctx) => ({ you: { id: ctx.person.id, role: ctx.seat.role }, ...(await team.listTeam(ctx.userId)) }),
