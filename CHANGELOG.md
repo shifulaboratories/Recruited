@@ -27,6 +27,11 @@ says so.
   errors are tied to the field they're about and read out, and a failed send moves
   focus to the first one. Faint text and the primary button's hover meet WCAG AA
   contrast. The browser tests now run axe against a form with every kind of question.
+- A manual in `docs/`: quickstart, hosting (it was `docs/DEPLOY.md`), connecting Claude,
+  how answers are recorded, your team, applicants' data, troubleshooting, and a reference
+  for every tool, generated from the tools themselves.
+- The form's notice links to `/how-forms-work`, a page on your own instance that tells
+  applicants what the form records and what it doesn't.
 
 ## 0.2.0 — 4 December 2026
 

@@ -1,0 +1,43 @@
+---
+title: "Troubleshooting"
+description: "A lost password, links on the wrong address, receipts that don't arrive, a connection that isn't valid, and files that are too large."
+icon: "life-ring"
+---
+
+## I lost my password
+
+Two ways back in, because this server sends no mail of its own:
+
+- **While Claude is connected**, ask it for a password reset link (`get_password_reset_link`). It works once, for an hour.
+- **From the sign-in page**, use **Forgot your password?** The link is printed to the server's log, not emailed, so whoever runs the instance reads it there: on Railway, the service's Deploy Logs; with Docker, `docker compose logs app`.
+
+Using a link signs the account out everywhere.
+
+## Apply links show the wrong address
+
+Links are built from the public address in Settings, Company. If none is set, they're built from the address you opened the app on, so a link made while you were on `localhost` says `localhost`. Set the public address to your real `https://` domain, and Settings warns you if it's local or not HTTPS. Listings you already posted keep the address they were made with; get each one again from the job's page and update the board.
+
+## Receipts aren't arriving
+
+The receipt to each new applicant goes from your own mailbox, so it needs one connected in Settings, Mailbox, with the receipt turned on. Then check, in order:
+
+- Settings, Mailbox says the mailbox is connected. Saving it checks the login, so a wrong password or port fails there, with the reason.
+- The applicant's spam folder. Mail from a new SMTP sender often lands there at first.
+- Settings, Advanced, Health: a receipt that failed to send shows under recent errors, with the mail server's reason.
+- The daily limit: 150 sends a day per workspace, receipts included.
+
+## "This connection URL isn't valid"
+
+The URL was replaced, mistyped or cut short. Copy it again from Settings, Claude and paste it into the client in place of the old one. If you pressed **Make a new URL**, every client still on the old one gets this until you update it.
+
+## "That file is too large"
+
+A file question takes one file up to 10 MB, and a video answer up to 40 MB. Together, the files on one form can't pass 60 MB. A screenshot or a shorter recording fixes it. If an applicant hits this with a normal phone photo, ask them to send it as a screenshot instead.
+
+## A form says "This link isn't valid any more"
+
+The applicant or the job was archived or deleted, and the link stopped working with it. That's on purpose: an archived applicant gets nothing more from you.
+
+## Something else
+
+Settings, Advanced, Health shows the database, the last migration, background jobs and recent errors. The owner's Claude reads the same thing with `instance_health`. If that doesn't explain it, [open an issue](https://github.com/shifulaboratories/Recruited/issues) with what you did and what you saw.
