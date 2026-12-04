@@ -1,0 +1,18 @@
+# Weekly dependency updates, grouped so they arrive as one pull request each,
+# and gated like any other change by the gate workflow.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      npm: { patterns: ["*"] }
+    open-pull-requests-limit: 2
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"] }
+  - package-ecosystem: docker
+    directory: /docker
+    schedule: { interval: weekly }

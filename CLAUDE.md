@@ -93,6 +93,11 @@ because it creates and deletes accounts. It fails when a tool in `TOOLS` has no 
 so a new tool gets one in the same commit, along with a cross-workspace line if it takes
 an id. `.github/workflows/gate.yml` runs all five on every pull request and on main.
 
+Migrations are additive within a minor version (0.2.x): new tables, new columns with
+defaults. A change that drops or renames something is announced in CHANGELOG.md one
+release ahead, so someone who skips a version doesn't lose data. Every release gets a
+CHANGELOG.md entry in the README's voice and a `v*` tag, which publishes the image.
+
 If you changed a tool's description, also run `ANTHROPIC_API_KEY=… npm run eval` (or
 `--only=<word>`) and compare with the last score in `.claude/DECISIONS.md`. It costs money
 and isn't in the gate. A case comes from a real misroute or a trap you can name, and is

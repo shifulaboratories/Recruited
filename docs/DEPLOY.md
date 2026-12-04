@@ -66,6 +66,19 @@ docker run -d -p 3000:3000 -e DATABASE_URL="postgresql://…" ghcr.io/shifulabor
 
 To build it yourself from a checkout: `docker build -f docker/Dockerfile -t recruited .`
 
+### HTTPS with Compose
+
+Applicants need an https address, and some browsers won't record a video answer
+without one. If this machine has a domain pointed at it and ports 80 and 443 open,
+the overlay adds Caddy, which gets and renews a certificate by itself:
+
+```bash
+echo "DOMAIN=hire.yourcompany.com" >> .env
+docker compose -f docker-compose.yml -f docker-compose.https.yml up -d
+```
+
+Then set `https://hire.yourcompany.com` as the public address in Settings, Company.
+
 ## Anywhere else
 
 ```bash

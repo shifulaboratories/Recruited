@@ -1,0 +1,44 @@
+# Changelog
+
+What changed in each release, for the person running an instance. Newest first.
+Upgrading is `docker compose pull && docker compose up -d` with Compose, or a redeploy
+on Railway; migrations apply on start, and nothing here needs a step by hand unless it
+says so.
+
+## 0.2.0 — 4 December 2026
+
+**First run**
+
+- A fresh instance opens a setup screen instead of printing a password to the log. You
+  choose your own email and password and name your company; it asks for a one-time code
+  the server prints on start, so nobody else can claim a new instance first.
+- A public address setting. Every link Recruited hands out starts with it, and Settings
+  warns when it's localhost or plain http.
+- A getting-started checklist on Jobs, and Copy and Open in Claude beside every
+  suggested prompt.
+- Settings is split into tabs (Claude, Company, Mailbox, Team, Account, Advanced), and
+  says whether Claude is connected. Advanced has a health card.
+- A listing can't go live until the company has a name.
+
+**Hosting**
+
+- A published image for amd64 and arm64 at `ghcr.io/shifulaboratories/recruited`,
+  smaller than the old one, running as an unprivileged user. Compose now pulls it.
+- `/api/health` for health checks. Node 22.
+- A background loop that retries receipts the mail server refused (three tries) and
+  runs the daily retention sweep even on a host that restarts often.
+- An optional HTTPS overlay for Compose (`docker-compose.https.yml`).
+- Settings says when a newer release is out.
+
+**Security**
+
+- Sign-in is rate limited.
+- Session and Claude connection tokens are stored as hashes. Nobody is signed out and no
+  connection breaks, but Settings now shows the connection URL in full only when it's made.
+- Security headers on every page; uploaded documents download instead of opening.
+
+## 0.1.0 — November 2026
+
+The first version: jobs, listings per board, application and screening forms with
+provenance, applicants, interviews, offers, mail from your own mailbox, teams, the
+careers page and data rights, all over MCP.

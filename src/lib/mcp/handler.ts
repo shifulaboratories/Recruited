@@ -1,4 +1,5 @@
 import type { User } from "@prisma/client";
+import pkg from "../../../package.json";
 import { UserError } from "@/lib/data/errors";
 import { FormErrors } from "@/lib/data/public";
 import { TOOLS, toolsByName, PROMPTS, promptsByName, MCP_CONTENT, type McpContext } from "@/lib/mcp/tools";
@@ -20,7 +21,8 @@ import { ROLE_FOR_YOU, ROLE_LABEL, seesEverything, toolAllowed } from "@/lib/tea
  */
 
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
-const SERVER_INFO = { name: "recruited", title: "Recruited", version: "0.1.0" };
+// The version comes from package.json, so a release changes it in one place.
+const SERVER_INFO = { name: "recruited", title: "Recruited", version: pkg.version };
 
 /**
  * What every client is told on connect. Clients truncate this (Claude Code at

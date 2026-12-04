@@ -25,7 +25,8 @@
 # the disk. To restore one, see docs/DEPLOY.md.
 #
 # Applicants reach the apply and screening pages at whatever address you serve
-# this from, so put it behind HTTPS with a real domain before posting a listing.
+# this from, so put it behind HTTPS with a real domain before posting a listing:
+# docker-compose.https.yml does that with Caddy (see docs/DEPLOY.md).
 
 services:
   app:

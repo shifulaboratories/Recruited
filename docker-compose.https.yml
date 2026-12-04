@@ -1,0 +1,34 @@
+# HTTPS for the Compose setup, with a certificate from Let's Encrypt.
+#
+# Point your domain's DNS at this machine, open ports 80 and 443, then:
+#
+#     echo "DOMAIN=hire.yourcompany.com" >> .env
+#     docker compose -f docker-compose.yml -f docker-compose.https.yml up -d
+#
+# Caddy gets and renews the certificate and forwards to the app. Set the same
+# address as the public address in Settings, Company, so every link uses it.
+# The domain is a fact about this machine, not a setting of the app, which is
+# why it lives here rather than in the app.
+
+services:
+  app:
+    ports: !reset []
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env to the address applicants will use, like hire.yourcompany.com}
+    command: caddy reverse-proxy --from ${DOMAIN} --to app:3000
+    volumes:
+      - caddy-data:/data
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  caddy-data:

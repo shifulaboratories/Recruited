@@ -552,3 +552,25 @@ after the probe, which deletes what it made. Playwright is the one devDependency
 the tests use it, and the reason everything else sits in dependencies (hosts that skip
 devDependencies at build) doesn't apply. Video answers, booking, the scorecard link and
 a card drag are not covered yet.
+
+## 2026-12-04 — A background loop, receipt retries, releases and an update notice
+
+The retention sweep ran on a setInterval of a day, so a host that restarts more often
+never reached it. Now src/lib/data/scheduled.ts keeps each job's last run in a Setting
+and a five-minute tick runs whatever is due: retention daily, receipt retries every 15
+minutes, pruning RateHit daily (the 2% chance per post is gone). A Setting compare-and-set
+lets one replica take each run.
+
+Only receipts are retried, because they are the one message Recruited already sends by
+itself: unsent, written by the app, under three tries (Message.attempts), less than two
+days old, and only while the receipt is switched on. A person's draft is never sent by
+the loop, whatever its sendError says.
+
+Releases: 0.2.0 is the first, with CHANGELOG.md in the README's voice and a v* tag that
+publishes the image as :latest. The MCP serverInfo reads the version from package.json.
+The owner's Advanced tab asks GitHub's releases API once a day (cached in a Setting, a
+four-second timeout, quiet on failure) and says how to upgrade on each host. It never
+upgrades anything. CLAUDE.md now says migrations stay additive within a minor version.
+
+HTTPS for Compose is an overlay (docker-compose.https.yml) running Caddy with DOMAIN
+from .env: a fact about the host, so it doesn't break the one-variable rule.
