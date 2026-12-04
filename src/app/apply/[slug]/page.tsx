@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { whereLine } from "@/lib/place";
 import { publicListing } from "@/lib/data/public";
 import { turnstileSiteKey } from "@/lib/data/settings";
 import { jobPostingLd, ldJson } from "@/lib/job-posting";
@@ -29,7 +30,6 @@ const TYPE: Record<string, string> = {
   internship: "Internship",
   temporary: "Temporary",
 };
-const PLACE: Record<string, string> = { remote: "Remote", hybrid: "Hybrid", onsite: "On site" };
 
 export default async function ApplyPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -41,7 +41,7 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
     [
       ["Pay", pay],
       ["Type", TYPE[l.job.employmentType] ?? l.job.employmentType],
-      ["Where", [PLACE[l.job.workplace] ?? l.job.workplace, l.job.location].filter(Boolean).join(" · ")],
+      ["Where", whereLine(l.job.workplace, l.job.location)],
       ["Team", l.job.team],
     ] as [string, string][]
   ).filter(([, v]) => v);

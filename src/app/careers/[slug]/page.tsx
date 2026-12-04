@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { whereLine } from "@/lib/place";
 import { notFound } from "next/navigation";
 import { publicCareers } from "@/lib/data/public";
 import { formatPay } from "@/lib/data/jobs";
@@ -19,7 +20,6 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 }
 
 const TYPE: Record<string, string> = { full_time: "Full time", part_time: "Part time", contract: "Contract", internship: "Internship", temporary: "Temporary" };
-const PLACE: Record<string, string> = { remote: "Remote", hybrid: "Hybrid", onsite: "On site" };
 
 export default async function CareersPage({ params }: { params: Promise<{ slug: string }> }) {
   const c = await publicCareers((await params).slug);
@@ -63,7 +63,7 @@ export default async function CareersPage({ params }: { params: Promise<{ slug: 
           {c.jobs.length === 0 && <p className="text-rt-muted">Nothing is open at the moment. Check back, or follow the company for news.</p>}
           <ul className="space-y-2">
             {c.jobs.map((j, i) => {
-              const facts = [PLACE[j.workplace] ?? j.workplace, j.location, TYPE[j.employmentType] ?? j.employmentType, formatPay(j), j.team].filter(Boolean);
+              const facts = [whereLine(j.workplace, j.location), TYPE[j.employmentType] ?? j.employmentType, formatPay(j), j.team].filter(Boolean);
               return (
                 <li key={j.applyPath} className="rise" style={{ ["--i" as string]: i + 1 }}>
                   <Link href={j.applyPath} className="card p-4 md:p-5 flex items-center gap-4 hover:border-rt-primary transition-colors">

@@ -13,6 +13,7 @@ import { bestListing } from "../src/lib/listing-score.ts";
 import { jobPostingLd, ldJson } from "../src/lib/job-posting.ts";
 import { publicStatusOf, STATUS_COPY } from "../src/lib/applicant-status.ts";
 import { privacyNotice, retentionSentence } from "../src/lib/privacy.ts";
+import { whereLine } from "../src/lib/place.ts";
 import { OWNER_TOOLS, SCOPED_TOOLS, toolAllowed, jobScope, MEMBER_ROLES } from "../src/lib/team.ts";
 
 const t = (o) => ({ ...EMPTY_TELEMETRY, ...o });
@@ -371,4 +372,12 @@ test("no tracked path starts with a variable that was undefined or null", async 
   const files = execFileSync("git", ["ls-files"], { encoding: "utf8" }).split("\n");
   const bad = files.filter((f) => /(^|\/)(undefined|null|NaN)(\/|$|\.)/.test(f));
   assert.deepEqual(bad, []);
+});
+
+test("the workplace label is dropped when the location already says it", () => {
+  assert.equal(whereLine("remote", "Remote, Philippines or Latin America"), "Remote, Philippines or Latin America");
+  assert.equal(whereLine("remote", "Manila"), "Remote · Manila");
+  assert.equal(whereLine("onsite", "On-site in Lisbon"), "On-site in Lisbon");
+  assert.equal(whereLine("hybrid", ""), "Hybrid");
+  assert.equal(whereLine("", "Cebu"), "Cebu");
 });

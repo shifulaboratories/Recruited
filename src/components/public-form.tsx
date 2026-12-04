@@ -253,6 +253,8 @@ export function PublicForm({
   const [words, setWords] = useState<Record<string, number>>({});
   const [videos, setVideos] = useState<Record<string, File | null>>({});
   const [filled, setFilled] = useState(0);
+  // On a phone the notice folds to three lines, so the first question isn't a screen away.
+  const [noticeOpen, setNoticeOpen] = useState(false);
 
   const total = questions.length + (askIdentity ? 2 : 0);
 
@@ -454,7 +456,7 @@ export function PublicForm({
           <path d="M12 16v-4" />
           <path d="M12 8h.01" />
         </svg>
-        <span>
+        <span className={noticeOpen ? "" : "line-clamp-3 sm:line-clamp-none"}>
           This form notes how each written answer is entered (typed, pasted, or filled in some other way) and shares that with the hiring team. It
           keeps counts and timings, not your keystrokes, and nothing is sent until you press the button. Until then your answers are saved in this
           browser only, so a refresh doesn&apos;t lose them. Using tools to help you write is your call;
@@ -462,6 +464,11 @@ export function PublicForm({
           {privacyNotice && <span className="block mt-1.5">{privacyNotice}</span>}
         </span>
       </p>
+      {!noticeOpen && (
+        <button type="button" className="sm:hidden -mt-4 text-[12.5px] text-rt-muted underline" onClick={() => setNoticeOpen(true)}>
+          Read the whole notice
+        </button>
+      )}
 
       {askIdentity && (
         <div className="grid sm:grid-cols-2 gap-4">
