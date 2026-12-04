@@ -22,7 +22,7 @@ export default async function InterviewsPage() {
     <div className="space-y-6 max-w-2xl">
       <PageHeader eyebrow="Interviewer" title="Your interviews" sub="The interviews you're on. Write your scorecard after each one; nobody else's verdict is shown to you first." />
       {interviews.length === 0 ? (
-        <Empty icon="calendar" title="No interviews yet" ask="When you're added to an interview's panel, it shows up here." />
+        <Empty icon="calendar" title="No interviews yet" note="When you're added to an interview's panel, it shows up here." />
       ) : (
         [
           ["Coming up", upcoming],

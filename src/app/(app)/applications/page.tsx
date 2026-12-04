@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireSeat } from "@/lib/auth";
+import { isConnected } from "@/lib/data/connections";
 import { listApplications } from "@/lib/data/applications";
 import { boardByKey } from "@/lib/boards";
 import { ProvenanceBar, QualifiedChip, STAGE_LABEL, StageChip, TierChip, tierTone } from "@/components/provenance";
@@ -18,7 +19,8 @@ function sourceLabel(source: string) {
 }
 
 export default async function ApplicationsPage() {
-  const { seat, userId } = await requireSeat();
+  const { person, seat, userId } = await requireSeat();
+  const connected = await isConnected(person.id);
   if (seat.panelId) redirect("/interviews");
   const { applications, total } = await listApplications(userId, { limit: 200, sort: "tier", jobIds: seat.jobIds });
   const full = seesEverything(seat.role);
@@ -27,7 +29,7 @@ export default async function ApplicationsPage() {
     <div className="space-y-6">
       <PageHeader eyebrow={`Applicants · ${total}`} title="Everyone who applied" sub="Across every role, A tier first. Proposed tiers are striped until you decide." />
       {applications.length === 0 ? (
-        <Empty icon="people" title="Nobody yet" ask="Import the applicants from this LinkedIn export." />
+        <Empty icon="people" title="Nobody yet" ask="Import the applicants from this LinkedIn export." connected={connected} />
       ) : (
         <>
         <BulkBar canMessage={full} canSend={canSend} />

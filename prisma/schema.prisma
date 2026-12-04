@@ -38,6 +38,9 @@ model User {
   privacyEmail    String   @default("")
   passwordHash    String
   role            UserRole @default(MEMBER)
+  /// When this person hid the getting-started checklist on Jobs. A display
+  /// preference, so it has no tool.
+  checklistDismissedAt DateTime?
   createdAt       DateTime @default(now())
 
   sessions       Session[]

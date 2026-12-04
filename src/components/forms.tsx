@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import type { ActionState } from "@/server/actions";
+import { claudeLink } from "@/lib/claude-link";
 
 /** A form bound to a server action, showing its error or confirmation under the button. */
 export function ActionForm({
@@ -128,6 +129,33 @@ export function ConnectionUrl({ url, masked, rotate }: { url?: string; masked: s
       >
         {pending ? "Working…" : "Make a new URL (the old one stops working)"}
       </button>
+    </div>
+  );
+}
+
+
+/**
+ * A sentence to say to Claude, as something to press rather than retype: Copy,
+ * and Open in Claude, which starts a new chat with it filled in. When this
+ * person hasn't connected Claude yet, it says so and links to the step.
+ */
+export function AskClaude({ prompt, connected = true, compact = false }: { prompt: string; connected?: boolean; compact?: boolean }) {
+  return (
+    <div className={`flex flex-wrap items-center gap-2 ${compact ? "" : "justify-center"}`}>
+      <span className="text-rt-muted text-[13px]">
+        Ask Claude: <span className="text-rt-foreground">&ldquo;{prompt}&rdquo;</span>
+      </span>
+      <span className="inline-flex gap-1.5">
+        <CopyButton text={prompt} />
+        <a className="btn text-xs" href={claudeLink(prompt)} target="_blank" rel="noreferrer">
+          Open in Claude
+        </a>
+      </span>
+      {!connected && (
+        <a className="text-[12.5px] text-rt-faint underline basis-full" href="/settings?tab=claude">
+          Connect Claude first, so it can reach Recruited
+        </a>
+      )}
     </div>
   );
 }

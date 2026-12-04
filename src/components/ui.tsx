@@ -1,3 +1,5 @@
+import { AskClaude } from "@/components/forms";
+
 /**
  * Small presentational pieces shared by every screen: icons, page headers,
  * stat tiles and empty states. Server-safe; no state.
@@ -198,8 +200,12 @@ export function SectionHead({ title, count, children }: { title: string; count?:
   );
 }
 
-/** What a screen says when there's nothing on it yet, with the sentence that fills it. */
-export function Empty({ icon, title, ask }: { icon: IconName; title: string; ask?: string }) {
+/**
+ * What a screen says when there's nothing on it yet: either the sentence to
+ * say to Claude that fills it (ask), or a plain note when there's nothing to
+ * ask (note).
+ */
+export function Empty({ icon, title, ask, note, connected }: { icon: IconName; title: string; ask?: string; note?: string; connected?: boolean }) {
   return (
     <div className="card p-8 text-center flex flex-col items-center gap-2">
       <span className="inset grid place-items-center w-10 h-10 text-rt-muted">
@@ -207,10 +213,11 @@ export function Empty({ icon, title, ask }: { icon: IconName; title: string; ask
       </span>
       <p className="font-medium">{title}</p>
       {ask && (
-        <p className="text-rt-muted text-[13px] max-w-md">
-          Ask Claude: <span className="text-rt-foreground">&ldquo;{ask}&rdquo;</span>
-        </p>
+        <div className="max-w-md">
+          <AskClaude prompt={ask} connected={connected} />
+        </div>
       )}
+      {note && <p className="text-rt-muted text-[13px] max-w-md">{note}</p>}
     </div>
   );
 }

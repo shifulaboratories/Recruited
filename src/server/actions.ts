@@ -22,6 +22,7 @@ import * as sample from "@/lib/data/sample";
 import * as users from "@/lib/data/users";
 import * as settings from "@/lib/data/settings";
 import * as team from "@/lib/data/team";
+import * as onboarding from "@/lib/data/onboarding";
 import { updateAccount, userByLogin } from "@/lib/data/users";
 import { loginFailed, loginLocked, overLimit, TOO_MANY_LOGINS } from "@/lib/data/ratelimit";
 import { UserError } from "@/lib/data/errors";
@@ -649,4 +650,11 @@ export async function openMyScorecard(interviewId: string) {
   const { userId, person } = await seated({ interviewId });
   const l = await interviews.scorecardLink(userId, interviewId, person.name || person.email);
   redirect(l.path);
+}
+
+/** Hide or bring back the getting-started checklist on Jobs, for the signed-in person only. */
+export async function dismissChecklistAction(dismissed: boolean) {
+  const { person } = await requireSeat();
+  await onboarding.setChecklistDismissed(person.id, dismissed);
+  revalidatePath("/jobs");
 }

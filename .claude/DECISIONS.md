@@ -507,3 +507,16 @@ link to the right one. Advanced carries a health card built from instance_health
 ActionForm now submits by hand rather than through `action=`, because React clears a form
 after its action runs and an error used to wipe what the person typed; it still clears
 after a save that worked.
+
+## 2026-12-04 — Getting-started checklist and Open in Claude
+
+The checklist on Jobs ticks each step from what's in the database (a company name, a
+connection Claude has used, a LIVE listing on a non-sample job, a mailbox, a teammate or
+invite), never from a record of clicks, so doing a step through Claude ticks it too.
+Owners only; hiding it is a per-person display preference (`User.checklistDismissedAt`)
+with no tool, per the UI-native exception.
+
+Every sentence the app suggests saying to Claude now has Copy and Open in Claude, which
+opens claude.ai/new with the prompt filled in. Where this person's Claude has never used
+a connection, it adds a link to connect first. Empty states that aren't a prompt ("the
+owner chooses which jobs you see") take `note` instead of `ask`.
