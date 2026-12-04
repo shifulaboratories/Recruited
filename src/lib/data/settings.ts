@@ -56,3 +56,54 @@ export async function setTurnstile(userId: string, input: { siteKey: string; sec
   ]);
   return spamCheckStatus();
 }
+
+// ---------------------------------------------------------------------------
+// The public address: where applicants reach this instance. Every link that
+// leaves the app (apply, screening, status, booking, scorecard, careers,
+// receipts, the MCP URL) is built from it, and only from the request's Host
+// when it's unset. Asked at setup; editable in Settings and by update_company.
+// Stored here rather than as an env var: it's something the app can ask for.
+// ---------------------------------------------------------------------------
+
+const PUBLIC_URL = "instance.publicUrl";
+
+/** The address applicants use, as an origin with no trailing slash, or null when it isn't set. */
+export async function publicAddress(): Promise<string | null> {
+  return (await db.setting.findUnique({ where: { key: PUBLIC_URL } }))?.value || null;
+}
+
+/** An address as typed ("hire.acme.com", "https://hire.acme.com/jobs") reduced to its origin, or a UserError. */
+export function normalizeAddress(input: string): string {
+  const raw = input.trim();
+  if (!raw) return "";
+  let u: URL;
+  try {
+    u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
+  } catch {
+    throw new UserError("That doesn't look like a web address. Write it like https://hire.yourcompany.com.");
+  }
+  if (!/^https?:$/.test(u.protocol) || !u.hostname || u.username || u.password)
+    throw new UserError("The public address should start with https:// and name a host, like https://hire.yourcompany.com.");
+  return u.origin;
+}
+
+/** Whether an address is one applicants elsewhere can't use: plain http, or this machine. */
+export function addressWarning(origin: string | null): string | null {
+  if (!origin) return null;
+  const u = new URL(origin);
+  if (/^(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(u.hostname)) return "This address only works on this computer. Applicants need one they can reach.";
+  if (u.protocol !== "https:") return "This address isn't HTTPS. Browsers warn applicants on a form that isn't, and some won't record video.";
+  return null;
+}
+
+/** Set or clear the public address. Owner only. Returns what's stored now. */
+export async function setPublicAddress(userId: string, input: string) {
+  await requireOwner(userId);
+  const origin = normalizeAddress(input);
+  if (!origin) {
+    await db.setting.deleteMany({ where: { key: PUBLIC_URL } });
+    return { publicAddress: null, warning: null };
+  }
+  await db.setting.upsert({ where: { key: PUBLIC_URL }, create: { key: PUBLIC_URL, value: origin }, update: { value: origin } });
+  return { publicAddress: origin, warning: addressWarning(origin) };
+}

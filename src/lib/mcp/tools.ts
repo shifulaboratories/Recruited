@@ -345,7 +345,8 @@ export const TOOLS: McpTool[] = [
     title: "Update a listing",
     description:
       "Change a listing. Only what you send changes; body is replaced whole. Mark it LIVE once the person has posted it (and pass external_url, the board's link), PAUSED or CLOSED when they take it down. " +
-      "spend is the TOTAL spent on this listing so far, not an increment; listing_report divides it by applicants.",
+      "spend is the TOTAL spent on this listing so far, not an increment; listing_report divides it by applicants. " +
+      "LIVE is refused until the company has a name, because the apply page leads with it: ask the person for it and call update_company first.",
     inputSchema: object(
       {
         listing_id: str("The listing's id."),
@@ -1179,7 +1180,8 @@ export const TOOLS: McpTool[] = [
       "The company every public job page shows: its name, a few sentences about it, and its website. Changes only what you send. Write about in plain words from what the person tells you (what you make, who for, how you work), three or four sentences; never invent size, funding or perks. " +
       "careers_slug sets the careers page's address, /careers/<slug>: a public page listing every open job that has a LIVE listing on the careers board, which is also the only kind of apply page search engines and Google for Jobs may index. Ask the person what they want it called; their company name in lowercase is the usual choice. Empty string takes the page down. " +
       "retention_months and privacy_email set what every apply form's privacy notice tells applicants: how long their data is kept after the role closes (default 12; 0 keeps it until someone deletes it) and where to write to see or delete it. Recruited enforces the period itself: once a day it deletes applications whose job closed longer ago than that, except hires, and the daily brief warns 30 days ahead. Ask the person for both rather than choosing; laws differ by country. " +
-      "Returns the careers page's full URL once a slug is set, and the privacy settings.",
+      "public_address is the address applicants reach this instance at, like https://hire.acme.com: every link Recruited hands out (apply, screening, status, booking, careers, receipts) starts with it. Set it when the person moves to their own domain or says links show the wrong address; only the instance's owner can. Empty string goes back to whatever address the request came in on. " +
+      "Returns the careers page's full URL once a slug is set, the privacy settings, and the public address with a warning if applicants can't use it.",
     inputSchema: object({
       company_name: str("The company's name."),
       about: str("A few sentences about the company, plain text."),
@@ -1187,6 +1189,7 @@ export const TOOLS: McpTool[] = [
       careers_slug: str("Lowercase letters, numbers and dashes, e.g. 'acme'. Empty string takes the careers page down."),
       retention_months: num("Months to keep an applicant's data after their role closes, 0 to 120. 0 keeps it until deleted."),
       privacy_email: str("The address applicants write to about their data, shown on every apply form. Empty string falls back to the connected mailbox's address, if any."),
+      public_address: str("Where applicants reach this instance, e.g. 'https://hire.acme.com'. Empty string clears it. Owner only."),
     }),
     annotations: SET,
     handler: async (args, ctx) => {
@@ -1197,6 +1200,9 @@ export const TOOLS: McpTool[] = [
         careersSlug: s(args, "careers_slug"),
       });
       const p = await privacy.setRetention(ctx.userId, { months: n(args, "retention_months"), privacyEmail: s(args, "privacy_email") });
+      const addressGiven = s(args, "public_address");
+      const address = addressGiven !== undefined ? await settings.setPublicAddress(ctx.person.id, addressGiven) : null;
+      const current = address?.publicAddress ?? (await settings.publicAddress());
       return {
         companyName: u.companyName,
         about: u.companyAbout,
@@ -1204,6 +1210,8 @@ export const TOOLS: McpTool[] = [
         careersUrl: u.careersSlug ? `${ctx.baseUrl}${careersPath(u.careersSlug)}` : null,
         retentionMonths: p.retentionMonths,
         privacyEmail: p.privacyEmail,
+        publicAddress: current,
+        publicAddressWarning: settings.addressWarning(current),
       };
     },
   },
@@ -1243,7 +1251,7 @@ export const TOOLS: McpTool[] = [
     name: "get_password_reset_link",
     title: "Get a link to reset the password",
     description:
-      "Reach for this when the person can't sign in to the Recruited app: they forgot their password, or never saw the one printed when the instance started. " +
+      "Reach for this when the person can't sign in to the Recruited app: they forgot their password. " +
       "Returns a one-time link for the account this connection belongs to, and only that account. It works once, for an hour; setting a new password through it signs every browser out. " +
       "Give the person the link and nothing else; don't post it anywhere shared, because whoever opens it can set the password. Nothing is emailed.",
     inputSchema: object({}),

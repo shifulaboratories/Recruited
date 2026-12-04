@@ -4,6 +4,7 @@ import { recordError } from "@/lib/data/system";
 import { SECURITY, sendSmtp, smtpReason, verifySmtp, type SmtpConfig } from "@/lib/smtp";
 import { BULK_LIMIT, DEFAULT_RECEIPT_BODY, DEFAULT_RECEIPT_SUBJECT, renderReceipt } from "@/lib/messages";
 import { statusPath } from "@/lib/applicant-status";
+import { publicAddress } from "@/lib/data/settings";
 
 /**
  * The person's own mailbox, and the only way mail leaves this server.
@@ -216,12 +217,13 @@ export async function sendReceipt(userId: string, applicationId: string) {
     if (!a) return null;
     if (await db.message.findFirst({ where: { userId, applicationId: a.id, kind: "RECEIPT" }, select: { id: true } })) return null;
     const company = a.user.companyName || "our company";
+    const site = (await publicAddress()) ?? mailbox.siteUrl;
     const vars = {
       first_name: a.candidate.name.trim().split(/\s+/)[0] || "there",
       job: a.job.title,
       company,
       sender: mailbox.fromName || a.user.name || company,
-      status_link: mailbox.siteUrl ? `${mailbox.siteUrl}${statusPath(a.screenToken)}` : "",
+      status_link: site ? `${site}${statusPath(a.screenToken)}` : "",
     };
     const message = await db.message.create({
       data: {

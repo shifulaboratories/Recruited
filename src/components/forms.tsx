@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import type { ActionState } from "@/server/actions";
 
 /** A form bound to a server action, showing its error or confirmation under the button. */
@@ -16,8 +16,25 @@ export function ActionForm({
   className?: string;
 }) {
   const [state, run, pending] = useActionState(action, undefined);
+  const ref = useRef<HTMLFormElement>(null);
+  const was = useRef(false);
+  useEffect(() => {
+    // Clear the form after a save that worked, as React would; keep what was typed when it didn't.
+    if (was.current && !pending && !state?.error) ref.current?.reset();
+    was.current = pending;
+  }, [pending, state]);
   return (
-    <form action={run} className={`space-y-3 ${className}`}>
+    <form
+      ref={ref}
+      // Submitted by hand rather than through action={run}: React clears a form after every action,
+      // so an error ("that code doesn't match") would wipe everything the person typed.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        startTransition(() => run(data));
+      }}
+      className={`space-y-3 ${className}`}
+    >
       {children}
       <div className="flex items-center gap-3">
         <button className="btn btn-primary" disabled={pending}>

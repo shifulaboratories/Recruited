@@ -32,7 +32,8 @@ export default async function JobsPage() {
   const thisWeek = applications.filter((a) => now.getTime() - a.appliedAt.getTime() < WEEK).length;
   const aTier = applications.filter((a) => a.effectiveTier === "A" && a.stage !== "REJECTED" && a.stage !== "HIRED").length;
   const undecided = applications.filter((a) => a.tierIsProposal).length;
-  const first = user.name?.split(/\s+/)[0];
+  // "Owner" was the name instances made before the setup screen gave everyone their own.
+  const first = user.name === "Owner" ? "" : user.name?.split(/\s+/)[0];
 
   return (
     <div className="space-y-8">

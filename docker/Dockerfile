@@ -6,8 +6,8 @@
 # and any host that runs containers.
 #
 # Same rules in and out of Docker: DATABASE_URL is the only setting,
-# migrations run on start, and the owner account is made on first boot with
-# its password printed to the log once.
+# migrations run on start, and a fresh instance opens /setup, which asks for a
+# one-time code printed to the log.
 
 # The base can be swapped for a mirror when Docker Hub rate-limits a build:
 #   docker build --build-arg NODE_IMAGE=mirror.gcr.io/library/node:22-bookworm-slim …

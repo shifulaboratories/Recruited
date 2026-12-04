@@ -1,6 +1,6 @@
 /**
  * Runs once when the server starts. Provisions the owner account on an empty
- * instance and prints its password to the log, once, and starts the daily
+ * instance prints the one-time code /setup asks for, and it starts the daily
  * retention sweep.
  *
  * The import sits inside the runtime check, not after an early return: Next

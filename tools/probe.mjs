@@ -63,6 +63,8 @@ const privacyData = await load("data/privacy.ts");
 const teamData = await load("data/team.ts");
 const teamRules = await load("team.ts");
 const connectionsData = await load("data/connections.ts");
+const settingsData = await load("data/settings.ts");
+const authLib = await load("auth.ts");
 
 const BASE = "http://probe.invalid";
 const called = new Set();
@@ -728,6 +730,38 @@ try {
     ok(!/passwordHash|tokenHash/.test(JSON.stringify(team)), "list_team leaks a secret");
   });
 
+  await check("setup can't run on an instance that has people, and a listing waits for a company name", async () => {
+    ok((await usersData.issueSetupCode()) === null, "a setup code was issued on an instance with accounts");
+    ok(!(await db.setting.findUnique({ where: { key: "setup.codeHash" } })), "a stale setup code survived");
+    await refuses(
+      usersData.completeSetup({ name: "Mallory", email: `mallory-${stamp}@probe.invalid`, password: "a-long-password", companyName: "X", skipCode: true }),
+      /already set up/,
+    );
+    ok(!(await db.user.findUnique({ where: { email: `mallory-${stamp}@probe.invalid` } })), "setup made a second owner");
+    const nameless = await person("nameless");
+    await db.user.update({ where: { id: nameless.id }, data: { companyName: "" } });
+    const j = await call("create_job", nameless, { title: "Bookkeeper" });
+    const draft = await call("create_listing", nameless, { job_id: j.id, board: "careers", title: "Bookkeeper", body: "x" });
+    await refuses(call("update_listing", nameless, { listing_id: draft.id, status: "LIVE" }), /company name/);
+    await call("update_company", nameless, { company_name: "Nameless Co" });
+    ok((await call("update_listing", nameless, { listing_id: draft.id, status: "LIVE" })).status === "LIVE", "a named company still can't go live");
+  });
+
+  await check("the public address is an origin, owner-only, and every link a tool hands out starts with it", async () => {
+    ok(settingsData.normalizeAddress("hire.acme.com/jobs?x=1") === "https://hire.acme.com", "a bare host wasn't made an https origin");
+    ok(settingsData.normalizeAddress("http://localhost:3000/") === "http://localhost:3000", "a port was lost");
+    await refuses(Promise.resolve().then(() => settingsData.normalizeAddress("javascript:alert(1)")), /https/);
+    ok(/only works on this computer/.test(settingsData.addressWarning("http://localhost:3000")), "localhost wasn't warned about");
+    ok(/isn't HTTPS/.test(settingsData.addressWarning("http://hire.acme.com")), "plain http wasn't warned about");
+    await refuses(call("update_company", b, { public_address: "https://evil.example" }), /owner/);
+    await db.user.update({ where: { id: a.id }, data: { role: "OWNER" } });
+    const r = await call("update_company", a, { public_address: "https://hire.probe.invalid/" });
+    ok(r.publicAddress === "https://hire.probe.invalid" && r.publicAddressWarning === null, "the address didn't come back as set");
+    ok((await authLib.baseUrlFromRequest(new Request("http://forged.example/api/mcp/x"))) === "https://hire.probe.invalid", "a forged Host still builds links");
+    await call("update_company", a, { public_address: "" });
+    ok((await settingsData.publicAddress()) === null, "clearing the address didn't");
+  });
+
   await check("connection and session tokens are stored only as hashes, and a new URL retires the old", async () => {
     const conn = await connectionsData.createConnection(b.id, "Probe");
     const row = await db.connection.findUnique({ where: { id: conn.id } });
@@ -942,6 +976,7 @@ try {
 } finally {
   await db.rateHit.deleteMany({});
   await db.errorEvent.deleteMany({ where: { where: { startsWith: "probe-" } } });
+  await db.setting.deleteMany({ where: { key: { in: ["instance.publicUrl"] } } });
   await db.setting.deleteMany({ where: { key: { startsWith: "turnstile." } } });
   await db.user.deleteMany({ where: { id: { in: made } } });
   await db.$disconnect();

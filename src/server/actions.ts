@@ -75,6 +75,38 @@ export async function login(_: ActionState, form: FormData): Promise<ActionState
 }
 
 /**
+ * First run: make the owner account from /setup, with the company, the public
+ * address, how long to keep applicants and, if asked, the sample role. Every
+ * rule lives in completeSetup and the settings functions; this only reads the
+ * form and signs the new owner in.
+ */
+export async function setupAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const request = new Request("http://local/setup", { headers: await headers() });
+  if (await overLimit(request, "setup", "setup")) return { error: "Too many tries from your network in the last hour. Try again in an hour." };
+  const get = (k: string) => String(form.get(k) ?? "");
+  let ownerId = "";
+  const r = await attempt(async () => {
+    const address = settings.normalizeAddress(get("publicAddress"));
+    const months = Number(get("retentionMonths") || 12);
+    const owner = await users.completeSetup({
+      name: get("name"),
+      email: get("email"),
+      password: get("password"),
+      companyName: get("companyName"),
+      code: get("code"),
+      skipCode: process.env.NODE_ENV === "development",
+    });
+    ownerId = owner.id;
+    if (address) await settings.setPublicAddress(owner.id, address);
+    await privacy.setRetention(owner.id, { months: Number.isFinite(months) ? months : 12 });
+    if (form.get("sample") === "1") await sample.loadSampleWorkspace(owner.id);
+  });
+  if (r?.error && !ownerId) return r;
+  await createSession(ownerId);
+  redirect("/jobs");
+}
+
+/**
  * "Forgot your password?" This server sends no mail, so the link goes to the
  * server log, where whoever runs the instance reads it. The answer is the
  * same whether or not the address has an account.
@@ -214,7 +246,7 @@ export async function saveAccount(_: ActionState, form: FormData): Promise<Actio
   const { person, seat, userId } = await requireSeat();
   // Each settings card posts only its own fields; a field that isn't in the form is left alone.
   const opt = (k: string) => (form.has(k) ? String(form.get(k) ?? "") : undefined);
-  const company = ["companyName", "companyAbout", "companyWebsite", "careersSlug", "retentionMonths", "privacyEmail"].some((k) => form.has(k));
+  const company = ["companyName", "companyAbout", "companyWebsite", "careersSlug", "retentionMonths", "privacyEmail", "publicAddress"].some((k) => form.has(k));
   return attempt(async () => {
     // Your own account: name, email, password.
     await updateAccount(person.id, { name: opt("name"), email: opt("email"), password: opt("password") || undefined });
@@ -227,6 +259,7 @@ export async function saveAccount(_: ActionState, form: FormData): Promise<Actio
         companyWebsite: opt("companyWebsite"),
         careersSlug: opt("careersSlug"),
       });
+      if (form.has("publicAddress")) await settings.setPublicAddress(person.id, String(form.get("publicAddress") ?? ""));
       if (form.has("retentionMonths") || form.has("privacyEmail"))
         await privacy.setRetention(userId, {
           months: form.has("retentionMonths") ? Number(form.get("retentionMonths")) : undefined,
