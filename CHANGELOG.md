@@ -17,6 +17,12 @@ says so.
   refresh or a dropped connection doesn't lose it. The apply page is shorter on phones.
 - Settings, Advanced, Download a backup: the whole workspace in one file, which you can
   restore into an empty workspace on any instance. Apply links keep their address.
+- Start a role from a starter (customer support, operations VA, bookkeeper, software
+  engineer, sales): the description, a short form, what makes an A and draft listings
+  in one step. Pay, hours and must-haves stay yours to set.
+- Jobs shows the last 90 days: how far people get, where they wait, time to hire and
+  where people come from. Ask Claude (`hiring_report`) for one role or another window.
+  Stage moves are recorded from this release on, so earlier moves aren't timed.
 
 ## 0.2.0 — 4 December 2026
 

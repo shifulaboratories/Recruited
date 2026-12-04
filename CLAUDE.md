@@ -63,7 +63,10 @@ src/lib/boards.ts           Board guides and the markdown → board format rende
 src/lib/forms.ts            Question schema, knockouts, validation. Pure.
 src/lib/provenance.ts       Origin classification and style signals. Pure.
 src/lib/team.ts             The four roles and which tools each gets. Pure.
-src/lib/data/               jobs, listings, forms, applications, public, connections, users, team.
+src/lib/starters.ts         Role starters: description, form, rubric, boards. Pure; no pay, no must-haves.
+src/lib/data/               jobs, listings, forms, applications, public, connections, users, team,
+                            reports (from StageChange), transfer (workspace backup; COVERAGE
+                            names every model, so a new one fails the typecheck until decided).
 src/lib/mcp/tools.ts        Every tool and prompt.
 src/lib/mcp/handler.ts      Transport and the server instructions.
 src/components/public-form.tsx  The apply/screening form and its recorder.

@@ -89,7 +89,10 @@ export async function moveStage(userId: string, applicationId: string, stage: St
   const a = await requireApplication(userId, applicationId);
   if (step === undefined || step === "") {
     if (!stage) throw new UserError("Say which stage, or which of the job's stages by name.");
-    const moved = await db.application.update({ where: { id: a.id }, data: { stage, step: null } });
+    const [moved] = await db.$transaction([
+      db.application.update({ where: { id: a.id }, data: { stage, step: null } }),
+      ...stageChanges(userId, [{ id: a.id, from: a.stage, to: stage }]),
+    ]);
     return { ...moved, stepLabel: await stepLabel(userId, moved) };
   }
   const job = await db.job.findFirst({ where: { id: a.jobId, userId }, select: { steps: true } });
@@ -97,7 +100,10 @@ export async function moveStage(userId: string, applicationId: string, stage: St
   const target = findStep(steps, step);
   if (!target) throw new UserError(`This job's stages are: ${steps.map((s) => s.label).join(", ")}. "${step}" isn't one.`);
   if (stage && stage !== target.stage) throw new UserError(`"${target.label}" is in ${target.stage}, not ${stage}. Give just the step.`);
-  const moved = await db.application.update({ where: { id: a.id }, data: { stage: target.stage, step: stepToSave(target) } });
+  const [moved] = await db.$transaction([
+    db.application.update({ where: { id: a.id }, data: { stage: target.stage, step: stepToSave(target) } }),
+    ...stageChanges(userId, [{ id: a.id, from: a.stage, to: target.stage }]),
+  ]);
   return { ...moved, stepLabel: target.label };
 }
 
@@ -114,7 +120,7 @@ export async function moveMany(userId: string, applicationIds: string[], stage: 
   if (!stage && !step) throw new UserError("Say which stage, or which of the job's stages by name.");
   const apps = await db.application.findMany({
     where: { id: { in: ids }, userId, archivedAt: null, job: { archivedAt: null } },
-    select: { id: true, jobId: true, candidate: { select: { name: true } }, job: { select: { title: true, steps: true } } },
+    select: { id: true, jobId: true, stage: true, candidate: { select: { name: true } }, job: { select: { title: true, steps: true } } },
   });
   if (apps.length !== ids.length) notFound("application");
   apps.sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id));
@@ -126,8 +132,17 @@ export async function moveMany(userId: string, applicationIds: string[], stage: 
     if (stage && stage !== target.stage) throw new UserError(`"${target.label}" is in ${target.stage}, not ${stage}. Give just the step. Nothing was moved.`);
     return { a, stage: target.stage, step: stepToSave(target), label: target.label };
   });
-  await db.$transaction(plan.map((p) => db.application.update({ where: { id: p.a.id }, data: { stage: p.stage, step: p.step } })));
+  await db.$transaction([
+    ...plan.map((p) => db.application.update({ where: { id: p.a.id }, data: { stage: p.stage, step: p.step } })),
+    ...stageChanges(userId, plan.map((p) => ({ id: p.a.id, from: p.a.stage, to: p.stage }))),
+  ]);
   return plan.map((p) => ({ id: p.a.id, name: p.a.candidate.name, jobId: p.a.jobId, stage: p.stage, step: p.label }));
+}
+
+/** The StageChange rows for a set of moves, leaving out moves that stay within a stage. Run them in the same transaction as the move. */
+export function stageChanges(userId: string, moves: { id: string; from: Stage; to: Stage }[]) {
+  const real = moves.filter((m) => m.from !== m.to);
+  return real.length ? [db.stageChange.createMany({ data: real.map((m) => ({ userId, applicationId: m.id, from: m.from, to: m.to })) })] : [];
 }
 
 async function stepLabel(userId: string, a: { jobId: string; stage: Stage; step: string | null }) {

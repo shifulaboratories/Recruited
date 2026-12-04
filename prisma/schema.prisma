@@ -62,6 +62,7 @@ model User {
   references     Reference[]
   mailbox        Mailbox?
   scorecardLinks ScorecardLink[]
+  stageChanges   StageChange[]
   /// Set when this account is a teammate in someone else's workspace.
   membership     Membership?     @relation("MemberAccount")
   /// The teammates in this account's workspace.
@@ -356,6 +357,7 @@ model Application {
   interviews  Interview[]
   offers      Offer[]
   references  Reference[]
+  stageChanges StageChange[]
 
   @@unique([jobId, candidateId])
   @@index([userId, jobId, stage])
@@ -715,4 +717,23 @@ model ScorecardLink {
   interview Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
 
   @@index([userId, interviewId])
+}
+
+/// Each move from one stage to another, for reports: how far people get, how
+/// long they wait in each stage, how long a hire takes. Written by every move
+/// (one, many, closing a role); a move within a stage, between two of a job's
+/// own steps, isn't one. Applications from before December 2026 have none.
+model StageChange {
+  id            String   @id @default(cuid())
+  userId        String
+  applicationId String
+  from          Stage
+  to            Stage
+  at            DateTime @default(now())
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, at])
+  @@index([applicationId])
 }

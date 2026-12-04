@@ -24,6 +24,7 @@ import * as settings from "@/lib/data/settings";
 import * as team from "@/lib/data/team";
 import * as onboarding from "@/lib/data/onboarding";
 import * as forms from "@/lib/data/forms";
+import * as starters from "@/lib/data/starters";
 import { updateAccount, userByLogin } from "@/lib/data/users";
 import { loginFailed, loginLocked, overLimit, TOO_MANY_LOGINS } from "@/lib/data/ratelimit";
 import { UserError } from "@/lib/data/errors";
@@ -165,7 +166,7 @@ export async function createJob(_: ActionState, form: FormData): Promise<ActionS
       if (!Number.isFinite(n) || n < 0) throw new UserError("Pay is a number, like 800 or 1,200.");
       return n;
     };
-    const j = await jobs.createJob(userId, {
+    const input = {
       title: text("title"),
       description: text("description"),
       employmentType: text("employmentType") || undefined,
@@ -175,8 +176,9 @@ export async function createJob(_: ActionState, form: FormData): Promise<ActionS
       salaryMax: money("salaryMax"),
       salaryCurrency: text("salaryCurrency") || undefined,
       salaryPeriod: text("salaryPeriod") || undefined,
-    });
-    id = j.id;
+    };
+    const starter = text("starter");
+    id = starter ? (await starters.createFromStarter(userId, starter, input)).job.id : (await jobs.createJob(userId, input)).id;
   });
   if (r?.error) return r;
   redirect(`/jobs/${id}`);

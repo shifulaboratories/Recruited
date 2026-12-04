@@ -56,6 +56,7 @@ export const COVERAGE: Record<Prisma.ModelName, Coverage> = {
   Offer: "content",
   Reference: "content",
   ScorecardLink: "content",
+  StageChange: "content",
 };
 
 /** In the order they're written back: each row's parents come before it. */
@@ -75,6 +76,7 @@ const ORDER = [
   "ScorecardLink",
   "Offer",
   "Reference",
+  "StageChange",
 ] as const satisfies readonly Prisma.ModelName[];
 type Model = (typeof ORDER)[number];
 
@@ -93,6 +95,7 @@ const REFS: Partial<Record<Model, Record<string, Model>>> = {
   ScorecardLink: { interviewId: "Interview", scorecardId: "Scorecard" },
   Offer: { applicationId: "Application" },
   Reference: { applicationId: "Application" },
+  StageChange: { applicationId: "Application" },
 };
 
 /** Public addresses kept when free on this instance, and how to make a new one when not. */
@@ -143,6 +146,7 @@ function live(model: Model, userId: string): Record<string, unknown> {
     case "Interview":
     case "Offer":
     case "Reference":
+    case "StageChange":
       return { userId, application };
     case "Answer":
       return { userId, submission: { application } };

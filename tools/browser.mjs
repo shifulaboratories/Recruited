@@ -21,7 +21,8 @@
  *     the next; a tier click and a stage move on the decision bar both undo; every
  *     Settings tab renders without a console error;
  *   - without Claude, a role made with pay gets a form from the editor and a listing
- *     from the dialog, and its apply page shows both.
+ *     from the dialog, and its apply page shows both; a role starts from a starter;
+ *     Jobs shows the report.
  *
  * Everything it makes is deleted in `finally`.
  */
@@ -262,7 +263,7 @@ try {
     await fresh.close();
   });
 
-  await check("without Claude: a new role with pay, its form written in the editor, a listing from the dialog, and the apply page shows them", async () => {
+  await check("without Claude: a new role with pay, its form written in the editor, a listing from the dialog, the apply page shows them, a starter, and the report on Jobs", async () => {
     const fresh = await browser.newContext();
     const p = await fresh.newPage();
     p.on("console", (m) => {
@@ -307,6 +308,16 @@ try {
     await p.goto(`${BASE}/apply/${listing.slug}`);
     await p.getByText("Tell us about a reconciliation you untangled.").waitFor();
     ok(await p.getByText(/600/).first().isVisible(), "the apply page doesn't show the pay");
+
+    await p.goto(`${BASE}/jobs`);
+    await p.click("summary:has-text('New role')");
+    await p.selectOption("select[name=starter]", "support");
+    await p.click("button:has-text('Create job')");
+    await p.waitForURL(/\/jobs\/[^/]+$/);
+    await p.getByText("Customer support specialist").first().waitFor();
+    ok((await p.locator("text=How far people get").count()) === 0, "the job page shows the Jobs report");
+    await p.goto(`${BASE}/jobs`);
+    await p.getByText("How far people get").waitFor();
     await fresh.close();
   });
 

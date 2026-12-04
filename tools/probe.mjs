@@ -66,6 +66,7 @@ const connectionsData = await load("data/connections.ts");
 const settingsData = await load("data/settings.ts");
 const scheduledData = await load("data/scheduled.ts");
 const transferData = await load("data/transfer.ts");
+const reportsData = await load("data/reports.ts");
 const authLib = await load("auth.ts");
 
 const BASE = "http://probe.invalid";
@@ -931,6 +932,41 @@ try {
     const named = [...teamRules.OWNER_TOOLS, ...teamRules.SCOPED_TOOLS.HIRING_MANAGER, ...teamRules.SCOPED_TOOLS.INTERVIEWER];
     const unknown = named.filter((n) => !names.has(n));
     ok(!unknown.length, `src/lib/team.ts names tools that don't exist: ${unknown.join(", ")}`);
+  });
+
+  await check("create_job from a starter makes the role, its form and draft listings, keeps what you gave, and invents no pay", async () => {
+    const made = await call("create_job", a, { starter: "bookkeeper", salary_min: 500, salary_currency: "USD", salary_period: "month" });
+    const j = await db.job.findUnique({ where: { id: made.id }, include: { forms: true, listings: true } });
+    ok(j.title === "Bookkeeper" && j.employmentType === "part_time" && j.salaryMin === 500 && j.rubric, "the starter's fields or the given pay didn't land");
+    ok(j.forms.length === 1 && j.forms[0].questions.length === 3, "the starter's form isn't there");
+    ok(j.listings.length === 3 && j.listings.every((l) => l.status === "DRAFT") && j.listings.some((l) => l.board === "careers"), `listings: ${j.listings.map((l) => `${l.board} ${l.status}`)}`);
+    ok(/To be set\./.test(j.description), "the starter's description doesn't say pay is to be set");
+    const named = await call("create_job", a, { starter: "support", title: "Night shift support" });
+    ok((await db.job.findUnique({ where: { id: named.id } })).title === "Night shift support", "a given title lost to the starter's");
+    await refuses(call("create_job", a, { starter: "astronaut" }), /starter is one of/);
+    await refuses(call("create_job", a, {}), /title/);
+    await db.job.deleteMany({ where: { id: { in: [made.id, named.id] } } });
+  });
+
+  await check("every stage move is recorded, and hiring_report counts the funnel, the times and the sources", async () => {
+    const extra = await call("add_applicant", a, { job_id: job.id, name: "Rhys Report", email: `report-${stamp}@probe.invalid`, source: "referral" });
+    const id = extra.applicationId;
+    await appsData.moveStage(a.id, id, "SCREEN");
+    await appsData.moveStage(a.id, id, "SCREEN");
+    ok((await db.stageChange.count({ where: { applicationId: id } })) === 1, "a move within a stage was recorded as a change");
+    await appsData.moveMany(a.id, [id], "INTERVIEW");
+    await appsData.moveStage(a.id, id, "HIRED");
+    const changes = await db.stageChange.findMany({ where: { applicationId: id }, orderBy: { at: "asc" } });
+    ok(changes.map((c) => `${c.from}>${c.to}`).join(",") === "NEW>SCREEN,SCREEN>INTERVIEW,INTERVIEW>HIRED", `recorded ${changes.map((c) => `${c.from}>${c.to}`)}`);
+    const r = await call("hiring_report", a, { job_id: job.id });
+    const live = await db.application.count({ where: { userId: a.id, jobId: job.id, archivedAt: null } });
+    ok(r.applied === live && r.funnel[0].reached === live, `applied ${r.applied}, NEW reached ${r.funnel[0].reached}, ${live} live`);
+    ok(r.hires >= 1 && r.medianDaysToHire !== null, `hires ${r.hires}, time to hire ${r.medianDaysToHire}`);
+    ok(r.medianDaysInStage.find((x) => x.stage === "SCREEN").stays >= 1, "time in Screen wasn't measured");
+    ok(r.sources.some((x) => x.source === "referral" && x.hires >= 1), `sources ${JSON.stringify(r.sources)}`);
+    await refuses(reportsData.hiringReport(b.id, { jobId: job.id }));
+    ok((await reportsData.hiringReport(b.id, {})).applied === 0, "another workspace's report counts A's applicants");
+    await appsData.moveStage(a.id, id, "REJECTED");
   });
 
   await check("a workspace export restores into an empty workspace, with its files, and nowhere else", async () => {
