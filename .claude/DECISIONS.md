@@ -612,3 +612,16 @@ the first hires this product is for, and a tool per template would cost routing.
 write a description that says "Pay and hours: to be set", a form with no must-haves
 marked, and DRAFT listings only. A rule test fails if a starter states pay or marks a
 must-have (invariant 8).
+
+## 4 Dec 2026: the apply form against WCAG 2.2 AA
+
+`npm run browser` now builds an apply page with every question type and runs axe
+(@axe-core/playwright) on load and after a send with empty required fields, with reduced
+motion on so the fade-in doesn't fool the contrast check. It found two real problems.
+Question labels were divs: every control now takes `aria-labelledby` its label,
+`aria-describedby` its error and hint, `aria-required` and `aria-invalid`, and choice
+sets are a radiogroup or group named by the question. And `--rt-faint` was 4.37:1 on the
+canvas: it moved from #707277 to #6B6D72 (4.7:1) in tokens.css, tokens.json, pal.json
+and BRAND.md, and the primary button darkens on hover instead of lightening (4.18:1).
+A failed send now focuses the first field with an error, and the form message is a live
+region.

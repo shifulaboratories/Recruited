@@ -151,7 +151,7 @@ export function VideoAnswer({ maxSeconds, onChange }: { maxSeconds: number; onCh
         )}
         <label className="ml-auto text-[12px] text-rt-muted cursor-pointer hover:text-rt-foreground">
           or attach a video file
-          <input type="file" accept="video/*" className="sr-only" onChange={attach} />
+          <input type="file" accept="video/*" className="sr-only" onChange={attach} aria-label="Upload a video instead" />
         </label>
       </div>
       {error && <p className="text-[12.5px] text-rt-destructive">{error}</p>}

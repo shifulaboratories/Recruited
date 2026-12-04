@@ -126,9 +126,9 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
           />
         )}
 
-        <section id="apply" className="card p-5 md:p-7 space-y-4 scroll-mt-6" style={{ boxShadow: "var(--rt-shadow-raised)" }}>
+        <section id="apply" tabIndex={-1} aria-labelledby="apply-heading" className="card p-5 md:p-7 space-y-4 scroll-mt-6 outline-none" style={{ boxShadow: "var(--rt-shadow-raised)" }}>
           <div className="space-y-1">
-            <h2 className="h-page text-[22px]">Apply</h2>
+            <h2 id="apply-heading" className="h-page text-[22px]">Apply</h2>
             {l.open && <p className="text-rt-muted text-[13px]">Most people finish in about ten minutes.</p>}
           </div>
           {l.open ? (

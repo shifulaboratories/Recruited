@@ -18,8 +18,8 @@
   --rt-foreground: oklch(0.21 0.007 265);
   --rt-muted: #626569;
   --rt-muted: oklch(0.505 0.008 265);
-  --rt-faint: #707277;
-  --rt-faint: oklch(0.553 0.008 265);
+  --rt-faint: #6B6D72;
+  --rt-faint: oklch(0.535 0.008 265);
   /* The one accent: links, primary buttons, selection, focus */
   --rt-primary: #0075BA;
   --rt-primary: oklch(0.535 0.15 240);

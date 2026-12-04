@@ -375,7 +375,11 @@ export function PublicForm({
         setErrors(answer.fields ?? {});
         setMessage(answer.fields?._form ?? answer.error ?? "Something went wrong. Try again in a moment.");
         const first = Object.keys(answer.fields ?? {})[0];
-        if (first) document.getElementById(`q-${first}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+        if (first) {
+          document.getElementById(`q-${first}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+          // Focus the field itself, so a screen reader reads the question and its error.
+          setTimeout(() => (document.querySelector(`#q-${first} input:not([type=hidden]), #q-${first} textarea, #q-${first} button`) as HTMLElement | null)?.focus({ preventScroll: true }), 50);
+        }
       }
     } catch {
       setMessage("Couldn't reach the server. Check your connection and try again.");
@@ -473,16 +477,17 @@ export function PublicForm({
       {askIdentity && (
         <div className="grid sm:grid-cols-2 gap-4">
           <Field id="name" label="Full name" required error={errors.name}>
-            <input className="field" name="name" autoComplete="name" />
+            <input className="field" name="name" autoComplete="name" {...fieldProps("name", { required: true, error: errors.name })} />
           </Field>
           <Field id="email" label="Email" required error={errors.email}>
-            <input className="field" name="email" type="email" autoComplete="email" />
+            <input className="field" name="email" type="email" autoComplete="email" {...fieldProps("email", { required: true, error: errors.email })} />
           </Field>
         </div>
       )}
 
       {questions.map((q) => {
         number++;
+        const fp = fieldProps(q.id, { help: q.help, error: errors[q.id], required: q.required });
         return (
           <Field key={q.id} id={q.id} n={number} label={q.label} help={q.help} required={q.required} error={errors[q.id]}>
             {q.type === "task" ? (
@@ -495,6 +500,7 @@ export function PublicForm({
                 )}
                 {q.minutes && <div className="text-xs text-rt-faint">Should take about {q.minutes} minutes. Do it your way; there&apos;s no trick.</div>}
                 <textarea
+                  {...fp}
                   className="field min-h-48"
                   name={q.id}
                   ref={bind(q.id)}
@@ -506,6 +512,7 @@ export function PublicForm({
             ) : q.type === "long_text" ? (
               <>
                 <textarea
+                  {...fp}
                   className="field min-h-32"
                   name={q.id}
                   ref={bind(q.id)}
@@ -514,12 +521,15 @@ export function PublicForm({
                 {q.maxWords && <WordCount n={words[q.id] ?? 0} max={q.maxWords} />}
               </>
             ) : WRITTEN_TYPES.includes(q.type) ? (
-              <input className="field" name={q.id} ref={bind(q.id)} autoComplete="off" />
+              <input {...fp} className="field" name={q.id} ref={bind(q.id)} autoComplete="off" />
             ) : q.type === "video" ? (
-              <VideoAnswer maxSeconds={q.maxSeconds} onChange={(f) => setVideos((v) => ({ ...v, [q.id]: f }))} />
+              <div {...groupProps(q.id, { help: q.help, error: errors[q.id], required: q.required }, false)}>
+                <VideoAnswer maxSeconds={q.maxSeconds} onChange={(f) => setVideos((v) => ({ ...v, [q.id]: f }))} />
+              </div>
             ) : FILE_TYPES.includes(q.type) ? (
               <>
                 <input
+                  {...fp}
                   className="field file:mr-3 file:rounded-md file:border-0 file:bg-rt-subtle file:px-2.5 file:py-1 file:text-rt-foreground file:font-medium"
                   type="file"
                   name={q.id}
@@ -528,19 +538,20 @@ export function PublicForm({
                 <div className="text-xs text-rt-faint">One file, up to 10 MB: {acceptLabel(q.accept)}.</div>
               </>
             ) : q.type === "yes_no" ? (
-              <div className="grid grid-cols-2 gap-2 max-w-xs">
+              <div className="grid grid-cols-2 gap-2 max-w-xs" {...groupProps(q.id, { help: q.help, error: errors[q.id], required: q.required }, true)}>
                 {["Yes", "No"].map((o) => (
                   <Choice key={o} type="radio" name={q.id} value={o} />
                 ))}
               </div>
             ) : q.type === "single_choice" || q.type === "multi_choice" ? (
-              <div className="grid gap-2">
+              <div className="grid gap-2" {...groupProps(q.id, { help: q.help, error: errors[q.id], required: q.required }, q.type === "single_choice")}>
                 {q.options.map((o) => (
                   <Choice key={o} type={q.type === "single_choice" ? "radio" : "checkbox"} name={q.id} value={o} />
                 ))}
               </div>
             ) : (
               <input
+                {...fp}
                 className="field"
                 name={q.id}
                 type={q.type === "email" ? "email" : q.type === "url" ? "url" : q.type === "phone" ? "tel" : "text"}
@@ -563,10 +574,30 @@ export function PublicForm({
         <button className="btn btn-primary h-10 px-5 text-[14px]" disabled={sending}>
           {sending ? "Sending…" : submitLabel}
         </button>
-        {message && <span className="text-rt-destructive text-[13px]">{message}</span>}
+        <span role="status" aria-live="polite" className="text-rt-destructive text-[13px]">
+          {message}
+        </span>
       </div>
     </form>
   );
+}
+
+/** What ties a control to its question: the label it's named by, its hint and error, whether it's required and wrong. */
+function fieldProps(id: string, opts: { help?: string; error?: string; required?: boolean }) {
+  const describedBy = [opts.error ? `q-${id}-error` : "", opts.help ? `q-${id}-help` : ""].filter(Boolean).join(" ");
+  return {
+    id: `f-${id}`,
+    "aria-labelledby": `q-${id}-label`,
+    ...(describedBy ? { "aria-describedby": describedBy } : {}),
+    ...(opts.required ? { "aria-required": true as const } : {}),
+    ...(opts.error ? { "aria-invalid": true as const } : {}),
+  };
+}
+
+/** The same for a set of radios or checkboxes: the group carries the name, each option its own label. */
+function groupProps(id: string, opts: { help?: string; error?: string; required?: boolean }, radio: boolean) {
+  const { id: _id, ...rest } = fieldProps(id, opts);
+  return { role: radio ? "radiogroup" : "group", ...rest };
 }
 
 function WordCount({ n, max }: { n: number; max: number }) {
@@ -604,15 +635,29 @@ function Field({
       <div className="flex gap-2.5">
         {n != null && <span className="font-mono text-[11px] text-rt-faint pt-[3px] tabular">{String(n).padStart(2, "0")}</span>}
         <div className="space-y-0.5">
-          <div className="font-medium text-[14.5px] leading-snug">
+          <div id={`q-${id}-label`} className="font-medium text-[14.5px] leading-snug">
             {label}
-            {required && <span className="text-rt-faint"> *</span>}
+            {required && (
+              <span className="text-rt-faint">
+                {" "}
+                <span aria-hidden="true">*</span>
+                <span className="sr-only">(required)</span>
+              </span>
+            )}
           </div>
-          {help && <div className="text-[12.5px] text-rt-muted">{help}</div>}
+          {help && (
+            <div id={`q-${id}-help`} className="text-[12.5px] text-rt-muted">
+              {help}
+            </div>
+          )}
         </div>
       </div>
       {children}
-      {error && <div className="text-[12.5px] text-rt-destructive">{error}</div>}
+      {error && (
+        <div id={`q-${id}-error`} className="text-[12.5px] text-rt-destructive">
+          {error}
+        </div>
+      )}
     </div>
   );
 }

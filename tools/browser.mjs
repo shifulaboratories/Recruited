@@ -31,6 +31,7 @@ import { createJiti } from "jiti";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { chromium } from "playwright";
+import { AxeBuilder } from "@axe-core/playwright";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dbName = new URL(process.env.DATABASE_URL ?? "postgresql://x/none").pathname.slice(1);
@@ -319,6 +320,41 @@ try {
     await p.goto(`${BASE}/jobs`);
     await p.getByText("How far people get").waitFor();
     await fresh.close();
+  });
+
+  await check("the apply page, with every kind of question, passes axe at WCAG 2.2 AA, and its errors point at their fields", async () => {
+    const all = await jobsData.createJob(owner.id, { title: "Every question", description: "Every kind of question.", status: "OPEN" });
+    await formsData.setApplicationForm(owner.id, all.id, [
+      { id: "short", label: "Short answer", type: "short_text", required: true },
+      { id: "long", label: "Long answer", type: "long_text", required: true, maxWords: 100, help: "A few sentences." },
+      { id: "phone", label: "Phone", type: "phone" },
+      { id: "site", label: "A link", type: "url" },
+      { id: "years", label: "Years of experience", type: "number" },
+      { id: "yes", label: "Can you start this month?", type: "yes_no", required: true, knockout: { accept: ["Yes"] } },
+      { id: "one", label: "Pick one", type: "single_choice", options: ["Mornings", "Evenings"] },
+      { id: "any", label: "Pick any", type: "multi_choice", options: ["Email", "Chat", "Phone"] },
+      { id: "cv", label: "Your CV", type: "file" },
+      { id: "work", label: "A short task", type: "task", brief: "Reply to this customer.", minutes: 15 },
+      { id: "cam", label: "Say hello on camera", type: "video", maxSeconds: 30 },
+    ]);
+    const l = await listingsData.createListing(owner.id, { jobId: all.id, board: "careers", title: "Every question", body: "Every kind of question.", status: "LIVE" });
+    const p = await context.newPage();
+    await p.emulateMedia({ reducedMotion: "reduce" });
+    await p.goto(`${BASE}/apply/${l.slug}`);
+    const scan = async (when) => {
+      const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+      ok(r.violations.length === 0, `${when}: ${r.violations.map((v) => `${v.id} (${v.nodes.length}): ${v.nodes.slice(0, 3).map((n) => `${n.target.join(" ")} [${n.any.map((a) => a.message).join(" ")}]`).join(", ")}`).join("; ")}`);
+    };
+    await scan("on load");
+    await p.click("button:has-text('Send application')");
+    await p.waitForTimeout(500);
+    await scan("after a send with empty required fields");
+    const invalid = await p.$$eval("[aria-invalid=true]", (els) => els.map((e) => ({ id: e.id, by: e.getAttribute("aria-describedby") })));
+    ok(invalid.length > 0, "a send with empty required fields marks nothing invalid");
+    for (const f of invalid) {
+      ok(f.by && (await p.locator(`[id="${f.by.split(" ")[0]}"]`).count()) === 1, `field ${f.id} is invalid without an error it points at`);
+    }
+    await p.close();
   });
 
   await check("no page logged a console error", async () => {

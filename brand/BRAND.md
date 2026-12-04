@@ -44,7 +44,7 @@ Neutrals are Hired's, hue 265, so screenshots of the two products sit together. 
 | `surface` | `#FFFFFF` | `#18191D` | Cards, panels |
 | `foreground` | `#17181C` | `#F3F3F5` | Text, the mark |
 | `muted` | `#626569` | `#96989D` | Labels, `.tools` |
-| `faint` | `#707277` | `#7E8085` | Metadata, timestamps |
+| `faint` | `#6B6D72` | `#7E8085` | Metadata, timestamps |
 | `border` | `#DEE0E2` | `#2C2E31` | Hairlines |
 | `primary` | `#0075BA` | `#3CA9E5` | Links, primary button, focus, selection |
 
