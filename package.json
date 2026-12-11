@@ -19,30 +19,30 @@
   },
   "//": "Everything lives in dependencies on purpose, as in Hired: a host that builds with NODE_ENV=production skips devDependencies, and the build must not fail on a missing compiler. The exceptions are in devDependencies because only the gate uses them and a host never runs them: playwright and axe for the browser tests, and eslint with its plugins for npm run lint.",
   "dependencies": {
-    "@prisma/client": "^6.19.3",
+    "@prisma/client": "^7.10.1",
     "@tailwindcss/postcss": "^4.1.8",
-    "@types/node": "^22.15.21",
-    "@types/react": "^19.1.6",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.1.5",
     "jiti": "^2.7.0",
-    "next": "^15.3.2",
-    "nodemailer": "~10.3.1",
-    "postcss": "^8.5.4",
-    "prisma": "^6.19.3",
+    "next": "^16.5.1",
+    "nodemailer": "~10.6.4",
+    "postcss": "^8.5.34",
+    "prisma": "^7.10.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "tailwindcss": "^4.1.8",
-    "typescript": "^5.8.3",
-    "zod": "^3.25.28"
+    "typescript": "^7.0.2",
+    "zod": "^4.6.7"
   },
   "license": "AGPL-3.0-only",
   "description": "An applicant tracking system you run from a conversation: listings for every board, forms that know how an answer was written, and Claude over MCP.",
   "devDependencies": {
-    "@axe-core/playwright": "^4.10.2",
-    "@next/eslint-plugin-next": "^15.5.29",
-    "eslint": "^9.39.5",
-    "eslint-plugin-react-hooks": "^5.2.0",
-    "playwright": "1.63.0",
-    "typescript-eslint": "^8.74.0"
+    "@axe-core/playwright": "^4.14.1",
+    "@next/eslint-plugin-next": "^16.5.1",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "playwright": "1.65.2",
+    "typescript-eslint": "^8.75.0"
   }
 }
