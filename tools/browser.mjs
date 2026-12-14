@@ -543,6 +543,37 @@ try {
     await ctx.close();
   });
 
+  await check("a pasted profile fills in Add someone by hand, the person lands on their page, and Snooze then Wake set and clear the date", async () => {
+    const ctx = await browser.newContext();
+    const pg = await ctx.newPage();
+    pg.on("console", (m) => {
+      if (m.type() === "error") errors.push(`${pg.url()}: ${m.text()}`);
+    });
+    await pg.goto(`${BASE}/login`);
+    await pg.fill("input[name=email]", email);
+    await pg.fill("input[name=password]", password);
+    await pg.click("button:has-text('Sign in')");
+    await pg.waitForURL("**/jobs");
+    const job = await db.job.findFirst({ where: { archivedAt: null }, orderBy: { createdAt: "asc" } });
+    await pg.goto(`${BASE}/jobs/${job.id}?add=1`);
+    await pg.fill("textarea[name=pasted]", "Rosa Delgado\nSenior Support Lead\nrosa.delgado@example.test · +1 415 555 0134\nlinkedin.com/in/rosadelgado");
+    await pg.getByRole("button", { name: "Fill in from this" }).click();
+    ok((await pg.getByLabel("Full name").inputValue()) === "Rosa Delgado", "the name didn't fill in");
+    ok((await pg.getByLabel("Email").inputValue()) === "rosa.delgado@example.test", "the email didn't fill in");
+    await pg.getByRole("button", { name: "Add them" }).click();
+    await pg.waitForURL(/\/applications\/[^/?]+/);
+    const app = await db.application.findFirst({ where: { candidate: { email: "rosa.delgado@example.test" } }, include: { notes: true } });
+    ok(app && app.jobId === job.id, "the application wasn't made on that job");
+    ok(app.notes.some((n) => n.body.includes("Senior Support Lead")), "the pasted text wasn't kept as a note");
+    await pg.getByLabel("Snooze: keep them off Today for a while").selectOption({ index: 1 });
+    await pg.getByRole("button", { name: "Wake" }).waitFor();
+    ok((await db.application.findUnique({ where: { id: app.id } })).snoozedUntil, "Snooze didn't set a date");
+    await pg.getByRole("button", { name: "Wake" }).click();
+    await pg.getByLabel("Snooze: keep them off Today for a while").waitFor();
+    ok(!(await db.application.findUnique({ where: { id: app.id } })).snoozedUntil, "Wake didn't clear the date");
+    await ctx.close();
+  });
+
   await check("a sign-in renews on use, lapses when idle, and Sign out everywhere else ends the others", async () => {
     const signIn = async () => {
       const ctx = await browser.newContext();
