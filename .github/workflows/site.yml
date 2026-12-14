@@ -1,6 +1,7 @@
 # Publishes the recruited.tools landing page to GitHub Pages, the way Hired's
 # site.yml does. tools/build-site.sh copies site/ and the brand files it uses
-# into _site/. configure-pages creates the Pages site on the first run, so
+# into _site/, and renders the manual (docs/) into /docs/ and the privacy
+# policy into /privacy/ with tools/build-docs.mjs. configure-pages creates the Pages site on the first run, so
 # there's no setting to flip.
 name: Publish the landing page
 
@@ -15,6 +16,8 @@ on:
       - .github/readme/**
       - tools/build-site.sh
       - tools/site-includes.mjs
+      - tools/build-docs.mjs
+      - docs/**
       - .github/workflows/site.yml
   workflow_dispatch:
 
