@@ -392,6 +392,8 @@ model Application {
   requestId      String?   @unique
   /// Questions to ask on the call, written for this applicant: Probe[] (src/lib/probes.ts).
   probes         Json      @default("[]")
+  /// Kept off Today and the daily brief until this time (snooze_applicants). Null when awake.
+  snoozedUntil   DateTime?
   /// An unlisted read-only link to this applicant (/s/<slug>). Null when not shared.
   shareSlug      String?   @unique
   sharedAt       DateTime?
@@ -512,6 +514,10 @@ model Note {
   body          String
   /// "app" or "mcp"
   writtenBy     String   @default("app")
+  /// The person who wrote it (a User id: the owner or a teammate). Null on notes from before it was kept.
+  authorId      String?
+  /// Teammates @mentioned in it (User ids), shown on their Today. Resolved when the note is saved.
+  mentions      String[] @default([])
   createdAt     DateTime @default(now())
 
   user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)

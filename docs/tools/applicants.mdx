@@ -1,6 +1,6 @@
 ---
 title: "Applicants"
-description: "12 tools. Everyone who applied, with their answers and how each written answer arrived."
+description: "13 tools. Everyone who applied, with their answers and how each written answer arrived."
 icon: "users"
 ---
 
@@ -107,11 +107,23 @@ Take applications out of every list and count without deleting anything: a dupli
 | `application_ids` | array of string | yes | The applications' ids, up to 200. |
 | `restore` | boolean |  | true brings archived applications back instead. |
 
+### `snooze_applicants`
+
+**Snooze applicants.** Saves; the same call twice changes nothing more. The owner, recruiters and hiring managers can call it.
+
+Keep applicants off Today and the daily brief until a date, when they're waiting on something outside the process: 'she's travelling until the 20th', 'hold Ben until the budget's approved'. They stay in every list, on their stage, with their tier; booked interviews still show. until null wakes them now. Nothing is sent to anyone.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `application_id` | string |  | The application's id. |
+| `application_ids` | array of string |  | Several applications' ids, up to 200, instead of application_id. |
+| `until` | string or null | yes | When they come back, ISO 8601: a date (2026-12-21, which means that morning in UTC) or a date and time. At most six months ahead. null wakes them. |
+
 ### `add_note`
 
 **Add a note.** Saves. The owner, recruiters and hiring managers can call it.
 
-Add a note to an application: a call summary, a reference, why you moved them. Adds; never replaces.
+Add a note to an application: a call summary, a reference, why you moved them. Adds; never replaces. Writing @ and a teammate's first name ("@Sam can you call her?") mentions them: it shows on their Today. Only teammates who can open this applicant can be mentioned; unmatched lists any @name that matched nobody.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |

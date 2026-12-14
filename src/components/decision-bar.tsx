@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import type { Stage, Tier } from "@prisma/client";
-import { moveStage, restoreTierAction, setTier } from "@/server/actions";
+import { moveStage, restoreTierAction, setTier, snoozeAction } from "@/server/actions";
+import { When } from "@/components/forms";
 import { STAGE_TONE, tierTone } from "@/components/provenance";
 import { useUndo } from "@/components/undo";
+import { useFocusReturn } from "@/components/focus-return";
 import type { Step } from "@/lib/steps";
 
 const TIER_LIST: Tier[] = ["A", "B", "C"];
@@ -38,6 +40,7 @@ export function DecisionBar({
   tierReason,
   tierBy,
   canMessage,
+  snoozedUntil = null,
 }: {
   applicationId: string;
   name: string;
@@ -47,12 +50,15 @@ export function DecisionBar({
   tierReason: string;
   tierBy: string | null;
   canMessage: boolean;
+  snoozedUntil?: string | null;
 }) {
   const [pending, start] = useTransition();
   const [toast, offerUndo] = useUndo();
   const current = steps.find((s) => s.id === stepId);
   const stageBox = useRef<HTMLSelectElement>(null);
   const [help, setHelp] = useState(false);
+  const helpBox = useRef<HTMLDivElement>(null);
+  useFocusReturn(help, helpBox);
   const pickRef = useRef<(t: Tier) => void>(() => {});
 
   function move(to: Step) {
@@ -131,7 +137,7 @@ export function DecisionBar({
         <span className="dot" style={{ ["--tone" as string]: current ? STAGE_TONE[current.stage] : undefined }} aria-hidden="true" />
         <select
           ref={stageBox}
-          className="field h-8 py-0 text-[13px] w-auto"
+          className="field field-sm w-auto"
           aria-label="Move to stage"
           value={stepId}
           disabled={pending}
@@ -147,6 +153,32 @@ export function DecisionBar({
           ))}
         </select>
       </label>
+      {snoozedUntil ? (
+        <span className="flex items-center gap-1.5 text-[12px] text-rt-muted">
+          Snoozed until <When date={snoozedUntil} />
+          <button type="button" className="btn btn-quiet text-xs" disabled={pending} onClick={() => start(() => snoozeAction(applicationId, 0))}>
+            Wake
+          </button>
+        </span>
+      ) : (
+        <select
+          className="field field-sm w-auto text-rt-muted"
+          aria-label="Snooze: keep them off Today for a while"
+          title="Keep them off Today and the brief until then. Nothing changes otherwise, and nobody is told."
+          value=""
+          disabled={pending}
+          onChange={(e) => {
+            const days = Number(e.target.value);
+            if (days) start(() => snoozeAction(applicationId, days));
+          }}
+        >
+          <option value="">Snooze…</option>
+          <option value="1">Until tomorrow</option>
+          <option value="3">For 3 days</option>
+          <option value="7">For a week</option>
+          <option value="14">For two weeks</option>
+        </select>
+      )}
       <span className="flex-1" />
       <nav aria-label="Jump to" className="flex items-center gap-1">
         {canMessage && (
@@ -162,7 +194,7 @@ export function DecisionBar({
         </button>
       </nav>
       {help && (
-        <div role="dialog" aria-label="Keyboard shortcuts" className="card absolute right-2 top-full mt-2 w-72 p-4 shadow-[var(--rt-shadow-raised)] text-[13px]">
+        <div ref={helpBox} tabIndex={-1} role="dialog" aria-label="Keyboard shortcuts" className="card absolute right-2 top-full mt-2 w-72 p-4 shadow-[var(--rt-shadow-raised)] text-[13px] outline-none">
           <dl className="space-y-1.5">
             {KEYS.map(([k, what]) => (
               <div key={k} className="flex items-center gap-3">

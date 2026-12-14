@@ -55,6 +55,7 @@ export const SCOPED_TOOLS: Record<"HIRING_MANAGER" | "INTERVIEWER", readonly str
     "read_upload",
     "set_tier",
     "move_stage",
+    "snooze_applicants",
     "add_note",
     "save_probes",
     "schedule_interview",
