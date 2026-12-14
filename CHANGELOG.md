@@ -7,6 +7,15 @@ says so.
 
 ## Unreleased
 
+- Interview invites carry a calendar file when they're sent from your mailbox, so the
+  applicant's mail app offers to add the time. When an applicant picks a time on their
+  booking link they get a confirmation with the same invite (while receipts are on),
+  and the booking page lets them download it. Each interview with a time has an Add to
+  calendar link for your team.
+- Reminders: turn them on under Settings, Mailbox (or `set_mailbox` with `reminders`)
+  and each applicant gets one email the day before an interview with a time. It repeats
+  the agreed time and place in their own time zone and adds nothing else. Off by
+  default.
 - Message templates: save the wording you send again and again (a rejection, a
   screening invite) under Settings, Templates, or by telling Claude "save this as my
   rejection". Draft from one on an applicant's page, from the bar on Applicants, or

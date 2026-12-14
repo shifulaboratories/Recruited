@@ -319,6 +319,8 @@ model Candidate {
   name      String
   email     String
   phone     String   @default("")
+  /// Their time zone as their browser said it when they applied or booked (IANA, e.g. Asia/Manila). Empty when unknown.
+  timeZone  String   @default("")
   /// Free-form links: LinkedIn, portfolio, a published Hired resume.
   links     String[] @default([])
   sample    Boolean  @default(false)
@@ -514,6 +516,10 @@ enum MessageKind {
   REJECTION
   OFFER
   OTHER
+  /// The applicant picked a time on their booking link: a receipt for that, with the invite.
+  CONFIRMATION
+  /// The day before an interview, sent only when the owner turned reminders on.
+  REMINDER
 }
 
 enum MessageStatus {
@@ -543,12 +549,15 @@ model Message {
   /// How many times Recruited tried to send it from the mailbox by itself. Only
   /// receipts are retried, three tries at most, by the background loop.
   attempts      Int           @default(0)
+  /// The interview it's about. When it has a time, sending from the mailbox attaches a calendar invite.
+  interviewId   String?
   sentAt        DateTime?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
   user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  interview   Interview?  @relation(fields: [interviewId], references: [id], onDelete: SetNull)
 
   @@index([userId, applicationId])
   @@index([userId, status])
@@ -584,6 +593,8 @@ model Interview {
   /// The applicant's booking link (/book/<token>) while slots are on offer.
   bookToken     String?         @unique
   status        InterviewStatus @default(SCHEDULED)
+  /// The time the applicant was last reminded of. A new time means a new reminder.
+  remindedFor   DateTime?
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
 
@@ -591,6 +602,7 @@ model Interview {
   application Application     @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   links       ScorecardLink[]
   scorecards  Scorecard[]
+  messages    Message[]
 
   @@index([userId, scheduledAt])
   @@index([userId, applicationId])
@@ -734,6 +746,8 @@ model Mailbox {
   /// Empty means the built-in wording.
   receiptSubject String    @default("")
   receiptBody    String    @default("")
+  /// Remind each applicant by email the day before an interview that has a time. Off until the owner turns it on.
+  reminderOn     Boolean   @default(false)
   /// This instance's address as the person saw it when they last saved these
   /// settings, for links inside mail. Never taken from an applicant's request,
   /// whose Host header they control.

@@ -403,6 +403,11 @@ export default async function ApplicationPage({ params, searchParams }: { params
                 </span>
               )}
             </div>
+            {iv.scheduledAt && iv.status === "SCHEDULED" && (
+              <a className="text-xs link" href={`/files/interview/${iv.id}`} download>
+                Add to your calendar
+              </a>
+            )}
             {iv.location && (
               <div className="text-xs">
                 {/^https?:\/\//.test(iv.location) ? (
@@ -698,6 +703,9 @@ export default async function ApplicationPage({ params, searchParams }: { params
                 </span>
               </div>
               {draft && m.sendError && <p className="text-xs text-rt-destructive">Didn&apos;t send: {m.sendError}</p>}
+              {m.interviewId && (draft ? mail.connected : m.sentVia === "mailbox") && (
+                <p className="text-[11.5px] text-rt-faint">{draft ? "Sent from here, it carries a calendar invite for the interview." : "Went with a calendar invite."}</p>
+              )}
               {m.subject && <div className="font-medium">{m.subject}</div>}
               <div className="whitespace-pre-wrap text-rt-muted">{m.body}</div>
               {draft && mail.connected && (

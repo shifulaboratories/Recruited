@@ -6,8 +6,10 @@
 export const MESSAGE_KINDS = ["SCREENING_INVITE", "INTERVIEW_INVITE", "REJECTION", "OFFER", "OTHER"] as const;
 export type MessageKindName = (typeof MESSAGE_KINDS)[number];
 
-export const KIND_LABEL: Record<MessageKindName | "RECEIPT", string> = {
+export const KIND_LABEL: Record<MessageKindName | "RECEIPT" | "CONFIRMATION" | "REMINDER", string> = {
   RECEIPT: "Receipt",
+  CONFIRMATION: "Booking confirmation",
+  REMINDER: "Reminder",
   SCREENING_INVITE: "Screening invite",
   INTERVIEW_INVITE: "Interview invite",
   REJECTION: "Rejection",
@@ -28,6 +30,7 @@ export const KIND_GUIDANCE: Record<MessageKindName, string[]> = {
     "Use the scheduled interview from prep_message for the time, format, length, link and who they'll meet. Where it has a bookingLink instead of a time, give them that link to pick a time themselves. Never invent a time.",
     "Give the time with its time zone, and the applicant's own if you know it.",
     "Say what, if anything, to prepare.",
+    "When it's sent from the connected mailbox, a calendar invite for the interview goes with it; save_message takes interview_id when they have more than one round coming.",
   ],
   REJECTION: [
     "Short and kind: thank them, say plainly you're not moving forward, wish them well.",
@@ -76,12 +79,21 @@ You can see where it stands at any time here: {status_link}
  * whole, so a receipt with no status link doesn't end in "here: ".
  */
 export function renderReceipt(template: string, vars: Record<(typeof RECEIPT_PLACEHOLDERS)[number], string>): string {
-  const known = (key: string): key is keyof typeof vars => (RECEIPT_PLACEHOLDERS as readonly string[]).includes(key);
+  return renderPlaceholders(template, vars);
+}
+
+/**
+ * The same for any set of placeholders: each key of vars is filled, a line
+ * whose known placeholder is empty is dropped, and an unknown one is left as
+ * it is.
+ */
+export function renderPlaceholders(template: string, vars: Record<string, string>): string {
+  const known = (key: string) => Object.prototype.hasOwnProperty.call(vars, key);
   return template
     .split("\n")
     .filter((line) => ![...line.matchAll(/\{(\w+)\}/g)].some(([, key]) => known(key) && !vars[key]))
     .join("\n")
-    .replace(/\{(\w+)\}/g, (whole, key: string) => ((RECEIPT_PLACEHOLDERS as readonly string[]).includes(key) ? vars[key as keyof typeof vars] : whole))
+    .replace(/\{(\w+)\}/g, (whole, key: string) => (known(key) ? vars[key] : whole))
     .replace(/ +([.,])/g, "$1")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -159,3 +171,38 @@ We're grateful you considered {company}, and we wish you well.
 {sender}`,
   },
 ];
+
+/**
+ * The booking confirmation: sent when an applicant picks a time on their
+ * booking link, like the receipt (and only while receipts are on), because it
+ * states what they just did and promises nothing new. The calendar invite goes
+ * with it.
+ */
+export const CONFIRMATION_SUBJECT = "Confirmed: {title} for {job}";
+export const CONFIRMATION_BODY = `Hi {first_name},
+
+You're booked for {title} on {when}.
+
+Where: {where}
+With: {with}
+
+The calendar invite is attached. If you need to change the time, reply to this email.
+
+{sender}`;
+
+/**
+ * The reminder the day before an interview. It goes out by itself only after
+ * the owner turned reminders on, which is their yes to every one; it repeats
+ * the time and place already agreed and adds nothing.
+ */
+export const REMINDER_SUBJECT = "Tomorrow: {title} for {job}";
+export const REMINDER_BODY = `Hi {first_name},
+
+A reminder that {title} for {job} at {company} is on {when}.
+
+Where: {where}
+With: {with}
+
+If something has come up, reply to this email.
+
+{sender}`;

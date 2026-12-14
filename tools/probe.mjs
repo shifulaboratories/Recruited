@@ -68,6 +68,7 @@ const scheduledData = await load("data/scheduled.ts");
 const transferData = await load("data/transfer.ts");
 const sampleData = await load("data/sample.ts");
 const reportsData = await load("data/reports.ts");
+const interviewsData = await load("data/interviews.ts");
 const twoFactorData = await load("data/two-factor.ts");
 const totp = await load("totp.ts");
 const authLib = await load("auth.ts");
@@ -572,14 +573,68 @@ try {
     await db.message.update({ where: { id: held.id }, data: { status: "SENT" } });
   });
 
+  await check("an interview invite carries a calendar file, a booked time gets a confirmation, and reminders go only when turned on", async () => {
+    const hours = (n) => new Date(Date.now() + n * 3600_000).toISOString();
+    const r = await publicData.submitApplication(slug, { ...payload("Ivy Invite", `ivy-${stamp}@probe.invalid`, "Yes"), timeZone: "Asia/Manila" });
+    ok((await db.candidate.findFirst({ where: { email: `ivy-${stamp}@probe.invalid` } })).timeZone === "Asia/Manila", "the apply page's time zone wasn't kept");
+    const iv = await call("schedule_interview", a, { application_id: r.applicationId, title: "Screening call", scheduled_at: hours(72), duration_min: 30, location: "https://meet.example/probe" });
+    const ivId = iv.id ?? iv.interview?.id;
+    const draft = await call("save_message", a, { application_id: r.applicationId, kind: "INTERVIEW_INVITE", subject: "Let's talk", body: "Hi Ivy, see you then." });
+    ok(draft.interviewId === ivId, `the invite wasn't tied to the one upcoming interview: ${draft.interviewId}`);
+    const before = smtp.received.length;
+    await call("send_message", a, { message_id: draft.id });
+    const mail = smtp.received.at(-1).data;
+    ok(smtp.received.length === before + 1 && /text\/calendar/i.test(mail) && /method=REQUEST/i.test(mail), "the invite went without a calendar file");
+    const other = await publicData.submitApplication(slug, payload("Oz Other", `oz-${stamp}@probe.invalid`, "Yes"));
+    await refuses(call("save_message", a, { application_id: other.applicationId, kind: "INTERVIEW_INVITE", body: "x", interview_id: ivId }), /isn't this applicant's/);
+    // The team's calendar file, and only for this workspace.
+    ok(/BEGIN:VCALENDAR[\s\S]*DTSTART:/.test(await interviewsData.interviewCalendar(a.id, ivId)), "the team's calendar file is missing");
+    ok((await interviewsData.interviewCalendar(b.id, ivId)) === null, "another workspace gets A's calendar file");
+
+    // Booking: the applicant picks, gets a confirmation with the invite, and can download the file.
+    const second = await call("schedule_interview", a, { application_id: r.applicationId, title: "Final with the founder", offer_times: [hours(30), hours(40)] });
+    const booking = await db.interview.findFirst({ where: { applicationId: r.applicationId, round: 2 } });
+    ok((await publicData.bookingIcs(booking.bookToken)) === null, "a calendar file before a time was picked");
+    const booked = await publicData.bookSlot(booking.bookToken, booking.slots[0].toISOString(), "Europe/Madrid");
+    ok(booked.interviewId === booking.id && booked.userId === a.id, "bookSlot didn't say which interview");
+    ok((await db.candidate.findFirst({ where: { email: `ivy-${stamp}@probe.invalid` } })).timeZone === "Europe/Madrid", "the booking's time zone wasn't kept");
+    const sentBefore = smtp.received.length;
+    await mailboxData.sendBookingConfirmation(a.id, booking.id);
+    await mailboxData.sendBookingConfirmation(a.id, booking.id);
+    ok(smtp.received.length === sentBefore + 1, `the confirmation went ${smtp.received.length - sentBefore} times`);
+    ok(/text\/calendar/i.test(smtp.received.at(-1).data) && /Europe\/Madrid/.test(smtp.received.at(-1).data), "the confirmation has no invite, or isn't in their time zone");
+    ok(/DTSTART:/.test(await publicData.bookingIcs(booking.bookToken)), "the applicant can't download the booked time");
+    ok(second && true);
+
+    // Reminders: off by default, then once per time, then again for a new time.
+    await db.interview.update({ where: { id: ivId }, data: { scheduledAt: new Date(hours(10)) } });
+    const count = () => db.message.count({ where: { interviewId: ivId, kind: "REMINDER" } });
+    await mailboxData.sendReminders();
+    ok((await count()) === 0, "a reminder went while reminders were off");
+    const on = await call("set_mailbox", a, { reminders: true });
+    ok(on.remindersOn === true, "set_mailbox didn't turn reminders on");
+    await mailboxData.sendReminders();
+    await mailboxData.sendReminders();
+    ok((await count()) === 1, `reminders sent ${await count()} for one time`);
+    const reminder = await db.message.findFirst({ where: { interviewId: ivId, kind: "REMINDER" } });
+    ok(reminder.status === "SENT" && /Tomorrow/.test(reminder.subject) && /Manila|Madrid/.test(reminder.body), `the reminder: ${reminder.status} ${reminder.body}`);
+    await db.interview.update({ where: { id: ivId }, data: { scheduledAt: new Date(hours(12)) } });
+    await mailboxData.sendReminders();
+    ok((await count()) === 2, "a new time wasn't reminded");
+    await db.interview.update({ where: { id: ivId }, data: { scheduledAt: new Date(hours(1)) } });
+    await mailboxData.sendReminders();
+    ok((await count()) === 2, "an interview an hour away was reminded");
+    await call("set_mailbox", a, { reminders: false });
+  });
+
   await check("the background loop runs each job once per period, however often it ticks", async () => {
     await db.setting.deleteMany({ where: { key: { startsWith: "loop." } } });
     const now = new Date();
     const first = await scheduledData.runDue(now);
-    ok("retention" in first && "receipts" in first && "prune" in first, `the first tick ran ${Object.keys(first)}`);
+    ok("retention" in first && "receipts" in first && "reminders" in first && "prune" in first, `the first tick ran ${Object.keys(first)}`);
     ok(Object.keys(await scheduledData.runDue(new Date(now.getTime() + 60_000))).length === 0, "a tick a minute later ran something again");
     const later = await scheduledData.runDue(new Date(now.getTime() + 16 * 60_000));
-    ok(Object.keys(later).join() === "receipts,alerts", `sixteen minutes later it ran ${Object.keys(later)}`);
+    ok(Object.keys(later).join() === "receipts,alerts,reminders", `sixteen minutes later it ran ${Object.keys(later)}`);
     await db.setting.deleteMany({ where: { key: { startsWith: "loop." } } });
     ok(systemData.newerThan("0.10.0", "0.9.9") && !systemData.newerThan("0.2.0", "0.2.0") && !systemData.newerThan("junk", "0.1.0"), "release versions compare wrong");
   });

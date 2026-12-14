@@ -73,10 +73,10 @@ const ORDER = [
   "Answer",
   "Upload",
   "Note",
-  "Message",
   "Interview",
   "Scorecard",
   "ScorecardLink",
+  "Message",
   "Offer",
   "Reference",
   "StageChange",
@@ -93,7 +93,7 @@ const REFS: Partial<Record<Model, Record<string, Model>>> = {
   Answer: { submissionId: "Submission" },
   Upload: { answerId: "Answer" },
   Note: { applicationId: "Application" },
-  Message: { applicationId: "Application" },
+  Message: { applicationId: "Application", interviewId: "Interview" },
   Interview: { applicationId: "Application" },
   Scorecard: { interviewId: "Interview" },
   ScorecardLink: { interviewId: "Interview", scorecardId: "Scorecard" },
@@ -281,7 +281,7 @@ export async function importWorkspace(userId: string, doc: unknown, opts: { dryR
         if (old === null || old === undefined) continue;
         const mapped = ids[target].get(String(old));
         if (mapped) row[field] = mapped;
-        else if (field === "listingId" || field === "scorecardId") row[field] = null;
+        else if (field === "listingId" || field === "scorecardId" || field === "interviewId") row[field] = null;
         else orphan = true;
       }
       if (orphan) continue;

@@ -4,6 +4,7 @@ import { MAX_TOTAL_BYTES } from "@/lib/files";
 import { clientAddress, overLimit, TOO_MANY, type Route } from "@/lib/data/ratelimit";
 import { NOT_CONFIRMED, passesTurnstile } from "@/lib/turnstile";
 import { recordError } from "@/lib/data/system";
+import { validTimeZone } from "@/lib/ics";
 
 /**
  * Read a public form post defensively and turn errors into JSON the form can
@@ -60,6 +61,7 @@ export async function handlePublicSubmit(request: Request, route: Route, target:
     durationMs: Number(raw.durationMs) || 0,
     files,
     requestId: typeof raw.requestId === "string" && /^[A-Za-z0-9-]{8,64}$/.test(raw.requestId) ? raw.requestId : undefined,
+    timeZone: validTimeZone(raw.timeZone) || undefined,
   };
   try {
     await run(payload);

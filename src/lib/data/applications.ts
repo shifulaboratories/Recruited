@@ -382,6 +382,8 @@ export async function getApplication(userId: string, applicationId: string, opts
       writtenBy: m.writtenBy,
       sentVia: m.sentVia,
       sendError: m.sendError,
+      /** The interview it's about; sent from the mailbox, it carried the calendar invite. */
+      interviewId: m.interviewId,
       createdAt: m.createdAt,
       sentAt: m.sentAt,
     })),

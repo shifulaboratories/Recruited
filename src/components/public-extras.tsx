@@ -91,7 +91,7 @@ export function BookingPicker({ token, slots, durationMin }: { token: string; sl
     if (!pick) return;
     setBusy(true);
     setError("");
-    const r = await post(`/api/book/${encodeURIComponent(token)}`, { slot: pick });
+    const r = await post(`/api/book/${encodeURIComponent(token)}`, { slot: pick, timeZone: tz ?? "" });
     setBusy(false);
     if (r.ok) return setBooked(r.scheduledAt ?? pick);
     setError(r.error ?? "That didn't go through. Try again.");
@@ -103,8 +103,11 @@ export function BookingPicker({ token, slots, durationMin }: { token: string; sl
         <p className="text-[20px] font-semibold">You&apos;re booked.</p>
         <p className="text-rt-muted">
           {day(booked)}, {time(booked)}
-          {tz ? ` (${tz.replace(/_/g, " ")})` : ""}. Watch your email for the details.
+          {tz ? ` (${tz.replace(/_/g, " ")})` : ""}.
         </p>
+        <a className="btn" href={`/api/book/${encodeURIComponent(token)}`} download>
+          Add it to your calendar
+        </a>
       </div>
     );
 

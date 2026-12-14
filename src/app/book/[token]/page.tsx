@@ -35,7 +35,12 @@ export default async function BookingPage({ params }: { params: Promise<{ token:
       </header>
       <section className="card p-5 md:p-7" style={{ boxShadow: "var(--rt-shadow-raised)" }}>
         {b.booked ? (
-          <p className="text-rt-muted">You&apos;ve already picked a time. If you need to change it, reply to the email you got this link in.</p>
+          <div className="space-y-3">
+            <p className="text-rt-muted">You&apos;ve already picked a time. If you need to change it, reply to the email you got this link in.</p>
+            <a className="btn" href={`/api/book/${encodeURIComponent(token)}`} download>
+              Add it to your calendar
+            </a>
+          </div>
         ) : (
           <BookingPicker token={token} slots={b.slots} durationMin={b.durationMin} />
         )}
