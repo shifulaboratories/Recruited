@@ -7,6 +7,9 @@ says so.
 
 ## Unreleased
 
+- A voluntary demographics survey for US roles, offered after applying and kept apart
+  from the application. Only the owner sees it, and only as counts
+  (`demographics_report`), with groups under five hidden.
 - Apply pages in Spanish or Filipino: a listing's `language` sets the page's own
   wording, privacy notice and field errors. Answers are stored as before.
 - A question bank: add a question from your other jobs' forms when you edit a form, or

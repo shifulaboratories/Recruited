@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { publicApplicantStatus } from "@/lib/data/public";
+import { publicApplicantStatus, publicSurvey } from "@/lib/data/public";
+import { SURVEY, SURVEY_INTRO } from "@/lib/demographics";
 import { STATUS_COPY, type PublicStatus } from "@/lib/applicant-status";
 import { Lockup } from "@/components/brand";
 
@@ -19,11 +20,12 @@ const ERRORS: Record<string, string> = {
   server: "Something went wrong on our side. Try again in a moment.",
 };
 
-export default async function StatusPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ e?: string; withdrawn?: string }> }) {
+export default async function StatusPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ e?: string; withdrawn?: string; survey?: string }> }) {
   const { token } = await params;
   const query = await searchParams;
   const s = await publicApplicantStatus(token);
   if (!s) notFound();
+  const survey = await publicSurvey(token);
   const at = STEPS.indexOf(s.status);
   const copy = s.withdrawnAt
     ? { title: "Withdrawn", text: "You withdrew this application. The team can see that, and nothing more is needed from you. Thank you for your time." }
@@ -98,6 +100,32 @@ export default async function StatusPage({ params, searchParams }: { params: Pro
             <button className="btn">Yes, withdraw</button>
           </form>
         </details>
+      )}
+
+      {survey && (
+        <section id="survey" className="card p-5 md:p-6 space-y-3 scroll-mt-6" aria-labelledby="survey-heading">
+          <h2 id="survey-heading" className="h-section">
+            A voluntary survey
+          </h2>
+          {survey.answered || query.survey ? (
+            <p className="text-rt-muted text-[13.5px]">Thank you. Your answers are counted with everyone else&apos;s, apart from your application.</p>
+          ) : (
+            <form method="post" action={`/api/status/${encodeURIComponent(token)}/survey`} className="space-y-4">
+              <p className="text-rt-muted text-[13px]">{SURVEY_INTRO}</p>
+              {SURVEY.map((q) => (
+                <fieldset key={q.key} className="space-y-1.5">
+                  <legend className="font-medium text-[14px]">{q.label}</legend>
+                  {q.options.map((o) => (
+                    <label key={o.value} className="flex items-center gap-2 text-[13.5px]">
+                      <input type="radio" name={q.key} value={o.value} className="accent-[var(--rt-primary)]" /> {o.label}
+                    </label>
+                  ))}
+                </fieldset>
+              ))}
+              <button className="btn btn-primary">Send my answers</button>
+            </form>
+          )}
+        </section>
       )}
 
       <p className="text-xs text-rt-faint text-center">This page is only for you. Anyone with its address can see it, so keep the link to yourself.</p>

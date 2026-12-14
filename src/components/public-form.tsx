@@ -257,6 +257,7 @@ export function PublicForm({
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   const [done, setDone] = useState(false);
+  const [survey, setSurvey] = useState<string | null>(null);
   const [words, setWords] = useState<Record<string, number>>({});
   const [videos, setVideos] = useState<Record<string, File | null>>({});
   const [filled, setFilled] = useState(0);
@@ -382,6 +383,7 @@ export function PublicForm({
       const answer = await res.json().catch(() => ({}));
       if (res.ok) {
         clearDraft(endpoint);
+        if (typeof answer.survey === "string" && answer.survey.startsWith("/status/")) setSurvey(answer.survey);
         setDone(true);
         window.scrollTo({ top: 0, behavior: "smooth" });
       } else {
@@ -429,6 +431,15 @@ export function PublicForm({
             ))}
           </ol>
         </div>
+        {survey && (
+          <p className="text-[12.5px] text-rt-muted max-w-md mx-auto">
+            {company || "The company"} also asks a short, voluntary demographics survey, kept apart from your application.{" "}
+            <a className="underline" href={survey}>
+              Answer it, or skip it
+            </a>
+            .
+          </p>
+        )}
         {company && <p className="text-xs text-rt-faint">{t.thanksForTime} {company}</p>}
       </div>
     );

@@ -5,9 +5,10 @@ import { screeningPath, stageChanges, upsertCandidate } from "@/lib/data/applica
 import { failedKnockouts, FILE_TYPES, readQuestions, validateAnswer, WRITTEN_TYPES, type FormQuestion } from "@/lib/forms";
 import { classifyOrigin, readTelemetry, styleSignals } from "@/lib/provenance";
 import { secret } from "@/lib/ids";
-import { publicStatusOf } from "@/lib/applicant-status";
+import { publicStatusOf, statusPath } from "@/lib/applicant-status";
 import { privacyNoticeIn } from "@/lib/privacy";
 import { asLang } from "@/lib/apply-i18n";
+import { cleanSurvey } from "@/lib/demographics";
 import { addScorecard, bookingCalendar } from "@/lib/data/interviews";
 import { notify, notifyMoves } from "@/lib/data/notify";
 import { checkReferenceAnswers, REFERENCE_QUESTIONS } from "@/lib/references";
@@ -384,6 +385,43 @@ export async function withdrawApplication(token: string) {
   ]);
   notifyMoves(app.userId, [{ id: app.id, from: app.stage, to: "REJECTED" }]);
   return { ok: true };
+}
+
+/**
+ * The voluntary demographics survey on the applicant's status page, when their
+ * job offers it. Says only whether it's open and whether it's been answered;
+ * never what was answered.
+ */
+export async function publicSurvey(token: string) {
+  if (!token || token.length > 200) return null;
+  const app = await db.application.findFirst({
+    where: { screenToken: token, archivedAt: null, job: { archivedAt: null } },
+    select: { job: { select: { demographicsSurvey: true } }, demographics: { select: { id: true } } },
+  });
+  if (!app || !app.job.demographicsSurvey) return null;
+  return { answered: !!app.demographics };
+}
+
+/** Save the applicant's survey answers, once. Unknown values count as skipped. Nothing about it reaches their application. */
+export async function answerSurvey(token: string, raw: Record<string, unknown>) {
+  if (!token || token.length > 200) throw new UserError("This link isn't valid.");
+  const app = await db.application.findFirst({
+    where: { screenToken: token, archivedAt: null, job: { archivedAt: null } },
+    select: { id: true, userId: true, jobId: true, job: { select: { demographicsSurvey: true } } },
+  });
+  if (!app || !app.job.demographicsSurvey) throw new UserError("This link isn't valid.");
+  try {
+    await db.demographicAnswer.create({ data: { userId: app.userId, applicationId: app.id, jobId: app.jobId, ...cleanSurvey(raw) } });
+  } catch (e) {
+    if ((e as { code?: string })?.code !== "P2002") throw e;
+  }
+  return { ok: true };
+}
+
+/** Where the survey is, for the thank-you screen right after applying: their status page. Null when the job doesn't offer it. */
+export async function surveyLink(applicationId: string) {
+  const a = await db.application.findUnique({ where: { id: applicationId }, select: { screenToken: true, job: { select: { demographicsSurvey: true } } } });
+  return a?.job.demographicsSurvey ? `${statusPath(a.screenToken)}#survey` : null;
 }
 
 export async function publicScreening(formSlug: string, token: string) {

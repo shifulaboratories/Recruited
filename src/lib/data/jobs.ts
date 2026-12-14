@@ -33,6 +33,8 @@ export type JobInput = {
   status?: JobStatus;
   /** Always hiring: a hire doesn't fill it. */
   evergreen?: boolean;
+  /** Offer the voluntary demographics survey after applying (US roles). */
+  demographicsSurvey?: boolean;
 };
 
 function check(input: JobInput) {
@@ -67,6 +69,7 @@ export async function createJob(userId: string, input: JobInput & { title: strin
       afterApply: input.afterApply ?? "",
       status: input.status ?? "DRAFT",
       evergreen: input.evergreen ?? false,
+      demographicsSurvey: input.demographicsSurvey ?? false,
       closedAt: input.status === "CLOSED" ? new Date() : null,
     },
   });
@@ -118,6 +121,7 @@ export async function duplicateJob(userId: string, jobId: string, input: JobInpu
         afterApply: input.afterApply ?? from.afterApply,
         steps: from.steps ?? [],
         evergreen: input.evergreen ?? from.evergreen,
+        demographicsSurvey: input.demographicsSurvey ?? from.demographicsSurvey,
         status: "DRAFT",
       },
     });

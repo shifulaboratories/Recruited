@@ -2,6 +2,7 @@ import type { JobStatus, ListingStatus, Stage, Tier, User } from "@prisma/client
 import * as jobs from "@/lib/data/jobs";
 import * as listings from "@/lib/data/listings";
 import * as forms from "@/lib/data/forms";
+import * as demographics from "@/lib/data/demographics";
 import { LANGUAGES } from "@/lib/apply-i18n";
 import * as applications from "@/lib/data/applications";
 import * as uploads from "@/lib/data/uploads";
@@ -168,6 +169,7 @@ const JOB_FIELDS = {
     "What makes an A, B or C applicant for this role, in the person's own words: 'A has run a support inbox solo and writes clear, warm replies'. rank_applicants follows it. Ask for it rather than inventing one.",
   ),
   evergreen: bool("Always hiring (a support pool, a role you fill again and again): a hire doesn't fill it, and its hire handoff doesn't ask to close it or tell the others. Only when the person says so."),
+  demographics_survey: bool("Offer applicants the voluntary demographics survey (US EEO categories) on their status page after they apply. For US roles, and only when the person asks; answers are only ever counted, in demographics_report."),
   after_apply: str(
     "What happens after someone applies, one step per line, up to six: 'We reply within three working days', 'A 30-minute written task', 'A call with the founder'. Shown on the thank-you screen. Only steps the person has told you; ask rather than invent a timeline.",
   ),
@@ -189,6 +191,7 @@ function jobInput(args: Json): jobs.JobInput {
     afterApply: s(args, "after_apply"),
     status: s(args, "status") as JobStatus | undefined,
     evergreen: typeof args.evergreen === "boolean" ? args.evergreen : undefined,
+    demographicsSurvey: typeof args.demographics_survey === "boolean" ? args.demographics_survey : undefined,
   };
 }
 
@@ -455,6 +458,17 @@ export const TOOLS: McpTool[] = [
     inputSchema: object({ job_id: str("The job's id.") }, ["job_id"]),
     annotations: READ,
     handler: async (args, ctx) => listings.listingReport(ctx.userId, need(args, "job_id")),
+  },
+  {
+    name: "demographics_report",
+    title: "Demographics survey counts",
+    description:
+      "Counts from the voluntary demographics survey (US EEO categories: gender, race or ethnicity, veteran status, disability), for one job or every job that offers it: how many chose each answer among those who answered, those who reached an interview, and those hired. " +
+      "Any group under five shows as 'fewer than 5'. Reach for it only when the person asks how fair their hiring looks or for EEO numbers. It never says who answered what, and nothing else does: never guess at or mention an applicant's answers. " +
+      "Turn the survey on for a US job with update_job demographics_survey true, only when the person asks.",
+    inputSchema: object({ job_id: str("One job. Leave out for every job that offers the survey.") }),
+    annotations: READ,
+    handler: async (args, ctx) => demographics.demographicsReport(ctx.userId, s(args, "job_id")),
   },
   {
     name: "hiring_report",

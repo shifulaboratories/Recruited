@@ -12,7 +12,7 @@ import { BOARDS, boardByKey, renderListing, toHtml } from "@/lib/boards";
 import { readQuestions } from "@/lib/forms";
 import { questionBank } from "@/lib/data/forms";
 import { isBlind, maskedName } from "@/lib/blind";
-import { addFromPoolAction, closeOutAction, createListingAction, duplicateJobAction, markListingPosted, setEvergreen, setJobStatus, setListingStatus } from "@/server/actions";
+import { addFromPoolAction, closeOutAction, createListingAction, duplicateJobAction, markListingPosted, setDemographicsSurvey, setEvergreen, setJobStatus, setListingStatus } from "@/server/actions";
 import { closeOutJob, DEFAULT_CLOSEOUT } from "@/lib/data/closeout";
 import { ActionForm, AskClaude, CopyButton } from "@/components/forms";
 import { EditableForm } from "@/components/form-editor";
@@ -89,6 +89,18 @@ export default async function JobPage({ params, searchParams }: { params: Promis
                 <form action={setEvergreen.bind(null, job.id, !job.evergreen)}>
                   <button className="btn" title={job.evergreen ? "A hire will suggest closing the job and telling everyone else" : "For a role you fill again and again: a hire doesn't fill it"}>
                     {job.evergreen ? "Stop always hiring" : "Always hiring"}
+                  </button>
+                </form>
+                <form action={setDemographicsSurvey.bind(null, job.id, !job.demographicsSurvey)}>
+                  <button
+                    className="btn"
+                    title={
+                      job.demographicsSurvey
+                        ? "Stop offering the voluntary survey; answers already given stay counted"
+                        : "For US roles: after applying, offer a voluntary demographics survey that reviewers never see; only counts are reported"
+                    }
+                  >
+                    {job.demographicsSurvey ? "Stop the voluntary survey" : "Voluntary survey"}
                   </button>
                 </form>
               </div>

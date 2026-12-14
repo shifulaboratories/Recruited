@@ -125,3 +125,9 @@ Blind review, on Applicants and on each applicant's page, swaps every name on th
 
 A listing can show its apply page's own wording in Spanish or Filipino: the buttons, the progress line, the notice about what the form records, the privacy notice, the thank-you screen and the errors a field can show. Ask Claude to write the listing in Spanish (`create_listing` or `update_listing` with `language` set to `es`, or `fil` for Filipino) and write its title, body and questions in that language too; Recruited doesn't translate what you write. Answers are kept the same way in every language, so a yes-or-no must-have works on a Spanish page exactly as on an English one. The pay line, the receipt email and the page that explains what the form records stay in English for now.
 
+## The voluntary demographics survey
+
+For US roles you can offer applicants a short demographics survey (the EEO categories: gender, race or ethnicity, veteran status and disability). Turn it on with Voluntary survey on the job's page, or ask Claude (`update_job` with `demographics_survey`). After applying, the thank-you screen links to it on the applicant's own status page. Every question has "I'd rather not say", and skipping the survey changes nothing.
+
+Answers are kept apart from the application. No screen, list or tool shows what one applicant answered, and they're left out of workspace backups. The owner sees only counts: `demographics_report` gives, for each answer, how many people answered, how many reached an interview and how many were hired, and any group smaller than five shows as "fewer than 5". An applicant who asks for their data gets their own answers back, and deleting their data deletes their answers too.
+
