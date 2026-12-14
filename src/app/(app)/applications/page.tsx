@@ -10,6 +10,7 @@ import { BulkBar } from "@/components/bulk-bar";
 import { getMailbox } from "@/lib/data/mailbox";
 import { listTemplates } from "@/lib/data/templates";
 import { seesEverything } from "@/lib/team";
+import { UserError } from "@/lib/data/errors";
 import { listJobs } from "@/lib/data/jobs";
 import { listViews, readFilters } from "@/lib/data/views";
 import { ApplicantFilters, SavedViews } from "@/components/applicant-filters";
@@ -23,14 +24,25 @@ function sourceLabel(source: string) {
   return b ? `${b.name}${variant ? ` · ${variant}` : ""}` : source;
 }
 
+/** Rows a page; past that, Next page walks on with the last row as the cursor. */
+const PAGE = 200;
+
 export default async function ApplicationsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const { filters: f, query, options } = readFilters(await searchParams);
+  const params = await searchParams;
+  const { filters: f, query, options } = readFilters(params);
+  // after: the last applicant of the page before; from: how many came before this page, for the count.
+  const after = (params.after ?? "").slice(0, 40) || undefined;
+  const from = after ? Math.max(0, Math.floor(Number(params.from) || 0)) : 0;
   const q = f.q;
   const { person, seat, userId } = await requireSeat();
   const connected = await isConnected(person.id);
   if (seat.panelId) redirect("/interviews");
-  const [{ applications, total }, jobs, views] = await Promise.all([
-    listApplications(userId, { ...options, limit: 200, jobIds: seat.jobIds }),
+  const [{ applications, total, nextCursor }, jobs, views] = await Promise.all([
+    // A stale or foreign cursor starts the list again rather than failing the page.
+    listApplications(userId, { ...options, limit: PAGE, jobIds: seat.jobIds, cursor: after }).catch((e) => {
+      if (after && e instanceof UserError) return listApplications(userId, { ...options, limit: PAGE, jobIds: seat.jobIds });
+      throw e;
+    }),
     listJobs(userId, { jobIds: seat.jobIds }),
     listViews(person.id),
   ]);
@@ -89,6 +101,24 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
             </li>
           ))}
         </ul>
+        {(nextCursor || after) && (
+          <nav className="flex flex-wrap items-center gap-3 text-[13px]" aria-label="Pages of applicants">
+            <span className="text-rt-muted tabular">
+              {from + 1}–{from + applications.length} of {total}
+            </span>
+            <span className="flex-1" />
+            {after && (
+              <Link href={query ? `/applications?${query}` : "/applications"} className="btn btn-quiet">
+                Back to the top
+              </Link>
+            )}
+            {nextCursor && (
+              <Link href={`/applications?${new URLSearchParams([...new URLSearchParams(query), ["after", nextCursor], ["from", String(from + applications.length)]])}`} className="btn">
+                Next {Math.min(PAGE, total - from - applications.length)}
+              </Link>
+            )}
+          </nav>
+        )}
         </>
       )}
     </div>

@@ -30,6 +30,10 @@ says so.
   teammate's first name in a note and it shows on their Today. A migration adds a snooze
   date to applications and an author and mentions to notes.
 
+- Applicants no longer stops at 200 people: Next below the list carries on with the same
+  filters, and J and K walk the whole list, not only its first 500. The next applicant's
+  page is fetched ahead, so J lands at once. Claude pages too (`list_applications` with
+  `cursor`), and `compact` returns shorter rows for long lists.
 - An applicant's page has a History: when they applied, each form, every stage move,
   tier decision, message, note, interview, scorecard, offer and reference, in one list,
   newest first. Ask Claude "what's happened with Ana" and `get_application` with

@@ -923,3 +923,23 @@ aren't followed. A gap: a DNS answer can change between the check and fetch's ow
 lookup. Pinning the address would need a custom agent; for a hook the owner typed, the
 check is a guard against mistakes and the obvious misuse on a shared instance, not a
 wall. Webhooks are left out of the backup (COVERAGE says why).
+## 2026-12-14: Paging past 500, and J prefetched
+
+`list_applications` takes `cursor` and returns `nextCursor`, using Prisma's own cursor
+paging over the list's order (tier nulls-last, then createdAt, then id). Checked first
+in a scratch run: 230 rows with null tiers, ranks and tied dates, walked 37 at a time,
+came back identical to one unpaged read. The cursor is an applicant id; one from
+another workspace is a UserError before any read, so it can't be used to probe order.
+The Applicants screen pages 200 at a time with `after` and `from` (the count, for the
+"201–400 of 456" line) and falls back to the top on a stale cursor.
+
+`applicationNeighbors` no longer reads 500 ids: previous and next come from cursor
+reads around the row, position from up to 2,000 ids before it (null past that).
+
+`compact` is a separate function, `listApplicationsCompact`, rather than a flag on
+`listApplications`: a union return type broke every screen that reads the full row. It
+skips the answers join entirely, which is most of the list's cost.
+
+J's target is a `<Link prefetch>` (only next; each prefetch is a full server render),
+and `experimental.staleTimes.static` is 30 s, Next's minimum, so a prefetched page is
+reused for half a minute rather than five.

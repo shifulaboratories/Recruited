@@ -363,6 +363,28 @@ try {
     ok(foreign.position === null && !foreign.prev && !foreign.next, "another workspace walks into A's applicants");
   });
 
+  await check("list_applications pages with a cursor, compact rows are short, and another workspace's cursor is refused", async () => {
+    const all = (await call("list_applications", a, { sort: "tier" })).applications.map((r) => r.id);
+    const walked = [];
+    let cursor;
+    for (let i = 0; i < 10; i++) {
+      const page = await call("list_applications", a, { sort: "tier", limit: 1, ...(cursor ? { cursor } : {}) });
+      walked.push(...page.applications.map((r) => r.id));
+      ok(page.total === all.length, `page ${i} says ${page.total}, not ${all.length}`);
+      cursor = page.nextCursor;
+      if (!cursor) break;
+    }
+    ok(JSON.stringify(walked) === JSON.stringify(all), `one at a time walked ${walked.length} of ${all.length}, or in another order`);
+    const compact = await call("list_applications", a, { compact: true, sort: "tier" });
+    ok(compact.applications.length === all.length && !("provenance" in compact.applications[0]) && !("email" in compact.applications[0]), "compact rows carry the long fields");
+    ok(compact.applications[0].id === all[0] && "effectiveTier" in compact.applications[0], "compact rows aren't in the same order, or lack the tier");
+    const foreign = await rpcCall(b, "list_applications", { cursor: all[0] });
+    ok(foreign.error, "B paged with one of A's applicants as the cursor");
+    const last = all[all.length - 1];
+    const near = await appsData.applicationNeighbors(a.id, last, { sort: "tier" });
+    ok(near.next === null && near.prev === all[all.length - 2] && near.position === all.length, `the last one's neighbors are ${JSON.stringify(near)}`);
+  });
+
   await check("the job, form and listing writes land", async () => {
     await call("update_job", a, { job_id: job.id, team: "Operations" });
     await call("update_form", a, {

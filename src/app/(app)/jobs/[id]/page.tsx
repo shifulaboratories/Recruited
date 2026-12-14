@@ -39,7 +39,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
   const base = await baseUrl();
   const connected = await isConnected(person.id);
   const report = await listingReport(userId, job.id);
-  const { applications } = await listApplications(userId, { jobId: job.id, sort: "tier", limit: 500 });
+  const { applications, total: everyone } = await listApplications(userId, { jobId: job.id, sort: "tier", limit: 500 });
   const byId = new Map(report.listings.map((r) => [r.listingId, r]));
   const filled = job.status === "CLOSED" || applications.some((a) => a.stage === "HIRED");
   const loop = filled && full ? await closeOutJob(userId, job.id, { dryRun: true }) : null;
@@ -86,9 +86,18 @@ export default async function JobPage({ params, searchParams }: { params: Promis
       </div>
 
       <section>
-        <SectionHead title="Pipeline" count={applications.length}>
+        <SectionHead title="Pipeline" count={everyone}>
           <span className="text-[12px] text-rt-faint hidden sm:inline">Drag a card to move it. Tier order, A first.</span>
         </SectionHead>
+        {everyone > applications.length && (
+          <p className="text-[12.5px] text-rt-muted mb-3">
+            The board shows the first {applications.length} by tier.{" "}
+            <Link href={`/applications?job=${job.id}`} className="link">
+              All {everyone} are on Applicants
+            </Link>
+            .
+          </p>
+        )}
         {applications.length === 0 ? (
           <Empty
             icon="board"

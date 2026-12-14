@@ -109,7 +109,9 @@ export default async function ApplicationPage({ params, searchParams }: { params
               <span className="btn btn-quiet text-xs opacity-50" aria-disabled="true">Previous</span>
             )}
             {nextHref ? (
-              <Link href={nextHref} className="btn btn-quiet text-xs" aria-label="Next applicant (J)">
+              // Fetched whole in the background, so J lands at once. Only next: reviews
+              // mostly go forward, and each prefetch is a full page render on the server.
+              <Link href={nextHref} prefetch className="btn btn-quiet text-xs" aria-label="Next applicant (J)">
                 Next
               </Link>
             ) : (

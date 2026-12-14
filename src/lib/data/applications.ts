@@ -316,6 +316,8 @@ export type ApplicationListOptions = {
   search?: string;
   sort?: "newest" | "tier";
   limit?: number;
+  /** The nextCursor of the page before: rows after that applicant, in the same order. */
+  cursor?: string;
 };
 
 function listWhere(userId: string, opts: ApplicationListOptions): Prisma.ApplicationWhereInput {
@@ -360,32 +362,60 @@ function listOrder(sort: ApplicationListOptions["sort"]): Prisma.ApplicationOrde
 
 /**
  * The applicants before and after this one in a list with these options, for
- * stepping through a review with J and K. Ids only, at most the first 500.
+ * stepping through a review with J and K. Works anywhere in the list: next and
+ * previous come from the row itself, not from a page of ids. The position is
+ * counted up to 2,000 rows in; past that it's null and only next and previous show.
  */
 export async function applicationNeighbors(userId: string, applicationId: string, opts: ApplicationListOptions = {}) {
-  const ids = (await db.application.findMany({ where: listWhere(userId, opts), orderBy: listOrder(opts.sort), take: 500, select: { id: true } })).map((r) => r.id);
-  const i = ids.indexOf(applicationId);
-  if (i < 0) return { prev: null, next: null, position: null, count: ids.length };
-  return { prev: ids[i - 1] ?? null, next: ids[i + 1] ?? null, position: i + 1, count: ids.length };
+  const where = listWhere(userId, opts);
+  const orderBy = listOrder(opts.sort);
+  const here = await db.application.findFirst({ where: { ...where, id: applicationId }, select: { id: true } });
+  const count = await db.application.count({ where });
+  if (!here) return { prev: null, next: null, position: null, count };
+  const at = { cursor: { id: applicationId }, select: { id: true } } as const;
+  const [before, after] = await Promise.all([
+    // Itself and up to 2,000 before it, in list order: the last but one is previous.
+    db.application.findMany({ where, orderBy, ...at, take: -POSITION_LIMIT }),
+    db.application.findMany({ where, orderBy, ...at, skip: 1, take: 1 }),
+  ]);
+  return {
+    prev: before.length > 1 ? before[before.length - 2].id : null,
+    next: after[0]?.id ?? null,
+    position: before.length < POSITION_LIMIT ? before.length : null,
+    count,
+  };
 }
 
+const POSITION_LIMIT = 2000;
+
+/**
+ * A page of applicants. `limit` rows (100 unless raised, 500 at most); when
+ * there are more, nextCursor names the last one, and passing it back as
+ * `cursor` with the same filters gives the rows after it. The cursor is an
+ * applicant id: it must be one of this workspace's, and if that applicant has
+ * since been archived the next page starts where it stood.
+ */
 export async function listApplications(userId: string, opts: ApplicationListOptions = {}) {
-  const where = listWhere(userId, opts);
-  const total = await db.application.count({ where });
-  const rows = await db.application.findMany({
-    where,
-    orderBy: listOrder(opts.sort),
-    take: Math.min(opts.limit ?? 100, 500),
-    include: {
-      candidate: { select: { name: true, email: true } },
-      job: { select: { title: true, steps: true } },
-      listing: { select: { board: true, variant: true } },
-      submissions: { select: { answers: { select: { origin: true, styleScore: true, value: true, telemetry: true } } } },
-    },
-  });
+  const { where, take, page } = await pageOf(userId, opts);
+  const [total, rows] = await Promise.all([
+    db.application.count({ where }),
+    db.application.findMany({
+      where,
+      ...page,
+      include: {
+        candidate: { select: { name: true, email: true } },
+        job: { select: { title: true, steps: true } },
+        listing: { select: { board: true, variant: true } },
+        submissions: { select: { answers: { select: { origin: true, styleScore: true, value: true, telemetry: true } } } },
+      },
+    }),
+  ]);
+  const more = rows.length > take;
+  const shown = rows.slice(0, take);
   return {
     total,
-    applications: rows.map((a) => ({
+    nextCursor: more ? shown[shown.length - 1].id : null,
+    applications: shown.map((a) => ({
       id: a.id,
       jobId: a.jobId,
       job: a.job.title,
@@ -398,6 +428,49 @@ export async function listApplications(userId: string, opts: ApplicationListOpti
       source: a.listing ? `${a.listing.board} ${a.listing.variant}` : a.source || "added by hand",
       appliedAt: a.createdAt,
       provenance: rollup(a.submissions.flatMap((s) => s.answers)),
+    })),
+  };
+}
+
+async function pageOf(userId: string, opts: ApplicationListOptions) {
+  const where = listWhere(userId, opts);
+  const take = Math.max(1, Math.min(opts.limit ?? 100, 500));
+  if (opts.cursor && !(await db.application.findFirst({ where: { id: opts.cursor, userId }, select: { id: true } }))) {
+    throw new UserError("That cursor isn't an applicant in this workspace. Start again without it.");
+  }
+  const page = { orderBy: listOrder(opts.sort), take: take + 1, ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}) };
+  return { where, take, page };
+}
+
+/**
+ * The same list and paging as listApplications with a few fields a row: who,
+ * which job, stage, tier, when. No provenance, so no answers are read; for an
+ * assistant skimming hundreds of people, about a fifth of the tokens.
+ */
+export async function listApplicationsCompact(userId: string, opts: ApplicationListOptions = {}) {
+  const { where, take, page } = await pageOf(userId, opts);
+  const [total, rows] = await Promise.all([
+    db.application.count({ where }),
+    db.application.findMany({
+      where,
+      ...page,
+      select: { id: true, jobId: true, stage: true, tier: true, proposedTier: true, createdAt: true, candidate: { select: { name: true } }, job: { select: { title: true } } },
+    }),
+  ]);
+  const more = rows.length > take;
+  const shown = rows.slice(0, take);
+  return {
+    total,
+    nextCursor: more ? shown[shown.length - 1].id : null,
+    applications: shown.map((a) => ({
+      id: a.id,
+      jobId: a.jobId,
+      job: a.job.title,
+      candidate: a.candidate.name,
+      stage: a.stage,
+      effectiveTier: a.tier ?? a.proposedTier,
+      tierIsProposal: !a.tier && !!a.proposedTier,
+      appliedAt: a.createdAt,
     })),
   };
 }
