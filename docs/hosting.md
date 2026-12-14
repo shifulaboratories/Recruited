@@ -78,7 +78,9 @@ docker compose pull && docker compose up -d
 ```
 
 Migrations apply on start. The image runs as an unprivileged user and checks its own
-health at `/api/health`.
+health at `/api/health`. `:latest` is the newest release; Settings, Health says when a
+newer one is out, and [the changelog](https://github.com/shifulaboratories/Recruited/blob/main/CHANGELOG.md)
+says what's in it. To follow main between releases instead, use `:main`.
 
 To run only the image against a database you already have:
 

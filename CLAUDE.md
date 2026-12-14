@@ -90,7 +90,8 @@ npm run lint      # eslint: Next's rules and the rules of hooks, no warnings all
 npm run check     # tools/rules.test.mjs: boards, forms, provenance (Node 22.18+), that the
                   # tool reference in docs/tools/ and the README's count are current, and that
                   # every tool named in tools/eval-cases.mjs exists
-npm run probe     # tools/probe.mjs: every tool against a database named *probe*
+npm run probe     # tools/probe.mjs: every tool against a database named *probe*, and a
+                  # restore drill of the sample workspace through a backup
 npm run build
 npm run browser   # tools/browser.mjs: setup, the apply page's recorder and Settings, in
                   # Chromium against that build, on a probe database with nobody on it
@@ -110,7 +111,10 @@ an id. `.github/workflows/gate.yml` runs all six on every pull request and on ma
 Migrations are additive within a minor version (0.2.x): new tables, new columns with
 defaults. A change that drops or renames something is announced in CHANGELOG.md one
 release ahead, so someone who skips a version doesn't lose data. Every release gets a
-CHANGELOG.md entry in the README's voice and a `v*` tag, which publishes the image.
+CHANGELOG.md entry in the README's voice and a `v*` tag, which publishes the image and,
+through `.github/workflows/release.yml`, the GitHub release every instance checks for.
+`node tools/release.mjs <version>` cuts one; a monthly workflow opens an issue when
+changes have waited under Unreleased for three weeks.
 
 If you changed a tool's description, also run `ANTHROPIC_API_KEY=… npm run eval` (or
 `--only=<word>`) and compare with the last score in `.claude/DECISIONS.md`. It costs money
