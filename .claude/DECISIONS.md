@@ -762,6 +762,19 @@ count, so the copy says "in the answer box" and the tool description says to rea
 context. Shown for `task` questions only, by the form's current question type; a question
 since removed from the form shows no time. The eval wasn't run (no API key here).
 
+## 2026-12-14 — Suggesting the next listing test
+
+`listing_report` gains `nextTest` (pure, `nextListingTest` in src/lib/listing-score.ts),
+shown on the listing it names on the job's page. One suggestion at a time, in order:
+wait while bestListing isn't confident, pause a LIVE listing on the leader's board that
+costs at least twice as much per A-tier (or has ten applicants and no A), write the next
+variant from a confident leader, or give a lone listing with five applicants a
+challenger. Pause is only a suggestion; the tool description says to ask first.
+
+Dropped: a "record spend" nudge when some listings have spend and others don't. Spend 0
+means both "free" and "not recorded", so it would nag forever about the careers page.
+The variant letter matches create_listing's: the first free letter on that board.
+
 ## 2026-12-14: Message templates (roadmap item 24)
 
 A `MessageTemplate` row per saved wording, keyed by name in the workspace. Its
