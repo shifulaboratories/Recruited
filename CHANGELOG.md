@@ -10,6 +10,10 @@ says so.
 - Duplicate a job from its page, or ask Claude to copy it (`create_job` with `copy_from`):
   the description, rubric, stages, form and draft listings come across, nobody who
   applied does.
+- A job's listings suggest the one change to make next, judged on cost per A-tier
+  applicant: wait while the numbers are small, pause a listing that costs twice as much
+  as the leader on the same board, or test a new variant against the leader. Claude gets
+  the same as `nextTest` in `listing_report`.
 - A work-sample answer shows how long the applicant spent in its box, how much of it
   typing, and how long they were away from the page. It counts the box only, so
   drafting elsewhere doesn't show; `get_application` returns it as `timeSpent`.

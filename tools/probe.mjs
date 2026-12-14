@@ -302,6 +302,7 @@ try {
     await call("get_form", a, { form_id: form.formId });
     const report = await call("listing_report", a, { job_id: job.id });
     ok(JSON.stringify(report).includes(listing.id), "listing_report misses the listing");
+    ok("nextTest" in report, "listing_report has no nextTest");
     ok((await call("list_applications", a, { job_id: job.id })).applications.length === 2, "list_applications is not two rows");
     await call("daily_brief", a, {});
   });
