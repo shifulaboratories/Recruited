@@ -13,6 +13,7 @@ import { bestListing, nextListingTest } from "../src/lib/listing-score.ts";
 import { jobPostingLd, ldJson } from "../src/lib/job-posting.ts";
 import { publicStatusOf, STATUS_COPY } from "../src/lib/applicant-status.ts";
 import { privacyNotice, privacyNoticeIn, retentionSentence } from "../src/lib/privacy.ts";
+import { cleanSurvey, shownCount, SURVEY } from "../src/lib/demographics.ts";
 import { applyStrings, localError, asLang, LANGUAGES } from "../src/lib/apply-i18n.ts";
 import { whereLine } from "../src/lib/place.ts";
 import { STARTERS } from "../src/lib/starters.ts";
@@ -605,5 +606,14 @@ test("the privacy notice says the same thing in each language, and English is un
   assert.match(privacyNoticeIn("fil", i), /sa Acme.*1 taon.*privacy@acme\.test/);
   assert.match(privacyNoticeIn("es", { ...i, retentionMonths: 0, contactEmail: "" }), /hasta que la borren.*responde/);
   assert.match(privacyNoticeIn("fil", { ...i, company: "" }), /sa kumpanyang naghahanap/);
+});
+
+test("the voluntary survey keeps only known answers, lets every question be declined, and hides small groups", () => {
+  assert.deepEqual(cleanSurvey({ gender: "woman", ethnicity: "made up", veteran: "decline", extra: "x" }), { gender: "woman", ethnicity: "", veteran: "decline", disability: "" });
+  for (const q of SURVEY) assert.ok(q.options.some((o) => o.value === "decline"), `${q.key} can't be declined`);
+  assert.equal(shownCount(0), 0);
+  assert.equal(shownCount(4), "fewer than 5");
+  assert.equal(shownCount(5), 5);
+  assert.ok(OWNER_TOOLS.includes("demographics_report") && !toolAllowed("RECRUITER", "demographics_report"), "a recruiter can read the survey counts");
 });
 

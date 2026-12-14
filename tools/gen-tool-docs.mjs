@@ -34,7 +34,7 @@ const AREAS = [
     icon: "briefcase",
     intro:
       "A job is the role; a listing is one post of it on one board, with its own apply link. Claude reads a board's guide before writing for it, and the listing is checked against that guide when it's saved. The reports compare listings on applicants who met the must-haves, and the whole funnel on how far people get.",
-    tools: ["get_board_guide", "list_jobs", "get_job", "create_job", "update_job", "create_listing", "get_listing", "update_listing", "listing_report", "hiring_report", "close_out_job"],
+    tools: ["get_board_guide", "list_jobs", "get_job", "create_job", "update_job", "create_listing", "get_listing", "update_listing", "listing_report", "hiring_report", "demographics_report", "close_out_job"],
   },
   {
     slug: "forms",

@@ -62,6 +62,7 @@ export const COVERAGE: Record<Prisma.ModelName, Coverage> = {
   StageChange: "content",
   MessageTemplate: "content",
   Webhook: "skipped: a webhook URL is a credential for another system; add it again in Settings",
+  DemographicAnswer: "skipped: voluntary survey answers are kept apart from applicants, and a backup can be handed to an assistant row by row; demographics_report keeps the counts readable",
   ToolCall: "skipped: what one instance's Claude connections did; it names ids that a restore replaces",
 };
 

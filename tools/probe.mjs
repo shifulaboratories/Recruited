@@ -381,6 +381,36 @@ try {
     await jobsData.archiveJob(a.id, lj.id);
   });
 
+  await check("the voluntary survey is offered only where it's on, saved apart from the application, and reported only as counts", async () => {
+    const sj = await call("create_job", a, { title: "Survey Probe Role", status: "OPEN" });
+    const sl = await call("create_listing", a, { job_id: sj.id, board: "careers", title: "Survey Probe Role", body: "x" });
+    const sSlug = sl.applyUrl.split("/").pop();
+    const bare = (name, email) => ({ name, email, answers: {}, telemetry: {}, recorded: false, durationMs: 0 });
+    const before = await publicData.submitApplication(sSlug, bare("Pre Survey", `pre-${stamp}@probe.invalid`));
+    ok((await publicData.surveyLink(before.applicationId)) === null, "a survey link where the job doesn't offer it");
+    await call("update_job", a, { job_id: sj.id, demographics_survey: true });
+    const ids = [];
+    for (let i = 0; i < 6; i++) ids.push((await publicData.submitApplication(sSlug, bare(`Sur Vey ${i}`, `survey${i}-${stamp}@probe.invalid`))).applicationId);
+    const link = await publicData.surveyLink(ids[0]);
+    ok(link && link.startsWith("/status/") && link.endsWith("#survey"), `survey link ${link}`);
+    const tokenOf = async (id) => (await db.application.findUnique({ where: { id } })).screenToken;
+    ok((await publicData.publicSurvey(await tokenOf(ids[0]))).answered === false, "the survey shows as answered before it was");
+    for (let i = 0; i < 6; i++) await publicData.answerSurvey(await tokenOf(ids[i]), { gender: i < 5 ? "woman" : "man", ethnicity: "nonsense", veteran: "decline" });
+    await publicData.answerSurvey(await tokenOf(ids[0]), { gender: "man" });
+    ok((await db.demographicAnswer.findUnique({ where: { applicationId: ids[0] } })).gender === "woman", "a second answer overwrote the first");
+    await refuses(publicData.answerSurvey(await tokenOf(before.applicationId) + "x", { gender: "woman" }), /isn't valid/);
+    const report = await call("demographics_report", a, { job_id: sj.id });
+    const g = report.questions.find((q) => q.question === "Gender").answers;
+    ok(g.find((x) => x.answer === "Woman").answered === 5 && g.find((x) => x.answer === "Man").answered === "fewer than 5", `gender counts ${JSON.stringify(g)}`);
+    ok(report.questions.find((q) => q.question === "Race or ethnicity").skipped === 6, "an unknown answer wasn't counted as skipped");
+    const app = JSON.stringify(await call("get_application", a, { application_id: ids[0] }));
+    ok(!/woman|demograph|ethnicity/i.test(app), "get_application shows survey answers");
+    ok(!JSON.stringify(await call("list_applications", a, { job_id: sj.id })).match(/woman/i), "list_applications shows survey answers");
+    const mine = await call("export_applicant_data", a, { application_id: ids[0] });
+    ok(mine.applications[0].voluntarySurvey?.gender === "woman", "the applicant's own data request leaves out their survey answers");
+    await jobsData.archiveJob(a.id, sj.id);
+  });
+
   await check("the public form refuses an answer set with a required question missing", async () => {
     await refuses(
       publicData.submitApplication(slug, { name: "No Answers", email: `none-${stamp}@probe.invalid`, answers: {}, telemetry: {}, recorded: false, durationMs: 0 }),

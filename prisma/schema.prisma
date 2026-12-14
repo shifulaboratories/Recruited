@@ -67,36 +67,37 @@ model User {
   briefSentOn          String    @default("")
   createdAt            DateTime  @default(now())
 
-  sessions       Session[]
-  resets         PasswordReset[]
-  connections    Connection[]
-  jobs           Job[]
-  listings       Listing[]
-  forms          Form[]
-  candidates     Candidate[]
-  applications   Application[]
-  submissions    Submission[]
-  answers        Answer[]
-  notes          Note[]
-  uploads        Upload[]
-  messages       Message[]
-  interviews     Interview[]
-  scorecards     Scorecard[]
-  offers         Offer[]
-  references     Reference[]
-  mailbox        Mailbox?
-  offsiteBackup  OffsiteBackup?
-  scorecardLinks ScorecardLink[]
-  stageChanges   StageChange[]
-  templates      MessageTemplate[]
-  webhooks       Webhook[]
+  sessions           Session[]
+  resets             PasswordReset[]
+  connections        Connection[]
+  jobs               Job[]
+  listings           Listing[]
+  forms              Form[]
+  candidates         Candidate[]
+  applications       Application[]
+  submissions        Submission[]
+  answers            Answer[]
+  notes              Note[]
+  uploads            Upload[]
+  messages           Message[]
+  interviews         Interview[]
+  scorecards         Scorecard[]
+  offers             Offer[]
+  references         Reference[]
+  mailbox            Mailbox?
+  offsiteBackup      OffsiteBackup?
+  scorecardLinks     ScorecardLink[]
+  stageChanges       StageChange[]
+  templates          MessageTemplate[]
+  webhooks           Webhook[]
+  demographicAnswers DemographicAnswer[]
   /// Set when this account is a teammate in someone else's workspace.
-  membership     Membership?       @relation("MemberAccount")
+  membership         Membership?         @relation("MemberAccount")
   /// The teammates in this account's workspace.
-  members        Membership[]      @relation("WorkspaceMembers")
-  invites        Invite[]
-  toolCalls      ToolCall[]
-  challenges     LoginChallenge[]
+  members            Membership[]        @relation("WorkspaceMembers")
+  invites            Invite[]
+  toolCalls          ToolCall[]
+  challenges         LoginChallenge[]
 }
 
 /// What a teammate may do. The owner is the account the workspace belongs to.
@@ -219,38 +220,40 @@ enum JobStatus {
 
 /// A role you are hiring for. The description is the source every listing is written from.
 model Job {
-  id             String    @id @default(cuid())
-  userId         String
-  title          String
-  team           String    @default("")
-  location       String    @default("")
+  id                 String    @id @default(cuid())
+  userId             String
+  title              String
+  team               String    @default("")
+  location           String    @default("")
   /// remote | hybrid | onsite
-  workplace      String    @default("remote")
+  workplace          String    @default("remote")
   /// full_time | part_time | contract | internship | temporary
-  employmentType String    @default("full_time")
+  employmentType     String    @default("full_time")
   /// Always hiring: a hire doesn't fill it, and nothing suggests closing it.
-  evergreen      Boolean   @default(false)
-  salaryMin      Int?
-  salaryMax      Int?
-  salaryCurrency String    @default("USD")
+  evergreen          Boolean   @default(false)
+  /// Offer applicants the voluntary demographics survey (US roles) after they apply.
+  demographicsSurvey Boolean   @default(false)
+  salaryMin          Int?
+  salaryMax          Int?
+  salaryCurrency     String    @default("USD")
   /// hour | month | year
-  salaryPeriod   String    @default("year")
+  salaryPeriod       String    @default("year")
   /// Markdown. The canonical description; listings are adapted from it.
-  description    String    @default("")
+  description        String    @default("")
   /// What makes an A, B or C applicant for this role, in the hiring person's words. Read by rank_applicants.
-  rubric         String    @default("")
-  status         JobStatus @default(DRAFT)
+  rubric             String    @default("")
+  status             JobStatus @default(DRAFT)
   /// When the job last became CLOSED. The retention clock starts here.
-  closedAt       DateTime?
+  closedAt           DateTime?
   /// What applicants are told happens after they apply, shown on the thank-you page. Empty uses the default.
-  afterApply     String    @default("")
+  afterApply         String    @default("")
   /// The job's own stages: [{ id, label, stage }], each inside one of the six fixed stages. See src/lib/steps.ts.
-  steps          Json      @default("[]")
+  steps              Json      @default("[]")
   /// Part of the demo workspace (load_sample_workspace). wipe_sample_workspace deletes only these.
-  sample         Boolean   @default(false)
-  archivedAt     DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  sample             Boolean   @default(false)
+  archivedAt         DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   listings     Listing[]
@@ -413,10 +416,10 @@ model Application {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  job          Job           @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  candidate    Candidate     @relation(fields: [candidateId], references: [id], onDelete: Cascade)
-  listing      Listing?      @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job          Job                @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  candidate    Candidate          @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  listing      Listing?           @relation(fields: [listingId], references: [id], onDelete: SetNull)
   submissions  Submission[]
   notes        Note[]
   messages     Message[]
@@ -424,6 +427,7 @@ model Application {
   offers       Offer[]
   references   Reference[]
   stageChanges StageChange[]
+  demographics DemographicAnswer?
 
   @@unique([jobId, candidateId])
   @@index([userId, jobId, stage])
@@ -946,4 +950,25 @@ model Webhook {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+/// A voluntary self-identification survey answer (US EEO categories), one per application at most.
+/// Kept apart: no screen or tool that shows an applicant reads it, and demographics_report shows only
+/// counts, hiding any group smaller than five. Deleted with the application.
+model DemographicAnswer {
+  id            String   @id @default(cuid())
+  userId        String
+  applicationId String   @unique
+  jobId         String
+  /// Each is a key from src/lib/demographics.ts, or "" when skipped. "decline" is an answer.
+  gender        String   @default("")
+  ethnicity     String   @default("")
+  veteran       String   @default("")
+  disability    String   @default("")
+  createdAt     DateTime @default(now())
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, jobId])
 }

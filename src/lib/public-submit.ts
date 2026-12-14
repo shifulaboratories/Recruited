@@ -65,8 +65,8 @@ export async function handlePublicSubmit(request: Request, route: Route, target:
     ref: typeof raw.ref === "string" && /^[a-z0-9]{4,16}$/.test(raw.ref) ? raw.ref : undefined,
   };
   try {
-    await run(payload);
-    return Response.json({ ok: true });
+    const extra = await run(payload);
+    return Response.json({ ok: true, ...(extra && typeof extra === "object" ? extra : {}) });
   } catch (e) {
     if (e instanceof FormErrors) return Response.json({ error: e.message, fields: e.fields }, { status: 422 });
     if (e instanceof UserError) return Response.json({ error: e.message }, { status: 400 });

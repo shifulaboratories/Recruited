@@ -1,6 +1,6 @@
 ---
 title: "Jobs and listings"
-description: "11 tools. A job is the role; a listing is one post of it on one board, with its own apply link."
+description: "12 tools. A job is the role; a listing is one post of it on one board, with its own apply link."
 icon: "briefcase"
 ---
 
@@ -58,6 +58,7 @@ Open a new role. Write a full markdown description from what the person told you
 | `description` | string |  | Markdown: headings, bullets, **bold**, links. The canonical description every listing is adapted from: what they'll do, what they need, pay and how you work. |
 | `rubric` | string |  | What makes an A, B or C applicant for this role, in the person's own words: 'A has run a support inbox solo and writes clear, warm replies'. rank_applicants follows it. Ask for it rather than inventing one. |
 | `evergreen` | boolean |  | Always hiring (a support pool, a role you fill again and again): a hire doesn't fill it, and its hire handoff doesn't ask to close it or tell the others. Only when the person says so. |
+| `demographics_survey` | boolean |  | Offer applicants the voluntary demographics survey (US EEO categories) on their status page after they apply. For US roles, and only when the person asks; answers are only ever counted, in demographics_report. |
 | `after_apply` | string |  | What happens after someone applies, one step per line, up to six: 'We reply within three working days', 'A 30-minute written task', 'A call with the founder'. Shown on the thank-you screen. Only steps the person has told you; ask rather than invent a timeline. |
 | `status` | `DRAFT`, `OPEN`, `CLOSED` |  | DRAFT unless they say it's open. |
 | `starter` | `support`, `ops_va`, `bookkeeper`, `engineer`, `sales` |  | Begin from this starter. title becomes optional. |
@@ -84,6 +85,7 @@ Change a role's fields. Only the fields you send change; description is replaced
 | `description` | string |  | Markdown: headings, bullets, **bold**, links. The canonical description every listing is adapted from: what they'll do, what they need, pay and how you work. |
 | `rubric` | string |  | What makes an A, B or C applicant for this role, in the person's own words: 'A has run a support inbox solo and writes clear, warm replies'. rank_applicants follows it. Ask for it rather than inventing one. |
 | `evergreen` | boolean |  | Always hiring (a support pool, a role you fill again and again): a hire doesn't fill it, and its hire handoff doesn't ask to close it or tell the others. Only when the person says so. |
+| `demographics_survey` | boolean |  | Offer applicants the voluntary demographics survey (US EEO categories) on their status page after they apply. For US roles, and only when the person asks; answers are only ever counted, in demographics_report. |
 | `after_apply` | string |  | What happens after someone applies, one step per line, up to six: 'We reply within three working days', 'A 30-minute written task', 'A call with the founder'. Shown on the thank-you screen. Only steps the person has told you; ask rather than invent a timeline. |
 | `status` | `DRAFT`, `OPEN`, `CLOSED` |  | DRAFT, OPEN or CLOSED. |
 | `stages` | array of object |  | The job's own steps, in order, at most 15. Replaces the list. |
@@ -152,6 +154,16 @@ How hiring is going, across every job or one: how many applied in a window (90 d
 | --- | --- | --- | --- |
 | `job_id` | string |  | Only this job. Leave it out for every job. |
 | `days` | number |  | How far back to look, in days: 90 unless you say, up to 730. |
+
+### `demographics_report`
+
+**Demographics survey counts.** Reads only. The owner can call it.
+
+Counts from the voluntary demographics survey (US EEO categories: gender, race or ethnicity, veteran status, disability), for one job or every job that offers it: how many chose each answer among those who answered, those who reached an interview, and those hired. Any group under five shows as 'fewer than 5'. Reach for it only when the person asks how fair their hiring looks or for EEO numbers. It never says who answered what, and nothing else does: never guess at or mention an applicant's answers. Turn the survey on for a US job with update_job demographics_survey true, only when the person asks.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `job_id` | string |  | One job. Leave out for every job that offers the survey. |
 
 ### `close_out_job`
 

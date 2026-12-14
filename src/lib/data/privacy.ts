@@ -57,6 +57,8 @@ export async function exportApplicantData(userId: string, by: { applicationId?: 
           offers: true,
           // The referee's own contact details are theirs, not the applicant's, so they stay out.
           references: { select: { name: true, relation: true, answers: true, submittedAt: true } },
+          // Their own voluntary survey answers: theirs to see, though nothing else shows them per person.
+          demographics: { select: { gender: true, ethnicity: true, veteran: true, disability: true, createdAt: true } },
         },
       },
       user: { select: { companyName: true } },
@@ -88,6 +90,7 @@ export async function exportApplicantData(userId: string, by: { applicationId?: 
       interviews: a.interviews.map(({ id: _i, userId: _u, applicationId: _a, bookToken: _b, ...i }) => i),
       offers: a.offers.map(({ id: _i, userId: _u, applicationId: _a, ...o }) => o),
       references: a.references,
+      voluntarySurvey: a.demographics,
     })),
   };
 }

@@ -1108,3 +1108,16 @@ misses a phrase or a validateAnswer message. Not translated yet: formatPay and w
 on the facts row, the receipt email, /how-forms-work (its link says "in English"), and
 the /f/ screening page. The Spanish and Filipino copy was written here, not by a native
 reviewer; worth a read by one before leaning on it.
+
+## 2026-12-14 — The voluntary demographics survey
+
+Its own table (DemographicAnswer), linked to the application only so the report can count
+who reached an interview or was hired, and so it's deleted with them. Nothing reads it
+per person except the applicant's own data request (privacy.ts), which is theirs by right.
+get_application, lists, the timeline, the packet and the share page never touch it; the
+probe asserts get_application and list_applications don't. Workspace backups skip it,
+because export_workspace can hand rows to an assistant. demographics_report is owner-only
+(OWNER_TOOLS) and prints counts with any cell under five as "fewer than 5". The survey
+lives on the status page rather than the apply form, so it's plainly separate from the
+application and can be answered after the fact; the apply response carries the link back
+to the thank-you screen. Off by default, per job, since the categories are US EEO ones.

@@ -1,5 +1,5 @@
 import { after } from "next/server";
-import { submitApplication } from "@/lib/data/public";
+import { submitApplication, surveyLink } from "@/lib/data/public";
 import { sendReceipt } from "@/lib/data/mailbox";
 import { handlePublicSubmit } from "@/lib/public-submit";
 import { timed, withTiming } from "@/lib/timing";
@@ -18,6 +18,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
       const r = await submitApplication(slug, p);
       // A repeat of a send that already landed gets no second receipt.
       if (!r.repeat) after(() => sendReceipt(r.userId, r.applicationId));
+      // The voluntary survey, when the job offers it: a link to their own status page, for the thank-you screen.
+      const survey = await surveyLink(r.applicationId);
+      return survey ? { survey } : undefined;
     });
     return withTiming(res);
   });

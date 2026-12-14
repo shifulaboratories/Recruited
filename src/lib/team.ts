@@ -70,6 +70,7 @@ export const SCOPED_TOOLS: Record<"HIRING_MANAGER" | "INTERVIEWER", readonly str
 };
 
 export const OWNER_TOOLS: readonly string[] = [
+  "demographics_report",
   "invite_teammate",
   "update_teammate",
   "update_company",
