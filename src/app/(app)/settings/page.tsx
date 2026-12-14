@@ -40,6 +40,7 @@ import { RenewRecoveryCodes, TwoFactorConfirm } from "@/components/two-factor";
 import { pendingTwoFactor, twoFactorStatus } from "@/lib/data/two-factor";
 import { TOOLS } from "@/lib/mcp/tools";
 import pkg from "../../../../package.json";
+import { SETTINGS_TABS, visibleSettingsTabs, type SettingsTab } from "@/lib/settings-tabs";
 
 export const metadata = { title: "Settings" };
 
@@ -48,28 +49,15 @@ export const metadata = { title: "Settings" };
  * the one it means (/settings?tab=mailbox) and the checklist on Jobs can send
  * each step to the right place. A role sees only the tabs it can use.
  */
-const TABS = [
-  { key: "claude", label: "Claude" },
-  { key: "company", label: "Company" },
-  { key: "mailbox", label: "Mailbox" },
-  { key: "templates", label: "Templates" },
-  { key: "team", label: "Team" },
-  { key: "account", label: "Account" },
-  { key: "advanced", label: "Advanced" },
-  { key: "health", label: "Health" },
-] as const;
-type Tab = (typeof TABS)[number]["key"];
+const TABS = SETTINGS_TABS;
+type Tab = SettingsTab;
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ tab?: string; recovered?: string }> }) {
   // person: your own account and connection. user: the workspace (its owner's account), for the company and the mailbox.
   const { person, workspace: user, seat, userId } = await requireSeat();
   const owner = seat.role === "OWNER";
   const instanceOwner = owner && person.role === "OWNER";
-  const visible: Tab[] = owner
-    ? ["claude", "company", "mailbox", "templates", "team", "account", "advanced", ...(instanceOwner ? (["health"] as const) : [])]
-    : seat.role === "RECRUITER"
-      ? ["claude", "templates", "team", "account"]
-      : ["claude", "account"];
+  const visible: Tab[] = visibleSettingsTabs(seat.role, instanceOwner);
   const params = await searchParams;
   const asked = params.tab as Tab | undefined;
   const tab: Tab = asked && visible.includes(asked) ? asked : "claude";

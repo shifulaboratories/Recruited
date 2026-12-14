@@ -34,7 +34,7 @@
         "tab": "Guide",
         "groups": [
           { "group": "Start here", "pages": ["index", "quickstart", "connect", "hosting"] },
-          { "group": "How it works", "pages": ["provenance", "team", "data-rights"] },
+          { "group": "How it works", "pages": ["app", "provenance", "team", "data-rights"] },
           { "group": "Help", "pages": ["troubleshooting"] }
         ]
       },
