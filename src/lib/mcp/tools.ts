@@ -166,6 +166,7 @@ const JOB_FIELDS = {
   rubric: str(
     "What makes an A, B or C applicant for this role, in the person's own words: 'A has run a support inbox solo and writes clear, warm replies'. rank_applicants follows it. Ask for it rather than inventing one.",
   ),
+  evergreen: bool("Always hiring (a support pool, a role you fill again and again): a hire doesn't fill it, and its hire handoff doesn't ask to close it or tell the others. Only when the person says so."),
   after_apply: str(
     "What happens after someone applies, one step per line, up to six: 'We reply within three working days', 'A 30-minute written task', 'A call with the founder'. Shown on the thank-you screen. Only steps the person has told you; ask rather than invent a timeline.",
   ),
@@ -186,6 +187,7 @@ function jobInput(args: Json): jobs.JobInput {
     rubric: s(args, "rubric"),
     afterApply: s(args, "after_apply"),
     status: s(args, "status") as JobStatus | undefined,
+    evergreen: typeof args.evergreen === "boolean" ? args.evergreen : undefined,
   };
 }
 
@@ -379,12 +381,29 @@ export const TOOLS: McpTool[] = [
   {
     name: "get_listing",
     title: "Get a listing",
-    description: "One listing with the exact text to paste into its board, the apply link, and any warnings. Use when the person asks for 'the Indeed version' again.",
+    description:
+      "One listing with the exact text to paste into its board, the apply link, and any warnings. Use when the person asks for 'the Indeed version' again. " +
+      "referralUrl is the apply link with the connected person's own referral code, for sharing with their network: applicants who use it are counted as theirs in listing_report's referrals.",
     inputSchema: object({ listing_id: str("The listing's id.") }, ["listing_id"]),
     annotations: READ,
     handler: async (args, ctx) => {
       const l = await listings.getListing(ctx.userId, need(args, "listing_id"), ctx.baseUrl);
-      return { id: l.id, jobId: l.jobId, board: l.board, variant: l.variant, status: l.status, title: l.title, body: l.body, applyUrl: l.applyUrl, externalUrl: l.externalUrl, spend: l.spendCents / 100, paste: l.rendered };
+      const ref = await team.referralCode(ctx.userId, ctx.person.id);
+      return {
+        id: l.id,
+        jobId: l.jobId,
+        board: l.board,
+        variant: l.variant,
+        status: l.status,
+        title: l.title,
+        body: l.body,
+        applyUrl: l.applyUrl,
+        /** The same link carrying this person's referral code: whoever applies through it is counted as theirs in listing_report. */
+        referralUrl: `${l.applyUrl}?ref=${ref}`,
+        externalUrl: l.externalUrl,
+        spend: l.spendCents / 100,
+        paste: l.rendered,
+      };
     },
   },
   {
@@ -423,7 +442,7 @@ export const TOOLS: McpTool[] = [
     title: "Compare listings",
     description:
       "Every listing of one job side by side: applicants, how many met the must-haves, tiers (A, B, C, unranked), how many reached interview, hires, spend, and cost per applicant, per qualified applicant and per A-tier applicant. " +
-      "Reach for it for 'which board is working', 'did variant B beat A', 'where should I spend'. Judge on A-tier and qualified applicants, not raw volume. " +
+      "Reach for it for 'which board is working', 'did variant B beat A', 'where should I spend', or 'how many people has Ana referred' (referrals: applicants, A tier and hires per teammate whose referral link they used). Judge on A-tier and qualified applicants, not raw volume. " +
       "Tier counts include assistant proposals the person hasn't decided on (tiers.proposalsOnly says how many); say so. Small numbers are small: say so before calling a winner. " +
       "best names the leading listing, what it leads on, and whether there's enough to be confident. " +
       "nextTest is the one change to make next, or null: wait (too early to call), pause (a listing on the leader's board costing twice as much per A-tier, or ten applicants and no A; pausing is update_listing, so ask first), or write_variant (copy `from` and change ONE thing: the title, the pay line, the opening or the must-haves; say which, then create_listing with the same board and no variant letter). Pass its why on in your own words; never invent pay or must-haves the job doesn't have.",
@@ -554,6 +573,7 @@ export const TOOLS: McpTool[] = [
       "Answers to file questions list their files; read_upload opens one (video answers are listed but can't be read here; the person watches them in the app). " +
       "Also returns interviews with their scorecards and any booking link, where the panel stands, every offer version, saved follow-up questions (probes), reference checks with what referees said, the read-only share link if it's on, " +
       "alsoAppliedTo (the same email's applications to other roles), signals (answers word for word the same as another applicant's, the same phone or email inbox as someone under another name, and earlier names this email applied as; notes says each in a sentence; mention them as things to ask about, never as proof, since templates and shared phones are common), and statusPage: the applicant's own page (received, under review, closed, plus forms and times waiting on them). It's personal to them; put it only in mail to this applicant. " +
+      "referredBy names the teammate whose referral link they used. Once they're HIRED, handoff lists what's left (offer accepted, start date, welcome sent, job closed, everyone else told), each with how to finish it; offer to do the next one. " +
       "timeline true adds their history as one list, oldest first: applied, forms, stage moves, tier decisions, messages, notes, interviews, scorecards, offers and references, each with when. Use it for 'where are we with them' or 'what happened since'.",
     inputSchema: object(
       { application_id: str("The application's id."), timeline: bool("true to add the applicant's history as one dated list.") },

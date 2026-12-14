@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { jobScope } from "@/lib/team";
 import { notFound, UserError } from "@/lib/data/errors";
 import { requireJob } from "@/lib/data/jobs";
+import { hireHandoff } from "@/lib/data/handoff";
 import { notify, notifyMoves } from "@/lib/data/notify";
 import { secret } from "@/lib/ids";
 import { styleLabel, timeOnAnswer } from "@/lib/provenance";
@@ -513,6 +514,10 @@ export async function getApplication(userId: string, applicationId: string, opts
     orderBy: { createdAt: "desc" },
   });
   const signals = await applicantSignals(userId, a, opts.jobIds);
+  const [referrer, handoff] = await Promise.all([
+    a.referredById ? db.user.findUnique({ where: { id: a.referredById }, select: { name: true, email: true } }) : null,
+    a.stage === "HIRED" ? hireHandoff(userId, a.id) : null,
+  ]);
   return {
     id: a.id,
     stage: a.stage,
@@ -531,6 +536,10 @@ export async function getApplication(userId: string, applicationId: string, opts
     job: { id: a.job.id, title: a.job.title },
     listing: a.listing,
     source: a.source,
+    /** The teammate whose referral link they applied through. */
+    referredBy: a.referredById ? (referrer ? referrer.name || referrer.email : "A former teammate") : null,
+    /** Only once HIRED: what's left after the hire, worked out from the record (offer, start date, welcome, job closed, others told). */
+    handoff,
     candidate: { id: a.candidate.id, name: a.candidate.name, email: a.candidate.email, phone: a.candidate.phone, links: a.candidate.links, otherEmails: a.candidate.otherEmails },
     /** Things worth a closer look: answers word for word the same as another applicant's, and contact details shared with someone under another name. Observations, never a verdict. */
     signals,

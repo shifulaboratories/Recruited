@@ -297,6 +297,8 @@ export async function importWorkspace(userId: string, doc: unknown, opts: { dryR
       }
       // A request id only dedupes a post on the instance that took it.
       if (model === "Application" || model === "Submission") row.requestId = null;
+      // Who referred them is a teammate's account, which doesn't travel either.
+      if (model === "Application") row.referredById = null;
       for (const [field, make] of Object.entries(PUBLIC[model] ?? {})) {
         const v = row[field];
         if (typeof v !== "string" || !v) continue;

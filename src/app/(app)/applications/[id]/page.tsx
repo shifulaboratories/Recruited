@@ -153,6 +153,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
           </p>
           <p className="text-[12px] text-rt-faint">
             Applied <When date={a.appliedAt} /> via {board}
+            {a.referredBy ? `, referred by ${a.referredBy}` : ""}
           </p>
           {a.withdrawnAt && (
             <p className="text-[12.5px] text-rt-foreground">
@@ -310,6 +311,31 @@ export default async function ApplicationPage({ params, searchParams }: { params
       </aside>
 
       <div className="space-y-10 min-w-0 lg:order-1">
+      {a.handoff && (
+        <section className="card rise p-5 space-y-2" aria-labelledby="handoff" style={{ boxShadow: "var(--rt-shadow-card), inset 3px 0 0 var(--rt-tier-a)" }}>
+          <div className="flex items-baseline gap-3">
+            <h2 id="handoff" className="h-section flex-1">After the hire</h2>
+            <span className="text-[12px] text-rt-faint tabular">
+              {a.handoff.done} of {a.handoff.of} done
+            </span>
+          </div>
+          <ul className="space-y-1.5 text-[13px]">
+            {a.handoff.items.map((i) => (
+              <li key={i.key} className="flex gap-2">
+                <span aria-hidden className={i.done ? "text-rt-tier-a" : "text-rt-faint"}>
+                  {i.done ? "✓" : "○"}
+                </span>
+                <span className={i.done ? "text-rt-muted" : ""}>
+                  {i.label}
+                  {!i.done && <span className="text-rt-muted">. {i.how}</span>}
+                  <span className="sr-only">{i.done ? " (done)" : " (not yet)"}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-[11.5px] text-rt-faint leading-snug">Worked out from what&apos;s recorded: the offer, messages and the job. Nothing here sends anything.</p>
+        </section>
+      )}
       {a.signals.notes.length > 0 && (
         <section className="card rise p-5 space-y-2" aria-labelledby="worth-a-look">
           <h2 id="worth-a-look" className="h-section">Worth a closer look</h2>

@@ -86,6 +86,7 @@ export async function briefText(seat: Seat, timeZone: string, now: Date, site: s
     const lines = [
       ...section("Applicants who wrote back", b.repliesFromApplicants.count, b.repliesFromApplicants.items.slice(0, 10).map((m) => `${who(m)}${m.subject ? `: ${m.subject}` : ""}`)),
       ...section("Passed every must-have, ready for the screening form", b.readyForScreening.count, b.readyForScreening.items.slice(0, 10).map(who)),
+      ...section("Recent hires with handoff steps left", b.handoffsOpen.count, b.handoffsOpen.items.map((h) => `${who(h)}: next, ${h.next.toLowerCase()} (${h.done} of ${h.of} done)`)),
       ...section("Offers answered", b.offersAnswered.count, b.offersAnswered.items.map((o) => `${who(o)}: ${o.answer === "ACCEPTED" ? "accepted" : "declined"}`)),
       ...section("Withdrew", b.withdrew.count, b.withdrew.items.slice(0, 10).map(who)),
       ...section("New applicants since yesterday", b.newApplicants.count, b.newApplicants.items.slice(0, 10).map(who)),

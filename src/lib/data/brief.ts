@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { retentionDue } from "@/lib/data/privacy";
 import { UserError } from "@/lib/data/errors";
 import { readProbes } from "@/lib/probes";
+import { hireHandoff } from "@/lib/data/handoff";
 
 /**
  * The daily brief: everything that needs the person today, in one read.
@@ -107,9 +108,19 @@ export async function dailyBrief(userId: string, opts: { since?: string; now?: D
   const app = (a: { id: string; candidate: { name: string }; job: { id: string; title: string } }) => ({ applicationId: a.id, candidate: a.candidate.name, job: a.job.title });
   const probesFor = new Map(withProbes.map((i) => [i.application.id, readProbes(i.application.probes).filter((p) => !p.asked).length]));
 
+  // Hires from the last 30 days whose handoff isn't finished: the offer, a start date, a welcome, the job closed, the others told.
+  const recentHires = await db.application.findMany({
+    where: { userId, ...LIVE, stage: "HIRED", stageChanges: { some: { to: "HIRED", at: { gte: new Date(now.getTime() - 30 * 86_400_000) } } } },
+    take: 10,
+    select: { id: true, ...who },
+  });
+  const handoffs = (await Promise.all(recentHires.map(async (a) => ({ a, h: await hireHandoff(userId, a.id) })))).filter(({ h }) => h && h.done < h.of);
+
   const brief = {
     now,
     since,
+    /** Recent hires with handoff steps left; each item names the next one. */
+    handoffsOpen: { count: handoffs.length, items: handoffs.map(({ a, h }) => ({ ...app(a), done: h!.done, of: h!.of, next: h!.items.find((i) => !i.done)!.label })) },
     repliesFromApplicants: { count: replies.length, items: replies.map((m) => ({ messageId: m.id, subject: m.subject, at: m.sentAt, ...app(m.application) })) },
     /** Suggestions only: draft the screening invite (prep_message SCREENING_INVITE) when the person says so. */
     readyForScreening: { count: readyToScreen.length, items: readyToScreen.map(app) },
@@ -129,7 +140,7 @@ export async function dailyBrief(userId: string, opts: { since?: string; now?: D
     referencesAnswered: { count: references.length, items: references.map((r) => ({ referee: r.name, at: r.submittedAt, ...app(r.application) })) },
     offersOut: { count: offers.length, items: offers.map((o) => ({ offerId: o.id, version: o.version, respondBy: o.respondBy, ...app(o.application) })) },
   };
-  const quiet = [brief.offersAnswered, brief.readyForScreening, brief.withdrew, brief.repliesFromApplicants, brief.newApplicants, brief.proposalsToDecide, brief.screeningNotAnswered, brief.interviewsNext48h, brief.waitingForApplicantToPickATime, brief.scorecardsMissing, brief.unsentDrafts, brief.referencesAnswered, brief.offersOut].every((x) => x.count === 0);
+  const quiet = [brief.handoffsOpen, brief.offersAnswered, brief.readyForScreening, brief.withdrew, brief.repliesFromApplicants, brief.newApplicants, brief.proposalsToDecide, brief.screeningNotAnswered, brief.interviewsNext48h, brief.waitingForApplicantToPickATime, brief.scorecardsMissing, brief.unsentDrafts, brief.referencesAnswered, brief.offersOut].every((x) => x.count === 0);
   const [retention, snoozed] = await Promise.all([retentionDue(userId, 30), db.application.count({ where: { userId, ...LIVE, snoozedUntil: { gt: now } } })]);
   return {
     ...brief,

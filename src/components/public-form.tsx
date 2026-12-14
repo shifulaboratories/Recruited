@@ -355,6 +355,8 @@ export function PublicForm({
       requestId: requestId.current,
       // Their own time zone, so an interview time in an email reads in it.
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
+      // A teammate's referral code, when the apply link carried one.
+      ref: new URLSearchParams(window.location.search).get("ref") ?? "",
       name: String(fd.get("name") ?? ""),
       email: String(fd.get("email") ?? ""),
       trap: String(fd.get("trap") ?? ""),

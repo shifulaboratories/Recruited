@@ -24,6 +24,8 @@ model User {
   id                   String    @id @default(cuid())
   email                String    @unique
   name                 String    @default("")
+  /// The person's referral code: their apply links carry ?ref=<code>, and applications that came by it say they referred them. Made the first time it's asked for.
+  refCode              String?   @unique
   /// The company the person hires for. Shown on every public apply page.
   companyName          String    @default("")
   /// A few sentences about the company, shown on every public job page.
@@ -226,6 +228,8 @@ model Job {
   workplace      String    @default("remote")
   /// full_time | part_time | contract | internship | temporary
   employmentType String    @default("full_time")
+  /// Always hiring: a hire doesn't fill it, and nothing suggests closing it.
+  evergreen      Boolean   @default(false)
   salaryMin      Int?
   salaryMax      Int?
   salaryCurrency String    @default("USD")
@@ -396,6 +400,8 @@ model Application {
   probes         Json      @default("[]")
   /// Kept off Today and the daily brief until this time (snooze_applicants). Null when awake.
   snoozedUntil   DateTime?
+  /// The teammate (a User id) whose referral link they applied through. Null otherwise.
+  referredById   String?
   /// An unlisted read-only link to this applicant (/s/<slug>). Null when not shared.
   shareSlug      String?   @unique
   sharedAt       DateTime?

@@ -101,3 +101,15 @@ An open job's page lists people from your other jobs who did well there, tier A 
 
 When someone applies under two addresses, the applicant page's Worth a closer look names the other record (same phone or same inbox). If you know it's one person, open Same person as … and merge: the other record's applications, answers, notes, messages and interviews move to this one, this applicant's name and email stay, and the other address is kept, so replies from it still file and a new application from it joins this person. It can't be undone, and nothing is ever merged automatically. Claude does the same with `merge_applicants`, and shows you a dry run first.
 
+## After the hire
+
+When you move someone to Hired, their page shows what's left: the offer accepted, a start date on it, a first message sent since the hire, the job closed, and everyone else told. Each item is worked out from what's already recorded, so there's nothing to tick; do the step and it shows done. The daily brief lists hires from the last 30 days with steps left, and `get_application` returns the same list as `handoff`.
+
+## Always-hiring roles
+
+Some roles you fill again and again, like a pool of support agents. Always hiring, on the job's page (or `update_job` with `evergreen`), keeps a hire from counting as filling the job: the page doesn't offer to close it out, and the handoff doesn't ask you to close the job or tell the others.
+
+## Referral links
+
+Every live listing on a job's page has Copy my referral link: the apply link with your own code on the end (`?ref=…`). Share it with your network. Whoever applies through it shows as referred by you on their page, and the job's listings section and `listing_report` count applicants, A tiers and hires per teammate. Each person on the team has their own code; `get_listing` returns it for whoever is connected as `referralUrl`.
+
