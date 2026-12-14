@@ -8,29 +8,10 @@
  */
 import { z } from "zod";
 
-export const QUESTION_TYPES = [
-  "short_text",
-  "long_text",
-  "email",
-  "phone",
-  "url",
-  "number",
-  "yes_no",
-  "single_choice",
-  "multi_choice",
-  "file",
-  /** A work sample: a brief to read and a written deliverable. Tracked like long_text. */
-  "task",
-  /** A short answer on camera, recorded in the browser (or uploaded) and kept like a file. */
-  "video",
-] as const;
-export type QuestionType = (typeof QUESTION_TYPES)[number];
-
-/** The types whose answers are typed by a person, and so get provenance tracking. */
-export const WRITTEN_TYPES: QuestionType[] = ["short_text", "long_text", "task"];
-
-/** The types whose answer is an attachment rather than text. */
-export const FILE_TYPES: QuestionType[] = ["file", "video"];
+// The question types live in question-types.ts, without zod, for the public form's bundle.
+// Relative, with its extension, for the same reason as boards.ts: rules.test.mjs loads this in plain Node.
+import { FILE_TYPES, QUESTION_TYPES, WRITTEN_TYPES, type QuestionType } from "./question-types.ts";
+export { FILE_TYPES, QUESTION_TYPES, WRITTEN_TYPES, type QuestionType };
 
 export const KnockoutSchema = z
   .object({
