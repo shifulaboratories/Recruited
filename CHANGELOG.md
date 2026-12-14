@@ -113,7 +113,11 @@ says so.
   section, which is what Settings, Health checks for. `node tools/release.mjs 0.4.0`
   cuts one, and a monthly workflow opens an issue when changes have waited three weeks.
   The probe runs a restore drill: the sample workspace through a backup and a restore,
-  then compared record by record.
+  then compared record by record. The gate adds a load test on the apply route.
+- The same email sent from two pages at the same moment no longer gets a server error
+  on one of them; the second is told they've already applied. A double tap on Send no
+  longer tells someone they've already applied when the first tap lands a moment
+  earlier. The load test found both.
 
 ## 0.2.0 — 4 December 2026
 
