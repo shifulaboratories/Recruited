@@ -35,7 +35,7 @@ import {
   setOfferStatusAction,
   setTier,
 } from "@/server/actions";
-import { ActionForm, AskClaude, CopyButton, DateTimeInput, LocalTime } from "@/components/forms";
+import { ActionForm, AskClaude, CopyButton, DateTimeInput, LocalTime, When } from "@/components/forms";
 import { interviewsAndOffers } from "@/lib/data/interviews";
 import { OFFER_TERM_LABEL, RECOMMENDATION_LABEL, RECOMMENDATIONS } from "@/lib/scorecards";
 import { KIND_LABEL, MAILTO_SAFE_LENGTH, MESSAGE_KINDS, mailtoLink } from "@/lib/messages";
@@ -139,7 +139,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
             </a>
           </p>
           <p className="text-[12px] text-rt-faint">
-            Applied {a.appliedAt.toLocaleDateString("en-US", { month: "short", day: "numeric" })} via {board}
+            Applied <When date={a.appliedAt} /> via {board}
           </p>
           {a.alsoAppliedTo.length > 0 && (
             <p className="text-[12px] text-rt-muted">
@@ -299,7 +299,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
             <div className="flex flex-wrap items-baseline gap-x-3">
               <h2 className="h-section">{s.form.name}</h2>
               <span className="text-xs text-rt-faint">
-                {s.submittedAt.toLocaleDateString("en-US", { month: "short", day: "numeric" })} · took {minutes(s.durationMs)}
+                <When date={s.submittedAt} time /> · took {minutes(s.durationMs)}
                 {!s.recorded && " · not recorded (the page's script didn't run)"}
               </span>
             </div>
@@ -694,15 +694,21 @@ export default async function ApplicationPage({ params, searchParams }: { params
         {a.messages.map((m) => {
           const mailto = mailtoLink(a.candidate.email, m.subject, m.body);
           const draft = m.status === "DRAFT";
-          const day = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
           return (
             <div key={m.id} className={`card p-5 space-y-2 ${draft ? "outline-dashed outline-1 outline-rt-border" : ""}`}>
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="font-mono uppercase tracking-wide text-rt-muted">{KIND_LABEL[m.kind]}</span>
                 <span className={draft ? "text-rt-muted" : "text-rt-foreground"}>
-                  {draft
-                    ? `Draft${m.writtenBy === "mcp" ? " from Claude" : ""} · ${day(m.createdAt)}`
-                    : `Sent ${day(m.sentAt ?? m.createdAt)}${m.sentVia === "mailbox" ? ` from ${mail.connected ? mail.fromEmail : "your mailbox"}` : ""}`}
+                  {draft ? (
+                    <>
+                      Draft{m.writtenBy === "mcp" ? " from Claude" : ""} · <When date={m.createdAt} time />
+                    </>
+                  ) : (
+                    <>
+                      Sent <When date={m.sentAt ?? m.createdAt} time />
+                      {m.sentVia === "mailbox" ? ` from ${mail.connected ? mail.fromEmail : "your mailbox"}` : ""}
+                    </>
+                  )}
                 </span>
               </div>
               {draft && m.sendError && <p className="text-xs text-rt-destructive">Didn&apos;t send: {m.sendError}</p>}
@@ -781,13 +787,13 @@ export default async function ApplicationPage({ params, searchParams }: { params
           <div key={n.id} className="card p-4">
             <div className="whitespace-pre-wrap">{n.body}</div>
             <div className="text-xs text-rt-faint mt-1">
-              {n.writtenBy === "mcp" ? "From Claude" : "You"} · {n.at.toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+              {n.writtenBy === "mcp" ? "From Claude" : "You"} · <When date={n.at} time />
             </div>
           </div>
         ))}
         <ActionForm action={addNote} submit="Add note">
           <input type="hidden" name="applicationId" value={a.id} />
-          <textarea className="field min-h-20" name="body" placeholder="A call summary, a reference, why you moved them." />
+          <textarea id="new-note" className="field min-h-20" name="body" placeholder="A call summary, a reference, why you moved them. (N)" aria-label="New note" />
         </ActionForm>
       </section>
 

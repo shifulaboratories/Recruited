@@ -1,8 +1,19 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import type { Stage } from "@prisma/client";
-import { bulkDraftAction, bulkMoveAction, bulkSendAction, type ActionState, type BulkDraftState } from "@/server/actions";
+import type { Stage, Tier } from "@prisma/client";
+import {
+  bulkArchiveAction,
+  bulkDraftAction,
+  bulkMoveAction,
+  bulkSendAction,
+  bulkTierAction,
+  bulkUndoMoveAction,
+  bulkUndoTierAction,
+  type ActionState,
+  type BulkDraftState,
+} from "@/server/actions";
+import { useUndo } from "@/components/undo";
 import { BULK_KINDS, BULK_LIMIT, KIND_LABEL } from "@/lib/messages";
 import { STAGE_LABEL } from "@/components/provenance";
 
@@ -14,13 +25,15 @@ function ticked(): string[] {
 }
 
 /**
- * The bar that acts on the applicants ticked in the list: move them, or write
- * one message to all of them, saved as a draft each. Sending is a second press
- * on the drafts, so nobody is emailed by the first.
+ * The bar that acts on the applicants ticked in the list: move them, set their
+ * tier, archive them, or write one message to all of them, saved as a draft
+ * each. Moves, tiers and archiving offer an Undo for a few seconds, as single
+ * changes do. Sending is a second press on the drafts, so nobody is emailed by
+ * the first.
  */
 export type BulkTemplate = { id: string; name: string; kind: string; subject: string; body: string };
 
-export function BulkBar({ canMessage, canSend, templates = [] }: { canMessage: boolean; canSend: boolean; templates?: BulkTemplate[] }) {
+export function BulkBar({ canMessage, canSend, templates = [], canArchive = false }: { canMessage: boolean; canSend: boolean; templates?: BulkTemplate[]; canArchive?: boolean }) {
   const [count, setCount] = useState(0);
   const [stage, setStage] = useState<Stage>("SCREEN");
   const [writing, setWriting] = useState(false);
@@ -31,6 +44,7 @@ export function BulkBar({ canMessage, canSend, templates = [] }: { canMessage: b
   const [drafts, setDrafts] = useState<BulkDraftState>();
   const [sent, setSent] = useState<ActionState>();
   const [pending, start] = useTransition();
+  const [toast, offerUndo] = useUndo();
 
   useEffect(() => {
     const update = () => setCount(document.querySelectorAll(`${BOX}:checked`).length);
@@ -44,7 +58,7 @@ export function BulkBar({ canMessage, canSend, templates = [] }: { canMessage: b
     setCount(0);
   };
 
-  if (!count && !drafts?.drafted && !moved) return null;
+  if (!count && !drafts?.drafted && !moved) return toast;
   return (
     <div className="card rise p-4 space-y-3 sticky top-3 z-10" aria-label="Act on the ticked applicants">
       {count > 0 && (
@@ -64,13 +78,61 @@ export function BulkBar({ canMessage, canSend, templates = [] }: { canMessage: b
             onClick={() =>
               start(async () => {
                 const r = await bulkMoveAction(ticked(), stage);
-                setMoved(r);
-                if (!r?.error) clear();
+                if (r?.error) return setMoved(r);
+                setMoved(undefined);
+                clear();
+                const was = r?.was ?? [];
+                offerUndo(r?.ok ?? "Moved.", () => bulkUndoMoveAction(was));
               })
             }
           >
             Move them
           </button>
+          <span className="w-px h-5 bg-rt-border mx-1" aria-hidden="true" />
+          <span className="text-rt-muted">Tier</span>
+          <div className="seg" role="group" aria-label="Set their tier">
+            {(["A", "B", "C"] as Tier[]).map((t) => (
+              <button
+                key={t}
+                type="button"
+                className="w-8"
+                disabled={pending}
+                title={`Make them all ${t} tier`}
+                onClick={() =>
+                  start(async () => {
+                    const r = await bulkTierAction(ticked(), t);
+                    if (r?.error) return setMoved(r);
+                    setMoved(undefined);
+                    clear();
+                    const was = r?.was ?? [];
+                    offerUndo(r?.ok ?? "Done.", () => bulkUndoTierAction(was));
+                  })
+                }
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+          {canArchive && (
+            <button
+              type="button"
+              className="btn btn-quiet text-xs"
+              disabled={pending}
+              title="Out of every list, nothing deleted. For duplicates and spam; to turn someone down, move them to Not this time."
+              onClick={() =>
+                start(async () => {
+                  const ids = ticked();
+                  const r = await bulkArchiveAction(ids);
+                  if (r?.error) return setMoved(r);
+                  setMoved(undefined);
+                  clear();
+                  offerUndo(r?.ok ?? "Archived.", () => bulkArchiveAction(ids, true));
+                })
+              }
+            >
+              Archive
+            </button>
+          )}
           {canMessage && (
             <button type="button" className="btn text-xs" onClick={() => setWriting((w) => !w)} aria-expanded={writing}>
               Write to them
@@ -175,6 +237,7 @@ export function BulkBar({ canMessage, canSend, templates = [] }: { canMessage: b
           {!canSend && <p className="text-[11.5px] text-rt-faint">Connect a mailbox in Settings to send them from here, or open each in your email from the applicant&apos;s page.</p>}
         </div>
       )}
+      {toast}
     </div>
   );
 }
