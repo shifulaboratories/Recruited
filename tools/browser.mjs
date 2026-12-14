@@ -19,19 +19,19 @@
  *   - a second application from the same email is refused;
  *   - sign-in works; a search narrows Applicants, and J and K walk from one applicant to
  *     the next; a tier click and a stage move on the decision bar both undo; every
-<<<<<<< HEAD
  *     Settings tab renders without a console error; a template drafts a message;
-=======
- *     Settings tab renders without a console error;
  *   - a missing job, applicant or public link answers 404 with its own page,
  *     and a click shows the next page's skeleton while it loads;
->>>>>>> b846c55 (Show a page's outline while it loads, and say so when one fails)
  *   - without Claude, a role made with pay gets a form from the editor and a listing
  *     from the dialog, and its apply page shows both; a role starts from a starter;
  *     Jobs shows the report;
  *   - Cmd+K opens a job or an applicant from what's typed, and the theme sticks;
  *   - Applicants filters, comes back to the last filter, and saves a filter as a view;
- *   - the bulk bar's tier and archive undo, and an applicant's page answers 2 and ?.
+ *   - the bulk bar's tier and archive undo, and an applicant's page answers 2 and ?;
+ *   - one-click Connect Claude: /api/mcp answers 401 with its discovery pointer, a
+ *     client registers, the person signs in and allows it, the code becomes tokens
+ *     that work as a bearer and not in a URL, answers carry a screen link, a refresh
+ *     replaces both tokens, and Disconnect in Settings ends it.
  *
  * Everything it makes is deleted in `finally`.
  */
@@ -314,10 +314,10 @@ try {
       if (tab === "claude") {
         // A new URL fills every client's recipe in, and Claude's opens by itself.
         p.once("dialog", (d) => d.accept());
-        await p.click("button:has-text('Make a new link')");
+        await p.click("button:has-text('Make a new URL')");
         await p.locator("pre:has-text('claude mcp add')").waitFor({ state: "attached" });
         const code = await p.textContent("pre:has-text('claude mcp add')");
-        ok(/\/api\/mcp\/rct/.test(code) && !code.includes("YOUR_PRIVATE_LINK"), `the Claude Code recipe says ${code}`);
+        ok(/\/api\/mcp\/rct/.test(code) && !code.includes("YOUR_CONNECTION_URL"), `the Claude Code recipe says ${code}`);
         ok(await p.locator("details[open] summary:has-text('Claude')").count(), "Claude's recipe isn't open");
       }
       if (tab === "templates") {
@@ -755,6 +755,89 @@ try {
     await ctx.close();
   });
 
+  await check("one-click Connect Claude: discovery, registration, sign-in, Allow, tokens, screen links, refresh and Disconnect", async () => {
+    const post = (path, body, headers = {}) => fetch(`${BASE}${path}`, { method: "POST", headers, body });
+    const form = (o) => new URLSearchParams(o).toString();
+    const FORM = { "content-type": "application/x-www-form-urlencoded" };
+    // No token: a 401 that says where to sign in.
+    const none = await post("/api/mcp", JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }), { "content-type": "application/json" });
+    ok(none.status === 401, `/api/mcp without a token answered ${none.status}`);
+    const pointer = /resource_metadata="([^"]+)"/.exec(none.headers.get("www-authenticate") ?? "")?.[1];
+    ok(pointer, "the 401 has no resource_metadata pointer");
+    const pr = await (await fetch(pointer)).json();
+    ok(pr.resource === `${BASE}/api/mcp` && pr.authorization_servers[0] === BASE, `protected resource metadata is off: ${JSON.stringify(pr)}`);
+    ok((await fetch(`${BASE}/.well-known/oauth-protected-resource/api/mcp`)).ok, "the path-suffixed metadata address 404s");
+    const as = await (await fetch(`${BASE}/.well-known/oauth-authorization-server`)).json();
+    ok(as.code_challenge_methods_supported.includes("S256") && as.token_endpoint_auth_methods_supported.includes("none"), "authorization server metadata lacks S256 or none");
+    // Register as Claude Code does: public, loopback redirect.
+    const reg = await post(new URL(as.registration_endpoint).pathname, JSON.stringify({ client_name: "Probe Claude", redirect_uris: ["http://localhost/callback"], token_endpoint_auth_method: "none" }), { "content-type": "application/json" });
+    ok(reg.status === 201, `registration answered ${reg.status}`);
+    const { client_id } = await reg.json();
+    ok((await post("/api/oauth/register", JSON.stringify({ redirect_uris: ["http://evil.example/cb"] }), { "content-type": "application/json" })).status === 400, "a plain-http redirect registered");
+    const { createHash, randomBytes } = await import("node:crypto");
+    const verifier = randomBytes(32).toString("base64url");
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const redirect = "http://localhost:47123/callback";
+    const authorize = `${BASE}/oauth/authorize?${form({ response_type: "code", client_id, redirect_uri: redirect, code_challenge: challenge, code_challenge_method: "S256", state: "st8", resource: `${BASE}/api/mcp` })}`;
+    // A redirect address the client never registered is shown, not followed.
+    const stray = await fetch(authorize.replace(encodeURIComponent(redirect), encodeURIComponent("https://elsewhere.example/cb")), { redirect: "manual" });
+    ok(stray.status === 400, `an unregistered redirect answered ${stray.status}`);
+    // Signed out: sign in, come back to Allow, and land on the loopback address with a code.
+    const ctx = await browser.newContext();
+    const pg = await ctx.newPage();
+    let landed = null;
+    await pg.route("http://localhost:47123/**", (r) => {
+      landed = r.request().url();
+      return r.fulfill({ status: 200, body: "ok" });
+    });
+    await pg.goto(authorize);
+    ok(pg.url().endsWith("/login"), `authorize sent a signed-out person to ${pg.url()}`);
+    await pg.fill("input[name=email]", email);
+    await pg.fill("input[name=password]", password);
+    await pg.click("button:has-text('Sign in')");
+    await pg.getByRole("heading", { name: "Connect Probe Claude to Recruited?" }).waitFor();
+    ok((await pg.getByText("localhost:47123").count()) > 0, "the Allow screen doesn't name where it sends you");
+    await pg.click("button:has-text('Allow')");
+    await pg.waitForURL(/localhost:47123/);
+    const back = new URL(landed);
+    ok(back.searchParams.get("state") === "st8" && back.searchParams.get("code"), `came back without code and state: ${landed}`);
+    const code = back.searchParams.get("code");
+    // A wrong verifier spends the code; so make a second one for the real exchange.
+    const wrong = await post("/api/oauth/token", form({ grant_type: "authorization_code", code, code_verifier: "x".repeat(43), client_id, redirect_uri: redirect }), FORM);
+    ok(wrong.status === 400 && (await wrong.json()).error === "invalid_grant", "a wrong PKCE verifier was accepted");
+    landed = null;
+    await pg.goto(authorize);
+    await pg.click("button:has-text('Allow')");
+    await pg.waitForURL(/localhost:47123/);
+    const tok = await post("/api/oauth/token", form({ grant_type: "authorization_code", code: new URL(landed).searchParams.get("code"), code_verifier: verifier, client_id, redirect_uri: redirect }), FORM);
+    ok(tok.ok, `the token exchange answered ${tok.status}`);
+    const t = await tok.json();
+    ok(t.token_type === "Bearer" && t.access_token && t.refresh_token && t.expires_in > 0, `odd token response: ${Object.keys(t)}`);
+    const rpc = (token, method, params = {}) =>
+      post("/api/mcp", JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), { "content-type": "application/json", authorization: `Bearer ${token}` });
+    const init = await rpc(t.access_token, "initialize", { protocolVersion: "2025-06-18" });
+    ok(init.ok && (await init.json()).result.serverInfo.name === "recruited", `initialize with the bearer answered ${init.status}`);
+    ok((await post(`/api/mcp/${t.access_token}`, JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }), { "content-type": "application/json" })).status === 401, "an OAuth token worked in a URL path");
+    const jobs = await (await rpc(t.access_token, "tools/call", { name: "list_jobs", arguments: {} })).json();
+    const items = jobs.result.structuredContent.items;
+    ok(items.length > 0 && items.every((j) => j.screen === `${BASE}/jobs/${j.id}`), "list_jobs answers carry no screen link");
+    // Refresh: both tokens replaced, the old ones dead, a reused refresh token is invalid_grant.
+    const r1 = await (await post("/api/oauth/token", form({ grant_type: "refresh_token", refresh_token: t.refresh_token, client_id }), FORM)).json();
+    ok(r1.access_token && r1.refresh_token && r1.refresh_token !== t.refresh_token, "refresh didn't rotate");
+    ok((await rpc(t.access_token, "ping")).status === 401, "the old access token still works after a refresh");
+    const again = await post("/api/oauth/token", form({ grant_type: "refresh_token", refresh_token: t.refresh_token, client_id }), FORM);
+    ok(again.status === 400 && (await again.json()).error === "invalid_grant", "a spent refresh token wasn't invalid_grant");
+    ok((await rpc(r1.access_token, "ping")).ok, "the new access token doesn't work");
+    // Settings lists it, and Disconnect ends it.
+    await pg.goto(`${BASE}/settings?tab=claude`);
+    await pg.getByRole("heading", { name: "Workflows" }).waitFor();
+    await pg.getByText("Probe Claude").first().waitFor();
+    await pg.click("button:has-text('Disconnect')");
+    await pg.waitForFunction(() => !document.body.innerText.includes("Probe Claude"));
+    ok((await rpc(r1.access_token, "ping")).status === 401, "Disconnect left the token working");
+    await ctx.close();
+  });
+
   await check("no page logged a console error", async () => {
     // Fonts come from Google; a CI runner without network may fail them, which isn't the app's fault.
     const real = errors.filter((e) => !/fonts\.(googleapis|gstatic)\.com|Failed to load resource/.test(e));
@@ -764,6 +847,7 @@ try {
   await browser.close();
   stop();
   if (owner) await db.user.delete({ where: { id: owner.id } }).catch(() => {});
+  await db.oAuthClient.deleteMany({ where: { name: "Probe Claude" } });
   await db.setting.deleteMany({ where: { key: { in: ["setup.codeHash", "instance.publicUrl"] } } });
   await db.rateHit.deleteMany({});
   await db.$disconnect();

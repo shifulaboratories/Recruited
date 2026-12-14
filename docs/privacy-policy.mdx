@@ -1,0 +1,65 @@
+---
+title: "Privacy policy"
+description: "What Recruited collects, where it's kept, who it's shared with, how long it stays, and how to reach us."
+icon: "shield"
+---
+
+Last updated 15 December 2026.
+
+Recruited is open-source software for hiring. This policy covers two things: the hosted instance we run at app.recruited.tools, including its connector for Claude, and the recruited.tools website. If your company runs Recruited on its own servers, that company decides what happens to your data and this policy doesn't apply to it; ask them.
+
+"We" means Shifu Labs, which makes Recruited. You can reach us at [william@bywilliaml.com](mailto:william@bywilliaml.com).
+
+## Who is who
+
+A company that hires with Recruited is the **customer**. The people on its team who sign in are **users**. People who apply to its jobs are **applicants**. For applicants' data, the customer decides what's collected and why, and we keep and process it for them. For users' accounts, we're responsible.
+
+## What we collect
+
+- **Accounts.** A user's name, email address, a hash of their password (never the password), sign-in sessions, and two-factor settings if they turn them on.
+- **The customer's hiring data.** Jobs, listings, forms, notes, messages, interviews, scorecards and offers, as the customer's team writes them.
+- **Applicants' applications.** What the applicant types into the form: name, email, phone, links, answers and any files they upload. With each written answer, the form records how it arrived (typed, pasted or filled in some other way) and how long it took. That's an observation, not a judgement; the form says so on the page before anyone applies. If a customer turns on the voluntary demographics survey for a US role, answers are kept apart from the application and shown only as counts, with groups under five hidden.
+- **Connections to Claude and other assistants.** For each connection: its name, when it was made and last used, and a hash of its token. When an assistant changes something, we record which tool it called and which job or applicant it touched, never the conversation.
+- **Technical records.** Error reports, and a hash of the caller's network address, counted per hour, to rate-limit sign-in and the public forms.
+
+The website at recruited.tools asks for nothing; to talk to us you send an email. The app sets only the cookies it needs to sign you in and to remember a few choices on your device.
+
+## How we use it
+
+Only to run the service: to show it to the customer's team, to let their connected assistant work with it at their request, to send the mail the customer asks Recruited to send, to keep it secure, and to fix it. We don't sell data, use it for advertising, or use customers' or applicants' data to train models.
+
+## Where it's kept, and who else touches it
+
+The hosted instance runs on Railway, behind Cloudflare, with its database on Railway. Those providers process data only to host and deliver the service.
+
+When a user connects Claude (or another assistant) and asks it to do something, the assistant reads and writes data through Recruited as that user, with that user's role. What the assistant's provider does with the conversation is governed by that provider's own terms, such as Anthropic's for Claude.
+
+Mail to applicants goes out from the customer's own mailbox when they connect one. If a customer turns on offsite backups, a copy goes to the storage bucket they choose. If a customer adds webhooks (Slack, for example), the events they pick go to the address they give.
+
+Otherwise we share data only when the law requires it.
+
+## How long it's kept
+
+Each customer sets how long applicants' data is kept after a role closes (12 months unless they change it); Recruited then deletes it automatically, except for people they hired. Users' accounts are kept while the customer uses the service. When a customer leaves, we delete their workspace on request; copies in our hosting provider's backups expire on that provider's schedule.
+
+Sign-in codes last minutes, access tokens for assistants an hour, and a connection ends the moment a user disconnects it in Settings.
+
+## Your choices and rights
+
+- **Applicants:** every apply form names the company and says how to ask it for a copy of your data or to delete it sooner. Ask the company first; they can export or delete everything about you in one step. If you can't reach them, write to us.
+- **Users:** you can change your details, sign out other devices, and disconnect any assistant in Settings. Your company's owner can export the whole workspace.
+- **Customers:** export and deletion of everything is in the app and in the tools.
+
+Depending on where you live, you may have further rights, such as to object or to complain to a data protection authority. Write to us and we'll help.
+
+## Security
+
+Passwords and tokens are stored only as hashes. Connections to the app are encrypted in transit. Two-factor sign-in is available and can be required for a whole team. Every request is checked against the user's own workspace and role.
+
+## Changes
+
+If this policy changes, the date at the top changes, and for anything that affects how existing data is used we'll tell customers by email first.
+
+## Contact
+
+Shifu Labs, [william@bywilliaml.com](mailto:william@bywilliaml.com).

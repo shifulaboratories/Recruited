@@ -113,19 +113,19 @@ export function ConnectionUrl({ url, masked, rotate }: { url?: string; masked: s
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <code className="text-xs inset px-2.5 py-2 break-all flex-1">{shown ?? masked}</code>
-        {shown && <CopyButton text={shown} label="Copy link" />}
+        {shown && <CopyButton text={shown} label="Copy URL" />}
       </div>
       {shown ? (
-        <p className="text-[12.5px] text-rt-faint">Copy it now. For safety it isn&apos;t shown again; if you lose it, make a new one.</p>
+        <p className="text-[12.5px] text-rt-faint">Copy it now. Recruited keeps only a fingerprint of it, so it isn&apos;t shown again; if you lose it, make a new one.</p>
       ) : (
-        <p className="text-[12.5px] text-rt-faint">For safety your link is shown only once, when it&apos;s made. If you need it again, make a new one and paste that into Claude.</p>
+        <p className="text-[12.5px] text-rt-faint">For safety the full URL is shown only when it&apos;s made. If you need it again, make a new one and paste that into Claude.</p>
       )}
       <button
         type="button"
         className="btn btn-quiet text-xs"
         disabled={pending}
         onClick={async () => {
-          if (!shown || confirm("Make a new link? The current one stops working at once, and Claude needs the new one.")) {
+          if (!shown || confirm("Make a new URL? The current one stops working at once, and Claude needs the new one.")) {
             setPending(true);
             try {
               setShown((await rotate()).url);
@@ -135,7 +135,7 @@ export function ConnectionUrl({ url, masked, rotate }: { url?: string; masked: s
           }
         }}
       >
-        {pending ? "Working…" : "Make a new link (the old one stops working)"}
+        {pending ? "Working…" : "Make a new URL (the old one stops working)"}
       </button>
       <ClientRecipes url={shown} />
     </div>
@@ -148,7 +148,7 @@ export function ConnectionUrl({ url, masked, rotate }: { url?: string; masked: s
  * placeholder where it goes.
  */
 function ClientRecipes({ url }: { url?: string }) {
-  const u = url ?? "YOUR_PRIVATE_LINK";
+  const u = url ?? "YOUR_CONNECTION_URL";
   return (
     <div className="pt-2 divide-y divide-rt-border border-y border-rt-border">
       {MCP_CLIENTS.map((c, i) => (

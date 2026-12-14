@@ -91,10 +91,10 @@ const PAGES: { match: RegExp; page: Page }[] = [
     match: /^\/settings/,
     page: {
       title: "Settings",
-      what: "Your company, your Claude link, your mailbox, message templates and your team.",
+      what: "Your company, connecting Claude, your mailbox, message templates and your team.",
       can: [
         "Name your company: every apply page leads with it.",
-        "Connect Claude with your private link, so you can run all of this from a conversation.",
+        "Connect Claude in one click, so you can run all of this from a conversation.",
         "Connect your mailbox so messages go from your own address.",
       ],
       ask: "Write a short description of my company for the apply pages.",
@@ -107,7 +107,7 @@ const TOUR: { at: string; title: string; body: string }[] = [
   { at: "stats", title: "Four numbers", body: "Who applied this week, who's worth a call, what's waiting on your decision, and who you're meeting next." },
   { at: "roles", title: "Your roles", body: "Each card shows how many applied and how far they've got. New role posts one in two minutes." },
   { at: "nav-applications", title: "Applicants", body: "Everyone who applied, across roles. A tier means worth a call this week, B if the A's run out, C not this time." },
-  { at: "claude", title: "Claude, when you're ready", body: "Connect Claude with your private link and say what you need: “who should I call?”, “write the listing”, “draft the rejections”." },
+  { at: "claude", title: "Claude, when you're ready", body: "Connect Claude once, in Settings, and say what you need: “who should I call?”, “write the listing”, “draft the rejections”." },
   { at: "help", title: "Help is always here", body: "This button explains whichever screen you're on, and can run this tour again." },
 ];
 

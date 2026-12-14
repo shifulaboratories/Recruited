@@ -17,7 +17,7 @@ export async function POST(request: Request, { params }: Params) {
   // Server-Timing says how much of the call was the database, for anyone timing a slow tool.
   return timed(async () => {
     const { token } = await params;
-    const found = await userByConnectionToken(token);
+    const found = await userByConnectionToken(token, { inPath: true });
     if (!found) return mcpUnauthorized();
     return withTiming(await handleMcpPost(request, found.user, await baseUrlFromRequest(request)));
   });
@@ -25,7 +25,7 @@ export async function POST(request: Request, { params }: Params) {
 
 export async function GET(_request: Request, { params }: Params) {
   const { token } = await params;
-  if (!(await userByConnectionToken(token))) return mcpUnauthorized();
+  if (!(await userByConnectionToken(token, { inPath: true }))) return mcpUnauthorized();
   // No server-initiated stream: clients fall back to POST-only, which is all this server needs.
   return new Response(null, { status: 405, headers: { Allow: "POST", ...corsHeaders() } });
 }

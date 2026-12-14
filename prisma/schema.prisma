@@ -73,6 +73,7 @@ model User {
   sessions           Session[]
   resets             PasswordReset[]
   connections        Connection[]
+  oauthCodes         OAuthCode[]
   jobs               Job[]
   listings           Listing[]
   forms              Form[]
@@ -210,9 +211,49 @@ model Connection {
   hint       String    @default("")
   lastUsedAt DateTime?
   createdAt  DateTime  @default(now())
+  /// Set when Claude (or another client) connected by signing in over OAuth
+  /// rather than with a pasted URL: the OAuth client_id it signed in with.
+  /// tokenHash is then a short-lived access token, sent as a bearer header to
+  /// /api/mcp, never in a URL. Null for connection URLs.
+  clientId         String?
+  /// When the access token in tokenHash stops working. Null for connection URLs.
+  expiresAt        DateTime?
+  /// SHA-256 of the refresh token. Each refresh replaces both tokens.
+  refreshHash      String?   @unique
+  refreshExpiresAt DateTime?
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+/// A client that registered itself for OAuth (RFC 7591), such as Claude. Not
+/// anyone's content: a client is only a name and where to send people back.
+/// Clients that identify by a metadata document URL (CIMD) have no row.
+model OAuthClient {
+  id           String   @id @default(cuid())
+  clientId     String   @unique
+  name         String   @default("")
+  redirectUris String[]
+  /// SHA-256 of the client secret, for a client that asked for one. Null for public clients.
+  secretHash   String?
+  createdAt    DateTime @default(now())
+}
+
+/// A one-time authorization code, good for a few minutes, made when a signed-in
+/// person allows a client. The token endpoint turns it into a Connection.
+model OAuthCode {
+  id            String   @id @default(cuid())
+  codeHash      String   @unique
+  clientId      String
+  /// The person who allowed it. Their connection is their own, as with a URL.
+  personId      String
+  redirectUri   String
+  codeChallenge String
+  expiresAt     DateTime
+  createdAt     DateTime @default(now())
+  person        User     @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@index([personId])
 }
 
 enum JobStatus {

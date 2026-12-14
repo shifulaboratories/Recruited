@@ -42,8 +42,8 @@ export const MCP_CLIENTS: McpClientRecipe[] = [
     },
     steps: (url) => [
       { text: "In Claude, open Customize, Connectors and choose Add custom connector." },
-      { text: "Name it Recruited, paste your private link, then Add.", code: url, codeLabel: "Your private link" },
-      { text: "Add it to your own account, not to a whole Claude organization: the link acts as you, with your role." },
+      { text: "Name it Recruited, paste your URL, then Add.", code: url, codeLabel: "Connection URL" },
+      { text: "Add it to your own account, not to a whole Claude organization: the URL acts as you, with your role." },
     ],
   },
   {

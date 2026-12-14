@@ -6,12 +6,11 @@ import { Lockup } from "@/components/brand";
 import { Nav } from "@/components/nav";
 import { Icon } from "@/components/ui";
 import { NavPending } from "@/components/nav-pending";
-import { claudeLink } from "@/lib/claude-link";
+import { WORKFLOWS, workflowLink } from "@/lib/workflows";
 import { QuickSwitcher, QuickSwitcherButton, QuickSwitcherIcon } from "@/components/quick-switcher";
 import { ThemeToggle } from "@/components/theme";
 import { seesEverything } from "@/lib/team";
 import { Suspense } from "react";
-import { isConnected } from "@/lib/data/connections";
 import { Help, Tour } from "@/components/help";
 import { Spotlight } from "@/components/spotlight";
 import { SETTINGS_TABS, visibleSettingsTabs } from "@/lib/settings-tabs";
@@ -24,10 +23,7 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { person: user, seat, userId } = await requireSeat();
   const panel = !!seat.panelId;
-  const [{ open, applicants }, connected] = await Promise.all([
-    panel ? { open: 0, applicants: 0 } : navCounts(userId, { jobIds: seat.jobIds }),
-    isConnected(user.id),
-  ]);
+  const { open, applicants } = panel ? { open: 0, applicants: 0 } : await navCounts(userId, { jobIds: seat.jobIds });
   // An interviewer sees only their interviews; everyone else the jobs and applicants they reach.
   const only = panel ? ["/interviews", "/settings"] : ["/jobs", "/applications", "/settings"];
   // The Settings tabs this role sees, as the Settings page decides them.
@@ -45,17 +41,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <div className="card spot p-3.5 text-[12.5px] space-y-1.5" data-tour="claude">
             <p className="flex items-center gap-1.5 font-medium">
               <Icon name="sparkle" size={13} className="text-rt-ai" />
-              {connected ? "Try asking Claude" : "Run this from Claude"}
+              Try asking Claude
             </p>
-            {connected ? (
-              <a className="block text-rt-muted leading-snug hover:text-rt-foreground" href={claudeLink("Who from this week is worth a call?")} target="_blank" rel="noreferrer">
-                &ldquo;Who from this week is worth a call?&rdquo; <span className="text-rt-faint">Open in Claude</span>
+            {WORKFLOWS.filter((w) => w.key === "morning_brief" || w.key === "review_applicants").map((w) => (
+              <a key={w.key} className="block text-rt-muted leading-snug hover:text-rt-foreground" href={workflowLink(w.key)} target="_blank" rel="noreferrer">
+                {w.title} <span className="text-rt-faint">Open in Claude</span>
               </a>
-            ) : (
-              <Link className="block text-rt-muted leading-snug hover:text-rt-foreground" href="/settings?tab=claude">
-                Add your private link to Claude once, then just say what you need. <span className="text-rt-primary">Set it up</span>
-              </Link>
-            )}
+            ))}
+            <Link className="block text-rt-faint leading-snug hover:text-rt-foreground" href="/settings?tab=claude">
+              More workflows
+            </Link>
           </div>
           )}
           <form action={logout} className="flex items-center gap-2 px-1.5">

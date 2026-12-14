@@ -9,3 +9,5 @@ cp brand/github-graphics/social-preview-dark.png _site/og.png
 # The app screens on the page are the README's, so there is one copy of each.
 mkdir -p _site/media/app
 cp .github/readme/*.webp _site/media/app/
+# The manual, rendered from docs/ into _site/docs/, and the privacy policy at /privacy/.
+node tools/build-docs.mjs

@@ -473,7 +473,7 @@ function todayItems(b: Brief) {
 
 const STEP_COPY = {
   company: { title: "Name your company", sub: "Every apply page leads with it.", href: "/settings?tab=company", ask: null },
-  claude: { title: "Connect Claude", sub: "Add your private link to Claude once, and run all of this from a conversation. This ticks itself once Claude uses it.", href: "/settings?tab=claude", ask: null },
+  claude: { title: "Connect Claude", sub: "One click, then run all of this from a conversation. This ticks itself once Claude uses it.", href: "/settings?tab=claude", ask: null },
   role: {
     title: "Post your first role",
     sub: "Four questions and you have a live apply link. Listings for each board are written for you.",

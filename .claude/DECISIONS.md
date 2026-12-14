@@ -1155,6 +1155,38 @@ screens come from .github/readme/*.webp, copied in by tools/build-site.sh so the
 Copy stays inside what the app does: it writes listings you paste (it doesn't post to boards),
 drafts messages you send, and the funnel numbers are labelled illustrative.
 
+## 2026-12-15 — One-click Connect Claude: the instance is its own OAuth server
+
+Claude's connector flow wants OAuth: a `401` on the MCP address pointing at protected
+resource metadata, then DCR or a Client ID Metadata Document, S256 PKCE, and rotating
+refresh tokens (claude.com/docs/connectors/building/authentication). Recruited now does
+all of that itself at `/api/mcp`, with no new environment variable and no third-party
+identity provider. Decisions worth keeping:
+
+- **A signed-in connection is a `Connection` row**, not a second token store. The access
+  token's hash sits in `tokenHash`, with `clientId`, `expiresAt` and a rotating
+  `refreshHash` beside it. So everything that already held for connection URLs holds
+  for OAuth: the person's own, their role via `seatFor`, re-resolved every POST, listed
+  in Settings, gone when deleted. `primaryConnection` and `rotateConnection` ignore OAuth
+  rows; an OAuth token is refused in a URL path (`inPath`), only a bearer header.
+- **The connection URL stays.** ChatGPT, Cursor and self-hosted instances Claude can't
+  reach still need it. Settings shows one-click only when the public address is https
+  and not a private address; the URL sits under "Use a connection URL instead".
+- **Sign-in comes back through a cookie, not a `next` query.** `/oauth/authorize` is a
+  route handler (a page can't set cookies) that leaves its own path in
+  `recruited_next`; every sign-in path ends with `redirect(await afterSignInPath())`,
+  which only follows same-site paths. The Google and emailed-link sign-in added in
+  parallel uses the same helper.
+- **No rate limit on register or token.** Claude's calls all come from Anthropic's
+  egress range, so a per-address limit would lock every user out together. Instead,
+  registration prunes clients nobody connected with within a day.
+- **CIMD is fetched, not stored**: https on a named host only, no redirects, 5 s, 32 KB.
+- **Links to screens are added after the handler** (`withScreens` in tools.ts): a
+  `screen` field from the tool name, the result's id, or the job_id/application_id it
+  took. One place, so new tools get it free and no handler changed.
+- The flow is exercised end to end in tools/browser.mjs (sign in, Allow, exchange,
+  bearer, refresh rotation, spent tokens, Disconnect).
+
 ## 2026-12-15 — The setup wizard, help and the tour, the story strip, dark public pages
 
 William asked for the first ten minutes and the app's visuals to be plug-and-play for a
