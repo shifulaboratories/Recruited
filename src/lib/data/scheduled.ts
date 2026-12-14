@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { errorAlert, recordError } from "@/lib/data/system";
 import { retentionSweep } from "@/lib/data/privacy";
-import { retryReceipts } from "@/lib/data/mailbox";
+import { retryReceipts, sendReminders } from "@/lib/data/mailbox";
 
 /**
  * The background loop. Each job records when it last ran in a Setting, and
@@ -21,6 +21,7 @@ export const JOBS = {
   retention: { every: 24 * 60 * MINUTE, run: (now: Date) => retentionSweep(now) },
   receipts: { every: 15 * MINUTE, run: (now: Date) => retryReceipts(now) },
   alerts: { every: 15 * MINUTE, run: (now: Date) => errorAlert(now) },
+  reminders: { every: 15 * MINUTE, run: (now: Date) => sendReminders(now) },
   prune: {
     every: 24 * 60 * MINUTE,
     // The rate-limit table grows a row per public post; an hour's window is useless after a day.

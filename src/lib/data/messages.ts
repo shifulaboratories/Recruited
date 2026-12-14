@@ -88,16 +88,19 @@ export async function prepMessage(userId: string, applicationId: string, kind: s
 
 export async function saveMessage(
   userId: string,
-  input: { applicationId: string; kind: string; subject?: string; body: string; status?: MessageStatus; writtenBy: "app" | "mcp" },
+  input: { applicationId: string; kind: string; subject?: string; body: string; status?: MessageStatus; interviewId?: string; writtenBy: "app" | "mcp" },
 ) {
   const a = await requireApplication(userId, input.applicationId);
   if (!input.body.trim()) throw new UserError("The message is empty.");
   const status = input.status ?? "DRAFT";
+  const kind = checkKind(input.kind);
+  const interviewId = await inviteFor(userId, a.id, kind, input.interviewId);
   return db.message.create({
     data: {
       userId,
       applicationId: a.id,
-      kind: checkKind(input.kind),
+      kind,
+      interviewId,
       status,
       subject: (input.subject ?? "").trim(),
       body: input.body.trim(),
@@ -105,6 +108,27 @@ export async function saveMessage(
       sentAt: status === "SENT" ? new Date() : null,
     },
   });
+}
+
+/**
+ * Which interview a message is about, so sending it from the mailbox attaches
+ * the calendar invite. Given: it must be this applicant's. Not given: an
+ * interview invite takes the applicant's one upcoming interview with a time,
+ * when there is exactly one.
+ */
+async function inviteFor(userId: string, applicationId: string, kind: string, interviewId: string | undefined) {
+  if (interviewId) {
+    const i = await db.interview.findFirst({ where: { id: interviewId, userId, applicationId }, select: { id: true } });
+    if (!i) throw new UserError("That interview isn't this applicant's. Ids come from prep_message's interviews.");
+    return i.id;
+  }
+  if (kind !== "INTERVIEW_INVITE") return null;
+  const upcoming = await db.interview.findMany({
+    where: { userId, applicationId, status: "SCHEDULED", scheduledAt: { gt: new Date() } },
+    select: { id: true },
+    take: 2,
+  });
+  return upcoming.length === 1 ? upcoming[0].id : null;
 }
 
 /**

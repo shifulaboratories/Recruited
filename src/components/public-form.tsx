@@ -350,6 +350,8 @@ export function PublicForm({
     setMessage("");
     const payload = JSON.stringify({
       requestId: requestId.current,
+      // Their own time zone, so an interview time in an email reads in it.
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
       name: String(fd.get("name") ?? ""),
       email: String(fd.get("email") ?? ""),
       trap: String(fd.get("trap") ?? ""),

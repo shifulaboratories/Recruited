@@ -37,7 +37,7 @@ export async function verifySmtp(c: SmtpConfig) {
 
 export async function sendSmtp(
   c: SmtpConfig,
-  m: { fromEmail: string; fromName: string; to: string; toName: string; subject: string; text: string },
+  m: { fromEmail: string; fromName: string; to: string; toName: string; subject: string; text: string; ics?: { method: "REQUEST" | "PUBLISH" | "CANCEL"; content: string } },
 ): Promise<string> {
   const t = transport(c);
   try {
@@ -46,6 +46,8 @@ export async function sendSmtp(
       to: m.toName ? { name: m.toName, address: m.to } : m.to,
       subject: m.subject,
       text: m.text,
+      // A calendar invite: mail clients show it as one, with buttons to add it.
+      ...(m.ics ? { icalEvent: { method: m.ics.method, filename: "invite.ics", content: m.ics.content } } : {}),
     });
     return String(info.messageId ?? "");
   } finally {

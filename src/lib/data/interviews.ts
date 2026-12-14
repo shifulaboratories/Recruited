@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { notFound, UserError } from "@/lib/data/errors";
 import { requireApplication } from "@/lib/data/applications";
 import { secret } from "@/lib/ids";
+import { interviewIcs } from "@/lib/ics";
 import { jobScope } from "@/lib/team";
 import {
   INTERVIEW_FORMATS,
@@ -104,6 +105,41 @@ export async function updateInterview(userId: string, interviewId: string, input
   if (input.title !== undefined && !input.title.trim()) throw new UserError("An interview needs a title.");
   const panel = await panelIds(userId, input.memberIds);
   return db.interview.update({ where: { id: i.id }, data: { ...interviewData(input), ...panel } });
+}
+
+/** One interview as a calendar file (PUBLISH: a file to add, not an invite to answer). */
+function calendarFile(i: { id: string; title: string; scheduledAt: Date; durationMin: number | null; interviewers: string; location: string }, about: string) {
+  return interviewIcs({
+    uid: `${i.id}@recruited.tools`,
+    start: i.scheduledAt,
+    durationMin: i.durationMin ?? 0,
+    title: `${i.title}: ${about}`,
+    description: i.interviewers ? `With ${i.interviewers}` : "",
+    location: i.location,
+    method: "PUBLISH",
+  });
+}
+
+/** For the team: an interview with a time, as a file their calendar takes. Null without a time. */
+export async function interviewCalendar(userId: string, interviewId: string) {
+  const i = await db.interview.findFirst({
+    where: { id: interviewId, userId, status: "SCHEDULED", scheduledAt: { not: null }, application: LIVE },
+    include: { application: { select: { candidate: { select: { name: true } }, job: { select: { title: true } } } } },
+  });
+  if (!i?.scheduledAt) return null;
+  return calendarFile({ ...i, scheduledAt: i.scheduledAt }, `${i.application.candidate.name}, ${i.application.job.title}`);
+}
+
+/** For the applicant, by their booking token: the time they picked, as a file. Null until they've picked one. */
+export async function bookingCalendar(token: string) {
+  if (!token || token.length > 200) return null;
+  const i = await db.interview.findFirst({
+    where: { bookToken: token, status: "SCHEDULED", scheduledAt: { not: null }, application: LIVE },
+    include: { application: { select: { job: { select: { title: true } }, user: { select: { companyName: true } } } } },
+  });
+  if (!i?.scheduledAt) return null;
+  const a = i.application;
+  return calendarFile({ ...i, scheduledAt: i.scheduledAt }, a.user.companyName ? `${a.job.title} at ${a.user.companyName}` : a.job.title);
 }
 
 export function bookingPath(token: string) {

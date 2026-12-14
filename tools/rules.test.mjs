@@ -18,6 +18,7 @@ import { STARTERS } from "../src/lib/starters.ts";
 import { OWNER_TOOLS, SCOPED_TOOLS, toolAllowed, jobScope, MEMBER_ROLES } from "../src/lib/team.ts";
 import { sections, pending, cut } from "./release.mjs";
 import { readFileSync } from "node:fs";
+import { interviewIcs, fold, escapeText, readableTime } from "../src/lib/ics.ts";
 import { base32Decode, base32Encode, codeAt, verifyCode, newRecoveryCodes, normalizeRecoveryCode, otpauthUri } from "../src/lib/totp.ts";
 
 const t = (o) => ({ ...EMPTY_TELEMETRY, ...o });
@@ -468,4 +469,45 @@ test("a release moves Unreleased under a dated heading, and the newest heading i
   const real = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(sections(real).find((x) => x.version)?.version, pkg.version, "package.json's version isn't the changelog's newest release");
+});
+
+test("an interview invite is a valid VEVENT in UTC, escaped and folded", () => {
+  const ics = interviewIcs({
+    uid: "int_1@recruited.tools",
+    start: new Date("2026-12-15T01:00:00Z"),
+    durationMin: 45,
+    title: "Screening call, Acme; ops",
+    description: "With Ana.\nBring nothing.",
+    location: "https://meet.example/abc",
+    organizer: { name: 'Dana "D" Cruz', email: "dana@acme.test" },
+    attendee: { name: "Ana", email: "ana@example.test" },
+    method: "REQUEST",
+    stamp: new Date("2026-12-14T00:00:00Z"),
+  });
+  assert.ok(ics.startsWith("BEGIN:VCALENDAR\r\n") && ics.endsWith("END:VCALENDAR\r\n"));
+  assert.match(ics, /DTSTART:20261215T010000Z/);
+  assert.match(ics, /DTEND:20261215T014500Z/);
+  assert.match(ics, /METHOD:REQUEST/);
+  assert.ok(ics.includes("SUMMARY:Screening call\\, Acme\; ops"));
+  assert.ok(ics.includes("DESCRIPTION:With Ana.\\nBring nothing."));
+  assert.ok(ics.includes('ORGANIZER;CN="Dana D Cruz":mailto:dana@acme.test'));
+  assert.ok(!/[^\r]\n/.test(ics), "a bare newline");
+  for (const line of ics.split("\r\n")) assert.ok(Buffer.byteLength(line) <= 75, `a line over 75 octets: ${line}`);
+  // No length falls back to a default rather than a zero-length event.
+  assert.match(interviewIcs({ uid: "x", start: new Date("2026-12-15T01:00:00Z"), durationMin: 0, title: "t" }), /DTEND:20261215T013000Z/);
+});
+
+test("folding never splits a character, and escaping covers what TEXT can't hold", () => {
+  const long = "DESCRIPTION:" + "é".repeat(80);
+  const folded = fold(long);
+  assert.equal(folded.replace(/\r\n /g, ""), long);
+  for (const line of folded.split("\r\n")) assert.ok(Buffer.byteLength(line) <= 75);
+  assert.equal(escapeText("a,b;c\\d\ne"), "a\\,b\;c\\\\d\\ne");
+});
+
+test("a time in an email is in the applicant's zone when known, and says UTC when not", () => {
+  const at = new Date("2026-12-15T01:00:00Z");
+  assert.equal(readableTime(at, "Asia/Manila", 30), "Tuesday, December 15, 9:00 AM to 9:30 AM (Asia/Manila)");
+  assert.equal(readableTime(at, ""), "Tuesday, December 15, 1:00 AM (UTC)");
+  assert.equal(readableTime(at, "Not/AZone"), "Tuesday, December 15, 1:00 AM (UTC)");
 });

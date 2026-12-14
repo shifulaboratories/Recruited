@@ -54,6 +54,11 @@ export default async function InterviewsPage() {
                         {i.location ? ` · ${i.location}` : ""}
                       </span>
                     </span>
+                    {i.scheduledAt && i.status === "SCHEDULED" && (
+                      <a className="btn btn-quiet text-xs" href={`/files/interview/${i.id}`} download>
+                        Add to calendar
+                      </a>
+                    )}
                     {i.status !== "CANCELLED" && (
                       <form action={openMyScorecard.bind(null, i.id)}>
                         <button className="btn text-xs">Write your scorecard</button>

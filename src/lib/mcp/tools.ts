@@ -729,9 +729,9 @@ export const TOOLS: McpTool[] = [
     title: "Schedule or update an interview",
     description:
       "Record an interview with an applicant: the screening call, the work sample review, the final. With application_id it adds the next round; with interview_id it changes only the fields you send, including status (DONE, CANCELLED, NO_SHOW). " +
-      "This keeps the record; it doesn't send an invite or touch a calendar. To invite them, prep_message with kind INTERVIEW_INVITE, which reads what you saved here. If you have the person's calendar connector, create the event there too, only when they ask. " +
+      "This keeps the record; it doesn't send an invite or touch anyone's calendar. To invite them, prep_message with kind INTERVIEW_INVITE, which reads what you saved here; sent from the mailbox, the invite carries a calendar file for the time. If you have the person's calendar connector, create the event there too, only when they ask. " +
       "Never invent a time or an interviewer: ask. Give scheduled_at in ISO 8601 with the time zone offset the person means. It doesn't move the applicant's stage; use move_stage if the person wants them in INTERVIEW. " +
-      "To let the applicant choose instead, pass offer_times: the times the person said they're free. That returns a booking link where the applicant sees those times in their own time zone and picks one, which becomes scheduled_at; no calendar needed. Offering again replaces the times; an empty list withdraws them. The invite then carries the link (prep_message INTERVIEW_INVITE).",
+      "To let the applicant choose instead, pass offer_times: the times the person said they're free. That returns a booking link where the applicant sees those times in their own time zone and picks one, which becomes scheduled_at and, while receipts are on, sends them a confirmation with the calendar invite; no calendar needed. Offering again replaces the times; an empty list withdraws them. The invite then carries the link (prep_message INTERVIEW_INVITE).",
     inputSchema: object({
       application_id: str("The application, to add a new round."),
       interview_id: str("An interview's id, to change it."),
@@ -951,7 +951,8 @@ export const TOOLS: McpTool[] = [
       "Otherwise use their own mail connector if you have one, only after they say send, then call this again with message_id and status SENT; " +
       "or tell them the draft is on the applicant's page in Recruited, where Open in email puts it in their mail app. " +
       "Without message_id it adds a new message. With message_id it changes that draft: subject and body replace what was there. A SENT message can't be edited, because it is the record of what the applicant was told. " +
-      "Returns the message with a mailto link.",
+      "An INTERVIEW_INVITE is tied to the applicant's one upcoming interview with a time, or to interview_id when they have several; sent from the mailbox, it carries a calendar invite for that time. " +
+      "Returns the message with a mailto link and the interview it's tied to.",
     inputSchema: object({
       application_id: str("The application's id. Required when adding a new message."),
       message_id: str("A message's id, to change a draft or mark it sent. Leave out to add a new one."),
@@ -959,6 +960,7 @@ export const TOOLS: McpTool[] = [
       subject: str("The subject line."),
       body: str("The whole message, plain text, as the applicant will read it. Replaces the draft's body when message_id is given."),
       status: oneOf(["DRAFT", "SENT"], "DRAFT (default) or SENT once it has actually gone out."),
+      interview_id: str("The interview this message is about, from prep_message's interviews, when adding. Its calendar invite goes with it from the mailbox."),
     }),
     annotations: ADD,
     handler: async (args, ctx) => {
@@ -972,6 +974,7 @@ export const TOOLS: McpTool[] = [
             subject: s(args, "subject"),
             body: need(args, "body"),
             status,
+            interviewId: s(args, "interview_id"),
             writtenBy: "mcp",
           });
       const all = await messages.listMessages(ctx.userId, m.applicationId);
@@ -982,6 +985,7 @@ export const TOOLS: McpTool[] = [
         status: saved.status,
         sentAt: saved.sentAt,
         subject: saved.subject,
+        interviewId: saved.interviewId,
         mailto: saved.mailto,
         page: `${ctx.baseUrl}/applications/${m.applicationId}`,
       };
@@ -1091,7 +1095,9 @@ export const TOOLS: McpTool[] = [
       "To connect: host, port, security, username, password and from_email. For Gmail that's smtp.gmail.com, 587, starttls, their address, and an app password from their Google account (Security, App passwords; it needs 2-step verification on); for Microsoft 365, smtp.office365.com, 587, starttls. Ask for every value; never guess a server or a password. " +
       "A password typed into a conversation stays in its history, so offer Settings in the Recruited app as the place to type it; send it here only if they prefer. " +
       "It signs in to the server before saving and saves nothing if that fails. disconnect: true removes the mailbox. " +
-      "receipt_on turns the automatic receipt on or off (it's on once a mailbox is connected). receipt_subject and receipt_body replace its wording and may use {first_name}, {job}, {company}, {sender} and {status_link} (the applicant's own status page); an empty string goes back to the built-in wording. A receipt says the application arrived. Don't let it promise a reply, a timeline or a decision unless the person wrote that promise themselves.",
+      "receipt_on turns the automatic receipt on or off (it's on once a mailbox is connected); while it's on, an applicant who picks a time on a booking link also gets a confirmation with a calendar invite. " +
+      "reminders true emails each applicant the day before an interview that has a time, repeating the agreed time and place with the invite; it's off until the person asks for it, because it goes out without them pressing send. " +
+      "receipt_subject and receipt_body replace its wording and may use {first_name}, {job}, {company}, {sender} and {status_link} (the applicant's own status page); an empty string goes back to the built-in wording. A receipt says the application arrived. Don't let it promise a reply, a timeline or a decision unless the person wrote that promise themselves.",
     inputSchema: object({
       host: str("The SMTP server, e.g. smtp.gmail.com."),
       port: num("Usually 587 (starttls) or 465 (tls)."),
@@ -1104,6 +1110,7 @@ export const TOOLS: McpTool[] = [
       receipt_on: bool("Send the automatic receipt to each person who applies."),
       receipt_subject: str("The receipt's subject. Empty string for the built-in one."),
       receipt_body: str("The receipt's text. Empty string for the built-in one."),
+      reminders: bool("true to remind applicants the day before each interview with a time; false to stop. Only when the person asked for it."),
     }),
     annotations: SET,
     handler: async (args, ctx) => {
@@ -1122,8 +1129,9 @@ export const TOOLS: McpTool[] = [
         });
       }
       const on = typeof args.receipt_on === "boolean" ? args.receipt_on : undefined;
-      if (on !== undefined || s(args, "receipt_subject") !== undefined || s(args, "receipt_body") !== undefined)
-        out = await mailbox.setReceipt(ctx.userId, { on, subject: s(args, "receipt_subject"), body: s(args, "receipt_body"), siteUrl: ctx.baseUrl });
+      const reminders = typeof args.reminders === "boolean" ? args.reminders : undefined;
+      if (on !== undefined || reminders !== undefined || s(args, "receipt_subject") !== undefined || s(args, "receipt_body") !== undefined)
+        out = await mailbox.setReceipt(ctx.userId, { on, reminders, subject: s(args, "receipt_subject"), body: s(args, "receipt_body"), siteUrl: ctx.baseUrl });
       return out ?? mailbox.getMailbox(ctx.userId);
     },
   },
