@@ -12,6 +12,7 @@ import * as applications from "@/lib/data/applications";
 import * as connections from "@/lib/data/connections";
 import * as messages from "@/lib/data/messages";
 import * as mailbox from "@/lib/data/mailbox";
+import * as offsite from "@/lib/data/offsite";
 import * as privacy from "@/lib/data/privacy";
 import * as imports from "@/lib/data/imports";
 import * as interviews from "@/lib/data/interviews";
@@ -576,6 +577,39 @@ export async function deleteApplicantAction(_: ActionState, form: FormData): Pro
   });
   if (r?.error) return r;
   redirect("/applications");
+}
+
+export async function setOffsiteBackupAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ owner: true });
+  const r = await attempt(
+    () =>
+      offsite
+        .setOffsiteBackup(userId, {
+          endpoint: String(form.get("endpoint") ?? ""),
+          region: String(form.get("region") ?? ""),
+          bucket: String(form.get("bucket") ?? ""),
+          prefix: String(form.get("prefix") ?? ""),
+          accessKeyId: String(form.get("accessKeyId") ?? ""),
+          secretAccessKey: String(form.get("secretAccessKey") ?? "") || undefined,
+        })
+        .then(() => {}),
+    "A test file uploaded and the settings are saved. The first backup goes up within the hour.",
+  );
+  revalidatePath("/settings");
+  return r;
+}
+
+export async function runOffsiteBackupAction(_: ActionState): Promise<ActionState> {
+  const { userId } = await seated({ owner: true });
+  const r = await attempt(() => offsite.runOffsiteBackup(userId).then(() => {}), "Uploaded.");
+  revalidatePath("/settings");
+  return r;
+}
+
+export async function removeOffsiteBackupAction() {
+  const { userId } = await seated({ owner: true });
+  await offsite.removeOffsiteBackup(userId);
+  revalidatePath("/settings");
 }
 
 export async function disconnectMailboxAction() {

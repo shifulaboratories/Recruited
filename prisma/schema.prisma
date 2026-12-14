@@ -76,6 +76,7 @@ model User {
   offers         Offer[]
   references     Reference[]
   mailbox        Mailbox?
+  offsiteBackup  OffsiteBackup?
   scorecardLinks ScorecardLink[]
   stageChanges   StageChange[]
   templates      MessageTemplate[]
@@ -757,6 +758,30 @@ model Mailbox {
   updatedAt      DateTime  @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Where the workspace's nightly backup goes: any S3-compatible bucket (AWS S3,
+/// Cloudflare R2, Backblaze B2, MinIO). Saved only after a test upload worked.
+/// The secret is never returned by any read, tool or page.
+model OffsiteBackup {
+  id              String    @id @default(cuid())
+  userId          String    @unique
+  /// https://… with no bucket in it, e.g. https://<account>.r2.cloudflarestorage.com
+  endpoint        String
+  region          String    @default("auto")
+  bucket          String
+  /// Put before every file name, e.g. "recruited/". Empty for the bucket's root.
+  prefix          String    @default("")
+  accessKeyId     String
+  secretAccessKey String
+  lastRunAt       DateTime?
+  /// The name of the last file that uploaded, and the error of the last try that didn't.
+  lastKey         String    @default("")
+  lastBytes       Int       @default(0)
+  lastError       String    @default("")
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 /// A link one interviewer uses to fill in their scorecard without an account

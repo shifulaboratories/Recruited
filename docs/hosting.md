@@ -151,3 +151,19 @@ at the new host. A backup leaves out credentials and accounts: invite teammates,
 Claude and connect the mailbox again afterwards. Claude can do the same with
 `export_workspace` and `import_workspace`. A database dump is still the backup to keep
 on a schedule; this one is for moving and for peace of mind.
+
+**Every night, to a bucket you own.** Settings, Advanced, Nightly backup to a bucket
+uploads that same file, uploaded files included, every 24 hours to any S3-compatible
+bucket: Cloudflare R2, AWS S3, Backblaze B2. Make a bucket and a key that may write to
+it, then fill in the endpoint, the bucket, the region (`auto` for R2) and the key.
+Recruited uploads a small test file first and saves nothing if the bucket refuses it.
+Settings shows the last upload and any error, and Back up now uploads one straight away.
+Recruited never deletes from the bucket, so add a lifecycle rule there that expires
+files after 30 days. Restore one the same way as a download. Claude sets it up with
+`set_offsite_backup`.
+
+| Service | Endpoint | Region |
+| --- | --- | --- |
+| Cloudflare R2 | `https://<account id>.r2.cloudflarestorage.com` | `auto` |
+| AWS S3 | `https://s3.<region>.amazonaws.com` | the bucket's, e.g. `us-east-1` |
+| Backblaze B2 | `https://s3.<region>.backblazeb2.com` | the bucket's, e.g. `us-west-004` |

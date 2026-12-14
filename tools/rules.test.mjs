@@ -18,6 +18,7 @@ import { STARTERS } from "../src/lib/starters.ts";
 import { OWNER_TOOLS, SCOPED_TOOLS, toolAllowed, jobScope, MEMBER_ROLES } from "../src/lib/team.ts";
 import { sections, pending, cut } from "./release.mjs";
 import { readFileSync } from "node:fs";
+import { signV4, amzDate } from "../src/lib/s3.ts";
 import { interviewIcs, fold, escapeText, readableTime } from "../src/lib/ics.ts";
 import { base32Decode, base32Encode, codeAt, verifyCode, newRecoveryCodes, normalizeRecoveryCode, otpauthUri } from "../src/lib/totp.ts";
 
@@ -510,4 +511,26 @@ test("a time in an email is in the applicant's zone when known, and says UTC whe
   assert.equal(readableTime(at, "Asia/Manila", 30), "Tuesday, December 15, 9:00 AM to 9:30 AM (Asia/Manila)");
   assert.equal(readableTime(at, ""), "Tuesday, December 15, 1:00 AM (UTC)");
   assert.equal(readableTime(at, "Not/AZone"), "Tuesday, December 15, 1:00 AM (UTC)");
+});
+
+test("the S3 signer matches AWS's published Signature Version 4 example", () => {
+  // "Example: GET Object" in the S3 API reference, Authenticating Requests (AWS Signature Version 4).
+  const auth = signV4({
+    method: "GET",
+    path: "/test.txt",
+    headers: {
+      host: "examplebucket.s3.amazonaws.com",
+      range: "bytes=0-9",
+      "x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "x-amz-date": "20130524T000000Z",
+    },
+    region: "us-east-1",
+    accessKeyId: "AKIAIOSFODNN7EXAMPLE",
+    secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+  });
+  assert.equal(
+    auth,
+    "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41",
+  );
+  assert.equal(amzDate(new Date(Date.UTC(2013, 4, 24))), "20130524T000000Z");
 });

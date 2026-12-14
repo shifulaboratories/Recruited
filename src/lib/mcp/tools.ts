@@ -20,6 +20,7 @@ import * as settings from "@/lib/data/settings";
 import * as system from "@/lib/data/system";
 import * as team from "@/lib/data/team";
 import * as transfer from "@/lib/data/transfer";
+import * as offsite from "@/lib/data/offsite";
 import * as reports from "@/lib/data/reports";
 import * as starters from "@/lib/data/starters";
 import * as templates from "@/lib/data/templates";
@@ -1381,6 +1382,44 @@ export const TOOLS: McpTool[] = [
     ),
     annotations: ADD,
     handler: async (args, ctx) => transfer.importWorkspace(ctx.userId, args.document, { dryRun: args.dry_run === true }),
+  },
+  {
+    name: "set_offsite_backup",
+    title: "Back the workspace up to a bucket every night",
+    description:
+      "Reach for this when the person wants backups that don't live on the same host as Recruited, or asks whether their data is safe if the server dies. Owner only. " +
+      "Every 24 hours it uploads the same file as Settings, Advanced, Download a backup (files included) to an S3-compatible bucket they own: AWS S3, Cloudflare R2, Backblaze B2 or MinIO. import_workspace restores it into an empty workspace. " +
+      "With no arguments it shows what's set (never the secret), when it last ran, the last file and any error. " +
+      "To set it: endpoint (https; for R2 https://<account id>.r2.cloudflarestorage.com, for AWS https://s3.<region>.amazonaws.com, for B2 https://s3.<region>.backblazeb2.com), bucket, region (auto for R2, else the bucket's region), access_key_id and secret_access_key, and optionally prefix. Ask for every value; never guess one. " +
+      "A secret typed into a conversation stays in its history, so offer Settings, Advanced as the place to type it; send it here only if they prefer. " +
+      "It uploads a small test file before saving and saves nothing if the bucket refuses. run_now: true uploads a backup straight away. remove: true stops the backups and leaves the files already in the bucket. " +
+      "Recruited never deletes from the bucket; suggest a lifecycle rule there that expires old backups after 30 days.",
+    inputSchema: object({
+      endpoint: str("The bucket service's https address, without the bucket name."),
+      region: str("The bucket's region, e.g. us-east-1. auto for Cloudflare R2."),
+      bucket: str("The bucket's name."),
+      prefix: str("A folder inside the bucket, e.g. recruited/. Leave out for the root."),
+      access_key_id: str("The access key id of a key that may write to the bucket."),
+      secret_access_key: str("Its secret. Leave out to keep the saved one when changing other settings."),
+      run_now: bool("true uploads a backup now, after saving any settings given."),
+      remove: bool("true stops the nightly backup. Files already uploaded stay in the bucket."),
+    }),
+    annotations: SET,
+    handler: async (args, ctx) => {
+      if (args.remove === true) return offsite.removeOffsiteBackup(ctx.userId);
+      let out = undefined as Awaited<ReturnType<typeof offsite.getOffsiteBackup>> | undefined;
+      if (s(args, "endpoint") !== undefined)
+        out = await offsite.setOffsiteBackup(ctx.userId, {
+          endpoint: need(args, "endpoint"),
+          region: s(args, "region"),
+          bucket: need(args, "bucket"),
+          prefix: s(args, "prefix"),
+          accessKeyId: need(args, "access_key_id"),
+          secretAccessKey: s(args, "secret_access_key"),
+        });
+      if (args.run_now === true) out = await offsite.runOffsiteBackup(ctx.userId);
+      return out ?? offsite.getOffsiteBackup(ctx.userId);
+    },
   },
   {
     name: "get_password_reset_link",

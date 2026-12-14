@@ -8,6 +8,9 @@ import { mcpPath, primaryConnection } from "@/lib/data/connections";
 import {
   connectMailboxAction,
   disconnectMailboxAction,
+  setOffsiteBackupAction,
+  runOffsiteBackupAction,
+  removeOffsiteBackupAction,
   loadSampleAction,
   inviteTeammateAction,
   removeTeammateAction,
@@ -28,6 +31,7 @@ import {
   wipeSampleAction,
 } from "@/server/actions";
 import { getMailbox } from "@/lib/data/mailbox";
+import { getOffsiteBackup } from "@/lib/data/offsite";
 import { listTemplates } from "@/lib/data/templates";
 import { BULK_PLACEHOLDERS, KIND_LABEL, TEMPLATE_KINDS } from "@/lib/messages";
 import { MAX_RETENTION_MONTHS, privacyNotice } from "@/lib/privacy";
@@ -560,7 +564,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   }
 
   async function AdvancedTab() {
-    const [spam, sample] = await Promise.all([spamCheckStatus(), hasSample(userId)]);
+    const [spam, sample, offsite] = await Promise.all([spamCheckStatus(), hasSample(userId), owner ? getOffsiteBackup(userId) : null]);
     return (
       <div className="space-y-6">
         {instanceOwner && (
@@ -611,6 +615,68 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </details>
           </section>
         )}
+        {offsite && (
+          <section className="card p-5 space-y-3">
+            <div>
+              <h2 className="h-section">Nightly backup to a bucket</h2>
+              <p className="text-[12.5px] text-rt-muted">
+                The same file as Download a backup, uploaded every 24 hours to an S3-compatible bucket you own (AWS S3, Cloudflare R2, Backblaze B2),
+                so losing this server doesn&apos;t lose your hiring history. Recruited never deletes from the bucket; a lifecycle rule there that
+                expires files after 30 days keeps it small.
+              </p>
+            </div>
+            {offsite.on && (
+              <p className="text-[13px]">
+                {offsite.lastError ? (
+                  <span className="text-rt-warning">The last try failed: {offsite.lastError}</span>
+                ) : offsite.lastRunAt ? (
+                  <>
+                    Last uploaded <LocalTime iso={offsite.lastRunAt.toISOString()} />: <span className="font-mono text-[12px]">{offsite.lastFile}</span> (
+                    {Math.max(1, Math.round(offsite.lastBytes / 1024))} KB).
+                  </>
+                ) : (
+                  "Saved. The first backup goes up within the hour."
+                )}
+              </p>
+            )}
+            <ActionForm action={setOffsiteBackupAction} submit={offsite.on ? "Save and test" : "Test and turn on"}>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <label className="block space-y-1 sm:col-span-2">
+                  <span className="text-rt-muted">Endpoint</span>
+                  <input className="field" name="endpoint" defaultValue={offsite.on ? offsite.endpoint : ""} placeholder="https://<account id>.r2.cloudflarestorage.com" required />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-rt-muted">Bucket</span>
+                  <input className="field" name="bucket" defaultValue={offsite.on ? offsite.bucket : ""} required />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-rt-muted">Region (auto for R2)</span>
+                  <input className="field" name="region" defaultValue={offsite.on ? offsite.region : "auto"} />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-rt-muted">Folder in the bucket (optional)</span>
+                  <input className="field" name="prefix" defaultValue={offsite.on ? offsite.prefix : ""} placeholder="recruited/" />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-rt-muted">Access key id</span>
+                  <input className="field" name="accessKeyId" defaultValue={offsite.on ? offsite.accessKeyId : ""} autoComplete="off" required />
+                </label>
+                <label className="block space-y-1 sm:col-span-2">
+                  <span className="text-rt-muted">Secret access key{offsite.on ? " (saved; paste it again to change it)" : ""}</span>
+                  <input className="field" name="secretAccessKey" type="password" autoComplete="off" required={!offsite.on} />
+                </label>
+              </div>
+            </ActionForm>
+            {offsite.on && (
+              <div className="flex flex-wrap gap-3">
+                <ActionForm action={runOffsiteBackupAction} submit="Back up now">{null}</ActionForm>
+                <form action={removeOffsiteBackupAction}>
+                  <button className="btn text-xs">Turn off</button>
+                </form>
+              </div>
+            )}
+          </section>
+        )}
         <section className="card p-5 flex flex-wrap items-center gap-3">
           <div className="flex-1 min-w-[220px]">
             <h2 className="h-section">Sample workspace</h2>
@@ -634,7 +700,7 @@ function utc(d: Date) {
   return `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
-const JOB_LABEL: Record<string, string> = { retention: "retention sweep", receipts: "receipt retries", alerts: "error alert check", prune: "pruning" };
+const JOB_LABEL: Record<string, string> = { retention: "retention sweep", receipts: "receipt retries", alerts: "error alert check", reminders: "interview reminders", offsite: "nightly backups", prune: "pruning" };
 
 function HealthRow({ ok, neutral, label, detail }: { ok: boolean; neutral?: boolean; label: string; detail: string }) {
   return (

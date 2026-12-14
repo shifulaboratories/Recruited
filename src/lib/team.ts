@@ -79,6 +79,7 @@ export const OWNER_TOOLS: readonly string[] = [
   "wipe_sample_workspace",
   "export_workspace",
   "import_workspace",
+  "set_offsite_backup",
 ];
 
 export function toolAllowed(role: TeamRole, name: string) {
