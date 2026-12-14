@@ -27,6 +27,8 @@ import * as team from "@/lib/data/team";
 import * as onboarding from "@/lib/data/onboarding";
 import * as forms from "@/lib/data/forms";
 import * as starters from "@/lib/data/starters";
+import * as find from "@/lib/data/find";
+import * as views from "@/lib/data/views";
 import { updateAccount, userByLogin } from "@/lib/data/users";
 import { loginFailed, loginLocked, overLimit, TOO_MANY_LOGINS } from "@/lib/data/ratelimit";
 import { UserError } from "@/lib/data/errors";
@@ -852,4 +854,26 @@ export async function dismissChecklistAction(dismissed: boolean) {
   await onboarding.setChecklistDismissed(person.id, dismissed);
   revalidatePath("/jobs");
   revalidatePath("/interviews");
+}
+
+/** What the quick switcher (Cmd+K) offers for what's typed: jobs and applicants this seat reaches. An interviewer gets none. */
+export async function quickFindAction(query: string) {
+  const { userId, seat } = await requireSeat();
+  if (seat.panelId) return { jobs: [], applicants: [] };
+  return find.quickFind(userId, String(query ?? ""), { jobIds: seat.jobIds });
+}
+
+/** Save the filters on Applicants as a named view, on the signed-in person's own account. */
+export async function saveViewAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const { person } = await requireSeat();
+  return attempt(async () => {
+    await views.saveView(person.id, String(form.get("name") ?? ""), String(form.get("query") ?? ""));
+    revalidatePath("/applications");
+  }, "Saved.");
+}
+
+export async function deleteViewAction(viewId: string) {
+  const { person } = await requireSeat();
+  await views.deleteView(person.id, viewId);
+  revalidatePath("/applications");
 }

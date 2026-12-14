@@ -23,7 +23,9 @@ export const metadata = { title: "Jobs" };
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 
-export default async function JobsPage() {
+export default async function JobsPage({ searchParams }: { searchParams: Promise<{ new?: string }> }) {
+  // /jobs?new=1 (the quick switcher's "New role") opens the new-role form.
+  const opening = (await searchParams).new === "1";
   const { person: user, workspace, seat, userId } = await requireSeat();
   if (seat.panelId) redirect("/interviews");
   const full = seesEverything(seat.role);
@@ -99,7 +101,7 @@ export default async function JobsPage() {
           <h2 className="h-section">Roles</h2>
           <div className="flex-1" />
           {full && (
-          <details className="relative group">
+          <details className="relative group" open={opening || undefined}>
             <summary className="btn text-xs cursor-pointer">New role</summary>
             <div className="card absolute right-0 z-30 mt-2 w-[min(420px,calc(100vw-32px))] p-4 shadow-[var(--rt-shadow-raised)]">
               <ActionForm action={createJob} submit="Create job">

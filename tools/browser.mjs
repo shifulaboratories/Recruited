@@ -22,7 +22,9 @@
  *     Settings tab renders without a console error;
  *   - without Claude, a role made with pay gets a form from the editor and a listing
  *     from the dialog, and its apply page shows both; a role starts from a starter;
- *     Jobs shows the report.
+ *     Jobs shows the report;
+ *   - Cmd+K opens a job or an applicant from what's typed, and the theme sticks;
+ *   - Applicants filters, comes back to the last filter, and saves a filter as a view.
  *
  * Everything it makes is deleted in `finally`.
  */
@@ -233,7 +235,15 @@ try {
     await p.waitForURL("**/jobs");
     await p.goto(`${BASE}/applications?q=${encodeURIComponent(`pasted-${stamp}`)}`);
     ok((await p.locator("a[href^='/applications/']").count()) === 1, "a search by email doesn't narrow Applicants to one");
+    // Applicants comes back to the last filter until Clear forgets it.
     await p.goto(`${BASE}/applications`);
+    await p.waitForURL(/[?&]q=/);
+    ok((await p.locator("a[href^='/applications/']").count()) === 1, "Applicants didn't come back to the last search");
+    await p.getByRole("button", { name: "Clear" }).click();
+    await p.waitForURL(/all=1/);
+    await p.goto(`${BASE}/applications`);
+    await p.waitForLoadState("networkidle");
+    ok(!/[?&]q=/.test(p.url()), "Clear didn't forget the last search");
     await p.locator("a[href^='/applications/']").first().click();
     await p.getByText(/^1 of 3$/).waitFor();
     const first = p.url();
@@ -401,6 +411,75 @@ try {
     await pg.getByRole("button", { name: "Undo" }).waitFor({ state: "detached" });
     const back = await db.application.findUnique({ where: { id: app.id } });
     ok(back.stage === app.stage, `Undo left them in ${back.stage}`);
+    await ctx.close();
+  });
+
+  await check("Cmd+K finds an applicant and a job and opens them, Esc closes it, and the theme choice survives a reload", async () => {
+    const ctx = await browser.newContext();
+    const pg = await ctx.newPage();
+    pg.on("console", (m) => {
+      if (m.type() === "error") errors.push(`${pg.url()}: ${m.text()}`);
+    });
+    await pg.goto(`${BASE}/login`);
+    await pg.fill("input[name=email]", email);
+    await pg.fill("input[name=password]", password);
+    await pg.click("button:has-text('Sign in')");
+    await pg.waitForURL("**/jobs");
+    const box = pg.getByRole("combobox", { name: /Find a job/ });
+    await pg.getByRole("button", { name: /Find anything/ }).click();
+    await box.waitFor();
+    await pg.keyboard.press("Escape");
+    await box.waitFor({ state: "detached" });
+    await pg.keyboard.press("ControlOrMeta+k");
+    await box.waitFor();
+    await pg.keyboard.press("Escape");
+    await box.waitFor({ state: "detached" });
+    await pg.keyboard.press("ControlOrMeta+k");
+    const app = await db.application.findFirst({ where: { jobId: job.id }, include: { candidate: true } });
+    await box.fill(app.candidate.name);
+    await pg.getByRole("option", { name: new RegExp(app.candidate.name) }).first().waitFor();
+    await pg.keyboard.press("Enter");
+    await pg.waitForURL(`**/applications/${app.id}`);
+    await pg.keyboard.press("ControlOrMeta+k");
+    await box.fill(job.title.slice(0, 8));
+    // An applicant's row names their job too; the job's own row ends with its status.
+    await pg.getByRole("option", { name: new RegExp(`^${job.title}\\s*(Open|Draft|Closed)$`) }).first().click();
+    await pg.waitForURL(`**/jobs/${job.id}`);
+    await pg.keyboard.press("ControlOrMeta+k");
+    await box.fill("theme: dark");
+    await pg.keyboard.press("Enter");
+    ok((await pg.evaluate(() => document.documentElement.dataset.theme)) === "dark", "Theme: dark didn't set the theme");
+    await pg.reload();
+    ok((await pg.evaluate(() => document.documentElement.dataset.theme)) === "dark", "the theme didn't survive a reload");
+    await ctx.close();
+  });
+
+  await check("Applicants filters by stage, saves the filter as a named view, and removes it", async () => {
+    const ctx = await browser.newContext();
+    const pg = await ctx.newPage();
+    pg.on("console", (m) => {
+      if (m.type() === "error") errors.push(`${pg.url()}: ${m.text()}`);
+    });
+    await pg.goto(`${BASE}/login`);
+    await pg.fill("input[name=email]", email);
+    await pg.fill("input[name=password]", password);
+    await pg.click("button:has-text('Sign in')");
+    await pg.waitForURL("**/jobs");
+    await pg.goto(`${BASE}/applications?all=1`);
+    await pg.getByRole("combobox", { name: "Stage" }).selectOption("NEW");
+    await pg.waitForURL(/stage=NEW/);
+    const shown = await pg.locator("a[href^='/applications/']").count();
+    const fresh = await db.application.count({ where: { userId: owner.id, stage: "NEW", archivedAt: null } });
+    ok(shown === fresh, `the stage filter shows ${shown}, not the ${fresh} new ones`);
+    await pg.getByRole("button", { name: "Save this view" }).click();
+    await pg.getByRole("textbox", { name: "Name this view" }).fill("Fresh ones");
+    await pg.getByRole("button", { name: "Save", exact: true }).click();
+    await pg.getByRole("link", { name: "Fresh ones" }).waitFor();
+    const saved = await db.user.findUnique({ where: { id: owner.id }, select: { savedViews: true } });
+    ok(saved.savedViews.length === 1 && saved.savedViews[0].query === "stage=NEW", `saved ${JSON.stringify(saved.savedViews)}`);
+    await pg.getByRole("button", { name: "Remove the view Fresh ones" }).click();
+    await pg.getByRole("link", { name: "Fresh ones" }).waitFor({ state: "detached" });
+    await pg.getByRole("button", { name: "Clear" }).click();
     await ctx.close();
   });
 

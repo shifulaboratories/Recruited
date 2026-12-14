@@ -115,6 +115,9 @@ body { background: var(--rt-canvas); }
 .field:hover { box-shadow: 0 0 0 1px color-mix(in oklch, var(--rt-border) 60%, var(--rt-muted)); }
 .field:focus { outline: none; box-shadow: 0 0 0 2px var(--rt-primary); }
 .field::placeholder { color: var(--rt-faint); }
+/* .field is unlayered, so it beats Tailwind's width utilities; these two let a field sit inline. */
+.field.w-auto { width: auto; }
+.field.field-sm { padding: 5px 8px; font-size: 12.5px; }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;

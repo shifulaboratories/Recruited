@@ -774,3 +774,11 @@ challenger. Pause is only a suggestion; the tool description says to ask first.
 Dropped: a "record spend" nudge when some listings have spend and others don't. Spend 0
 means both "free" and "not recorded", so it would nag forever about the careers page.
 The variant letter matches create_listing's: the first free letter on that board.
+
+## 2026-12-14 — Duplicate, Cmd+K, saved views, theme (QOL thread)
+
+- Duplicating a job is `create_job` with `copy_from`, not a new tool: the count stays put and an assistant already reaches for create_job when a role is being opened. Listings copy as drafts with new slugs, no externalUrl or spend; applicants never copy.
+- Cmd+K and its search (`src/lib/data/find.ts`) have no tool: an assistant finds people with list_applications' search. The search is its own lean query, not listApplications, which loads every answer for the provenance roll-up.
+- Saved views on Applicants are a display preference on the person's own User row (savedViews), keyed by personId like checklistDismissedAt, with no tool. A view holds only filter keys (cleanQuery); the page still scopes by seat, so a view can't widen what anyone sees. Not in the backup: User is skipped.
+- The last Applicants filter is remembered in localStorage, not the database: it's per device by nature, and `?all=1` is the escape hatch Clear uses.
+- The theme is localStorage plus data-theme on <html>, applied by an inline script before paint. `.field` is unlayered CSS, so it beats Tailwind width utilities; `.field.w-auto` and `.field-sm` exist for inline fields.
