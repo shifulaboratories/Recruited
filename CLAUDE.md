@@ -104,8 +104,9 @@ npm run screens   # tools/screens.mjs: Jobs, a job's board, Applicants and one a
                   # the PNGs in tools/screens/; SCREENS_UPDATE=1 rewrites them after a UI change
 ```
 
-`.github/workflows/image.yml` also runs `tools/image-test.sh` on every pull request: the
-image built and started with `docker-compose.yml` on an empty database, answering
+`.github/workflows/image.yml` also runs `tools/image-test.sh` on pull requests that touch
+the image's packaging (Dockerfile, compose, dependencies, Prisma, `next.config.ts`), on every
+tag and nightly before it publishes `:main`: the image built and started with `docker-compose.yml` on an empty database, answering
 /api/health, printing a setup code and listing its tools over MCP. It needs Docker with
 network for `npm ci`, so it lives in CI rather than in the five above.
 
@@ -113,7 +114,7 @@ The probe needs its own database (`createdb recruited_probe`, then
 `DATABASE_URL=…/recruited_probe npx prisma migrate deploy`) and refuses any other,
 because it creates and deletes accounts. It fails when a tool in `TOOLS` has no case,
 so a new tool gets one in the same commit, along with a cross-workspace line if it takes
-an id. `.github/workflows/gate.yml` runs all eight on every pull request and on main.
+an id. `.github/workflows/gate.yml` runs all eight on every pull request that touches code; prose-only changes skip it.
 
 Migrations are additive within a minor version (0.2.x): new tables, new columns with
 defaults. A change that drops or renames something is announced in CHANGELOG.md one
