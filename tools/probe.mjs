@@ -1125,6 +1125,38 @@ try {
     ok((await rpcCall(iv, "list_jobs")).error, "an interviewer reached list_jobs");
   });
 
+  await check("an @mention in a note reaches a teammate who can open the applicant, shows on their Today, and no one else", async () => {
+    const hmHandle = hm.email.split("@")[0];
+    const ivHandle = iv.email.split("@")[0];
+    const note = await call("add_note", a, { application_id: app2, body: `@${hmHandle} can you call her? cc @${ivHandle} @nobody` });
+    ok(note.mentioned === 1 && note.unmatched.includes(ivHandle) && note.unmatched.includes("nobody"), `mentions: ${JSON.stringify(note)}`);
+    const row = await db.note.findUnique({ where: { id: note.id } });
+    ok(row.mentions.length === 1 && row.mentions[0] === hm.id && row.authorId === a.id, "the note's mentions or author are wrong");
+    const theirs = await appsData.mentionsFor(a.id, hm.id, { jobIds: [job2.id] });
+    ok(theirs.length === 1 && theirs[0].applicationId === app2 && theirs[0].viaClaude, "the mention isn't on their Today");
+    const offJob = await call("add_note", a, { application_id: app, body: `@${hmHandle} have a look` });
+    ok(offJob.mentioned === 0 && offJob.unmatched.includes(hmHandle), "a hiring manager was mentioned on a job they can't open");
+    ok((await appsData.mentionsFor(b.id, hm.id)).length === 0, "another workspace sees the mention");
+  });
+
+  await check("a snooze keeps an applicant off the brief until it wakes, and a hiring manager snoozes only their own job's applicants", async () => {
+    await call("set_tier", a, { application_id: app2, tier: null });
+    await db.application.update({ where: { id: app2 }, data: { proposedTier: "B", proposedReason: "Probe." } });
+    const listedIn = async () => (await call("daily_brief", a, {})).proposalsToDecide.items.some((x) => x.applicationId === app2);
+    ok(await listedIn(), "the proposal isn't on the brief to begin with");
+    const later = new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString();
+    const snoozed = await call("snooze_applicants", a, { application_id: app2, until: later });
+    ok(snoozed.snoozed === 1, "snooze_applicants didn't snooze");
+    ok(!(await listedIn()), "a snoozed applicant is still on the brief");
+    ok((await call("daily_brief", a, {})).snoozed >= 1, "the brief doesn't count the snoozed");
+    await refuses(call("snooze_applicants", a, { application_id: app2, until: "2020-01-01" }), /in the past/);
+    await call("snooze_applicants", a, { application_id: app2, until: null });
+    ok(await listedIn(), "waking didn't bring them back");
+    ok(!(await rpcCall(hm, "snooze_applicants", { application_id: app2, until: later })).error, "a hiring manager can't snooze their own job's applicant");
+    ok((await rpcCall(hm, "snooze_applicants", { application_ids: [app2, app], until: later })).error, "a hiring manager snoozed an applicant on another job");
+    await call("snooze_applicants", a, { application_id: app2, until: null });
+  });
+
   await check("the owner changes a role, withdraws an invite and removes a teammate, whose connection then stops", async () => {
     const changed = await call("update_teammate", a, { teammate_id: hm.id, role: "RECRUITER" });
     ok(changed.role === "RECRUITER" && changed.jobIds.length === 0, "the role didn't change");
@@ -1357,6 +1389,7 @@ try {
     ["save_message_template", { template_id: templateId, body: "x" }],
     ["save_message_template", { template_id: templateId, delete: true }],
     ["add_note", { application_id: ids.application_id, body: "x" }],
+    ["snooze_applicants", { application_id: ids.application_id, until: null }],
     ["prep_message", { application_id: ids.application_id, kind: "REJECTION" }],
     ["save_message", { application_id: ids.application_id, kind: "OTHER", body: "x" }],
     ["save_message", { message_id: message.id, status: "SENT" }],

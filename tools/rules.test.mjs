@@ -20,6 +20,7 @@ import { sections, pending, cut } from "./release.mjs";
 import { readFileSync } from "node:fs";
 import { signV4, amzDate } from "../src/lib/s3.ts";
 import { interviewIcs, fold, escapeText, readableTime } from "../src/lib/ics.ts";
+import { parseProfile } from "../src/lib/profile-parse.ts";
 import { base32Decode, base32Encode, codeAt, verifyCode, newRecoveryCodes, normalizeRecoveryCode, otpauthUri } from "../src/lib/totp.ts";
 
 const t = (o) => ({ ...EMPTY_TELEMETRY, ...o });
@@ -533,4 +534,20 @@ test("the S3 signer matches AWS's published Signature Version 4 example", () => 
     "AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request, SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41",
   );
   assert.equal(amzDate(new Date(Date.UTC(2013, 4, 24))), "20130524T000000Z");
+});
+
+test("a pasted resume fills name, email, phone and links, and invents nothing", () => {
+  const r = parseProfile(`MARIA SANTOS
+Customer Support Lead | Manila, Philippines
+maria.santos@example.com · +63 917 555 0142
+linkedin.com/in/mariasantos · https://maria.dev/portfolio
+
+Experience
+2019 - 2024 Support lead at Acme`);
+  assert.equal(r.name, "Maria Santos");
+  assert.equal(r.email, "maria.santos@example.com");
+  assert.equal(r.phone, "+63 917 555 0142");
+  assert.deepEqual(r.links, ["https://linkedin.com/in/mariasantos", "https://maria.dev/portfolio"]);
+  const empty = parseProfile("Experience\nI ran an inbox from 2019 to 2024.");
+  assert.deepEqual(empty, { name: "", email: "", phone: "", links: [] });
 });

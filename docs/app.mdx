@@ -43,4 +43,26 @@ Tick applicants on Applicants and a bar appears: move them to a stage, give them
 - Each role's card on Jobs shows who applied each day for the last two weeks, a bar a day with today last.
 - The report and Recent from Claude fold to their headings with the arrow beside each, and stay folded in this browser.
 - Dates show short, like "Dec 14". Hover one for the full date and time in your own time zone.
+- On a phone, a role's pipeline is a list, one stage under the next, and each card's **Move to…** menu moves it. The header has Find and the light and dark switch.
+- An **Undo** stays while your pointer or keyboard focus is on it, and Esc dismisses it. A panel you open from a button, like the list of keys, gives focus back to that button when it closes.
 - Hover a provenance mark (typed, pasted, partly pasted, filled in without typing, likely AI) to read what it means. Every one is what the applicant's browser saw, never a verdict; [How provenance works](/provenance) has the detail.
+
+## Adding someone by hand
+
+When someone reaches you outside a listing, a referral by email or a person you met, open their role and use **Add someone by hand**, or the link in an empty pipeline. Paste their resume or profile text and the name, email, phone and links fill in from it; check them, then add. The pasted text is kept as a note if you tick the box. They start at Applied with "added by hand" as the source unless you give another. Claude does the same with `add_applicant`.
+
+## Snoozing someone
+
+When an applicant is waiting on something outside the process, like travel or a budget sign-off, snooze them from their page for a few days or weeks. They leave Today and the daily brief until then, and come back on their own. They stay in every list, on their stage and with their tier, and booked interviews still show. **Wake** brings them back early. Claude can do it for several at once with `snooze_applicants`: "hold Ben and Ada until the 20th".
+
+## Mentioning a teammate
+
+Write @ and a teammate's first name in a note, like "@Sam can you call her?", and the note shows on Sam's Today with a link to the applicant. Only people who can open that applicant can be mentioned, so an interviewer or a hiring manager on another role won't match. Notes added through Claude mention the same way, and Claude is told about any @name that matched nobody.
+
+## Comparing two or three
+
+Tick two or three applicants on Applicants and press **Compare** in the bar. They sit side by side: where each one stands, how their answers arrived, the interview panel's yes and no, then every question with their answers lined up beneath it. Each name opens that applicant.
+
+## Printing an applicant
+
+**Print packet** at the top of an applicant's page opens everything on one page: their details, every answer with how it arrived, the scorecards and the notes. Press **Print or save as PDF**, and pick Save as PDF in the print dialog for a file to send ahead of a debrief. It needs a sign-in, and it shows what the applicant's page shows you, nothing more.

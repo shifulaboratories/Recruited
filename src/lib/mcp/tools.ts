@@ -956,16 +956,43 @@ export const TOOLS: McpTool[] = [
       return { [restore ? "restored" : "archived"]: done.length, applications: done.map((d) => ({ id: d.id, name: d.name })) };
     },
   },
-
+  {
+    name: "snooze_applicants",
+    title: "Snooze applicants",
+    description:
+      "Keep applicants off Today and the daily brief until a date, when they're waiting on something outside the process: 'she's travelling until the 20th', 'hold Ben until the budget's approved'. " +
+      "They stay in every list, on their stage, with their tier; booked interviews still show. until null wakes them now. Nothing is sent to anyone.",
+    inputSchema: object(
+      {
+        application_id: str("The application's id."),
+        application_ids: { type: "array", items: { type: "string" }, description: "Several applications' ids, up to 200, instead of application_id." },
+        until: { type: ["string", "null"], description: "When they come back, ISO 8601: a date (2026-12-21, which means that morning in UTC) or a date and time. At most six months ahead. null wakes them." },
+      },
+      ["until"],
+    ),
+    annotations: SET,
+    handler: async (args, ctx) => {
+      if (args.until === undefined) throw new UserError("until is required: a date, or null to wake them.");
+      const raw = args.until;
+      const until = raw === null ? null : new Date(String(raw));
+      const many = list(args, "application_ids");
+      if (many && s(args, "application_id")) throw new UserError("Give application_id or application_ids, not both.");
+      const ids = many ?? [need(args, "application_id")];
+      const done = await applications.snoozeMany(ctx.userId, ids, until);
+      return { [until ? "snoozed" : "woken"]: done.length, until: until?.toISOString() ?? null, applications: done.map((d) => ({ id: d.id, name: d.name })) };
+    },
+  },
   {
     name: "add_note",
     title: "Add a note",
-    description: "Add a note to an application: a call summary, a reference, why you moved them. Adds; never replaces.",
+    description:
+      "Add a note to an application: a call summary, a reference, why you moved them. Adds; never replaces. " +
+      "Writing @ and a teammate's first name (\"@Sam can you call her?\") mentions them: it shows on their Today. Only teammates who can open this applicant can be mentioned; unmatched lists any @name that matched nobody.",
     inputSchema: object({ application_id: str("The application's id."), body: str("The note.") }, ["application_id", "body"]),
     annotations: ADD,
     handler: async (args, ctx) => {
-      const note = await applications.addNote(ctx.userId, need(args, "application_id"), need(args, "body"), "mcp");
-      return { id: note.id };
+      const note = await applications.addNote(ctx.userId, need(args, "application_id"), need(args, "body"), "mcp", ctx.person.id);
+      return { id: note.id, mentioned: note.mentions.length, ...(note.unmatched.length ? { unmatched: note.unmatched } : {}) };
     },
   },
   {

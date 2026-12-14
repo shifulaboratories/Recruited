@@ -853,3 +853,16 @@ key in this session).
 
 Copy says "likely copied" and "possibly the same person", each with an innocent reading,
 and the probe checks no note uses cheat, fraud, fake or lying. The eval wasn't run.
+## 2026-12-14 — Add by hand, snooze, mentions (QOL thread)
+
+- Pasting a resume fills the add form through `src/lib/profile-parse.ts`, a pure regex pass
+  for name, email, phone and links. No model call: the person checks the fields before
+  saving, and the paste is kept as a note only if they tick it.
+- Snooze hides an application from Today and the brief only. Lists, reports and booked
+  interviews ignore it on purpose: snoozing is "not now", and hiding someone from the
+  pipeline would make them easy to lose. One tool, `snooze_applicants`, takes one id or
+  many and `until: null` wakes; hiring managers get it for their own roles.
+- Mentions resolve at write time against people who can open the applicant (first name or
+  email local part), and store person ids on `Note.mentions`. No notification is sent; they
+  show on Today. A backup restore clears authors and mentions, since person ids don't
+  travel between instances.

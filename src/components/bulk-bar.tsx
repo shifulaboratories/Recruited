@@ -133,6 +133,11 @@ export function BulkBar({ canMessage, canSend, templates = [], canArchive = fals
               Archive
             </button>
           )}
+          {count >= 2 && count <= 3 && (
+            <a className="btn btn-quiet text-xs" href={`/applications/compare?ids=${ticked().join(",")}`}>
+              Compare
+            </a>
+          )}
           {canMessage && (
             <button type="button" className="btn text-xs" onClick={() => setWriting((w) => !w)} aria-expanded={writing}>
               Write to them

@@ -186,10 +186,87 @@ async function stepLabel(userId: string, a: { jobId: string; stage: Stage; step:
   return stepOf(a, effectiveSteps(readSteps(job?.steps))).label;
 }
 
-export async function addNote(userId: string, applicationId: string, body: string, writtenBy: "app" | "mcp") {
+/**
+ * A note on an application. authorId is the person writing it (the owner or a
+ * teammate), and any @name in it that matches a teammate who can open this
+ * applicant becomes a mention, shown on that person's Today. A name matches a
+ * teammate's first name or the part of their email before the @, any case.
+ * An @name that matches nobody, or someone who can't open this applicant,
+ * stays plain text and comes back in `unmatched`.
+ */
+export async function addNote(userId: string, applicationId: string, body: string, writtenBy: "app" | "mcp", authorId?: string) {
   const a = await requireApplication(userId, applicationId);
   if (!body.trim()) throw new UserError("The note is empty.");
-  return db.note.create({ data: { userId, applicationId: a.id, body: body.trim(), writtenBy } });
+  const { ids, unmatched } = await resolveMentions(userId, a.jobId, body, authorId);
+  const note = await db.note.create({ data: { userId, applicationId: a.id, body: body.trim(), writtenBy, authorId: authorId ?? null, mentions: ids } });
+  return { ...note, unmatched };
+}
+
+async function resolveMentions(userId: string, jobId: string, body: string, authorId?: string) {
+  const asked = Array.from(new Set(Array.from(body.matchAll(/(?:^|[^\w@])@([\p{L}][\p{L}\d_.'-]*)/gu), (m) => m[1].replace(/[.'-]+$/, "").toLowerCase())));
+  if (!asked.length) return { ids: [] as string[], unmatched: [] as string[] };
+  const [owner, members] = await Promise.all([
+    db.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true } }),
+    db.membership.findMany({ where: { workspaceId: userId }, select: { userId: true, role: true, jobIds: true, user: { select: { name: true, email: true } } } }),
+  ]);
+  // Who could open this applicant: everyone but an interviewer, and a hiring manager only on their jobs.
+  const people = [
+    ...(owner ? [{ id: owner.id, name: owner.name, email: owner.email }] : []),
+    ...members.filter((m) => m.role !== "INTERVIEWER" && (m.role !== "HIRING_MANAGER" || m.jobIds.includes(jobId))).map((m) => ({ id: m.userId, ...m.user })),
+  ];
+  const ids = new Set<string>();
+  const unmatched: string[] = [];
+  for (const word of asked) {
+    const hit = people.filter((p) => p.name.trim().split(/\s+/)[0]?.toLowerCase() === word || p.email.split("@")[0].toLowerCase() === word);
+    if (hit.length === 1) {
+      if (hit[0].id !== authorId) ids.add(hit[0].id);
+    } else unmatched.push(word);
+  }
+  return { ids: [...ids], unmatched };
+}
+
+/**
+ * Notes that @mention this person in the last two weeks, newest first, for
+ * their Today. personId is the signed-in person; userId the workspace. jobIds
+ * narrows a hiring manager to their jobs, in case they were taken off one.
+ */
+export async function mentionsFor(userId: string, personId: string, opts: { jobIds?: string[]; now?: Date } = {}) {
+  const since = new Date((opts.now ?? new Date()).getTime() - 14 * 24 * 3600 * 1000);
+  const notes = await db.note.findMany({
+    where: { userId, mentions: { has: personId }, createdAt: { gte: since }, application: { archivedAt: null, job: { archivedAt: null }, ...jobScope(undefined, opts.jobIds) } },
+    orderBy: { createdAt: "desc" },
+    take: 5,
+    select: { id: true, body: true, authorId: true, writtenBy: true, createdAt: true, application: { select: { id: true, candidate: { select: { name: true } }, job: { select: { title: true } } } } },
+  });
+  const authors = await db.user.findMany({ where: { id: { in: notes.map((n) => n.authorId).filter((x): x is string => !!x) } }, select: { id: true, name: true, email: true } });
+  const nameOf = new Map(authors.map((u) => [u.id, u.name.trim() || u.email]));
+  return notes.map((n) => ({
+    noteId: n.id,
+    applicationId: n.application.id,
+    candidate: n.application.candidate.name,
+    job: n.application.job.title,
+    by: (n.authorId && nameOf.get(n.authorId)) || "A teammate",
+    viaClaude: n.writtenBy === "mcp",
+    excerpt: n.body.length > 140 ? `${n.body.slice(0, 137)}…` : n.body,
+    at: n.createdAt,
+  }));
+}
+
+/**
+ * Keep applications off Today and the daily brief until a time, or wake them
+ * with null. Nothing else changes: they stay in every list and their stage.
+ */
+export async function snoozeMany(userId: string, applicationIds: string[], until: Date | null, now = new Date()) {
+  const ids = Array.from(new Set(applicationIds.filter(Boolean)));
+  if (!ids.length) throw new UserError("Name at least one application.");
+  if (ids.length > 200) throw new UserError("Snooze at most 200 at a time.");
+  if (until && Number.isNaN(until.getTime())) throw new UserError("until isn't a date. Use ISO 8601, e.g. 2026-12-21 or 2026-12-21T09:00:00+08:00.");
+  if (until && until.getTime() <= now.getTime()) throw new UserError("until is in the past; give a later time, or null to wake them.");
+  if (until && until.getTime() - now.getTime() > 180 * 24 * 3600 * 1000) throw new UserError("Snooze for six months at most.");
+  const apps = await db.application.findMany({ where: { id: { in: ids }, userId, archivedAt: null, job: { archivedAt: null } }, select: { id: true, candidate: { select: { name: true } } } });
+  if (apps.length !== ids.length) notFound("application");
+  await db.application.updateMany({ where: { id: { in: ids }, userId }, data: { snoozedUntil: until } });
+  return apps.map((a) => ({ id: a.id, name: a.candidate.name, snoozedUntil: until }));
 }
 
 export async function archiveApplication(userId: string, applicationId: string) {
@@ -365,6 +442,8 @@ export async function getApplication(userId: string, applicationId: string, opts
     jobSteps: steps,
     qualified: a.qualified,
     ...tierView(a),
+    /** Off Today and the daily brief until then; null when awake. */
+    snoozedUntil: a.snoozedUntil && a.snoozedUntil > new Date() ? a.snoozedUntil : null,
     appliedAt: a.createdAt,
     job: { id: a.job.id, title: a.job.title },
     listing: a.listing,

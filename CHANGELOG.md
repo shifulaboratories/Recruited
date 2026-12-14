@@ -7,6 +7,21 @@ says so.
 
 ## Unreleased
 
+- On a phone, a role's pipeline stacks its stages into one list, and the header gains
+  Find and the theme switch. The stage and snooze menus on an applicant's page no longer
+  clip their text. Undo stays up while you hover or tab to it, and the keys list hands
+  focus back when it closes.
+
+- Compare two or three applicants side by side from the bar on Applicants, answers lined
+  up by question. Print an applicant's packet (details, answers, scorecards, notes) or
+  save it as a PDF from their page.
+
+- Add someone by hand from a role's page: paste their resume or profile and the name,
+  email, phone and links fill in. Snooze an applicant off Today and the daily brief until
+  a date, from their page or through Claude (`snooze_applicants`). Write @ and a
+  teammate's first name in a note and it shows on their Today. A migration adds a snooze
+  date to applications and an author and mentions to notes.
+
 - An applicant's page has a History: when they applied, each form, every stage move,
   tier decision, message, note, interview, scorecard, offer and reference, in one list,
   newest first. Ask Claude "what's happened with Ana" and `get_application` with

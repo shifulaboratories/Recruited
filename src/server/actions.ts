@@ -448,8 +448,8 @@ export async function bulkSendAction(messageIds: string[]): Promise<ActionState>
 export async function addNote(_: ActionState, form: FormData): Promise<ActionState> {
   const id = String(form.get("applicationId") ?? "");
   const r = await attempt(async () => {
-    const { userId } = await seated({ applicationId: id });
-    await applications.addNote(userId, id, String(form.get("body") ?? ""), "app");
+    const { userId, person } = await seated({ applicationId: id });
+    await applications.addNote(userId, id, String(form.get("body") ?? ""), "app", person.id);
   });
   revalidatePath(`/applications/${id}`);
   return r;
@@ -989,4 +989,36 @@ export async function deleteViewAction(viewId: string) {
   const { person } = await requireSeat();
   await views.deleteView(person.id, viewId);
   revalidatePath("/applications");
+}
+
+/** Add someone to a job by hand, from the job page: the fields a person checked, and the pasted profile as a note if they kept it. */
+export async function addApplicantAction(jobId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ tool: "add_applicant", jobId });
+  const text = (k: string) => String(form.get(k) ?? "").trim();
+  return attempt(async () => {
+    const pasted = form.get("keep") ? text("pasted").slice(0, 10_000) : "";
+    const a = await applications.addApplicant(userId, {
+      jobId,
+      name: text("name"),
+      email: text("email"),
+      phone: text("phone") || undefined,
+      links: text("links").split(/\s+/).filter(Boolean).slice(0, 10),
+      source: text("source") || "added by hand",
+      listingId: text("listingId") || undefined,
+      note: pasted ? `Pasted when they were added:\n\n${pasted}` : undefined,
+      writtenBy: "app",
+    });
+    revalidatePath(`/jobs/${jobId}`);
+    revalidatePath("/applications");
+    redirect(`/applications/${a.id}`);
+  });
+}
+
+/** Snooze one applicant from their page for a number of days, or wake them (days 0). */
+export async function snoozeAction(applicationId: string, days: number) {
+  const { userId } = await seated({ tool: "snooze_applicants", applicationId });
+  const until = days > 0 ? new Date(Date.now() + days * 24 * 3600 * 1000) : null;
+  await applications.snoozeMany(userId, [applicationId], until);
+  revalidatePath(`/applications/${applicationId}`);
+  revalidatePath("/jobs");
 }

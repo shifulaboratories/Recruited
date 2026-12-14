@@ -58,16 +58,16 @@ export function Board({ cards, steps }: { cards: BoardCard[]; steps: Step[] }) {
   }
 
   return (
-    <div className="-mx-4 sm:mx-0 overflow-x-auto pb-2" aria-busy={pending}>
+    <div className="sm:overflow-x-auto pb-2" aria-busy={pending}>
       {toast}
-      <div className="grid grid-flow-col auto-cols-[minmax(210px,1fr)] gap-3 px-4 sm:px-0 min-w-max xl:min-w-0">
+      <div className="grid gap-3 sm:grid-flow-col sm:auto-cols-[minmax(210px,1fr)] sm:min-w-max xl:min-w-0">
         {steps.map((s, si) => {
           const col = view.filter((c) => c.stepId === s.id);
           return (
             <section
               key={s.id}
               aria-label={s.label}
-              className="rise rounded-xl bg-rt-subtle/70 p-2 flex flex-col gap-2 min-h-40 transition-shadow data-[over]:shadow-[inset_0_0_0_2px_var(--rt-primary)]"
+              className="rise rounded-xl bg-rt-subtle/70 p-2 flex flex-col gap-2 sm:min-h-40 transition-shadow data-[over]:shadow-[inset_0_0_0_2px_var(--rt-primary)]"
               style={{ ["--i" as string]: si }}
               onDragOver={(e) => {
                 e.preventDefault();
@@ -126,7 +126,7 @@ export function Board({ cards, steps }: { cards: BoardCard[]; steps: Step[] }) {
                   </select>
                 </div>
               ))}
-              {col.length === 0 && <p className="text-[12px] text-rt-faint px-1.5 py-3 text-center">Drop someone here</p>}
+              {col.length === 0 && <p className="hidden sm:block text-[12px] text-rt-faint px-1.5 py-3 text-center">Drop someone here</p>}
             </section>
           );
         })}
