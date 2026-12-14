@@ -7,6 +7,10 @@ says so.
 
 ## Unreleased
 
+- An applicant's page has a History: when they applied, each form, every stage move,
+  tier decision, message, note, interview, scorecard, offer and reference, in one list,
+  newest first. Ask Claude "what's happened with Ana" and `get_application` with
+  `timeline` gives it the same list. A hiring manager's leaves out messages and offers.
 - Jobs: a two-week sparkline of who applied on each role's card, and the report and
   Recent from Claude fold away and stay folded. Dates show the full date and time in your
   time zone on hover, and every provenance mark explains itself on hover.
