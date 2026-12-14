@@ -30,6 +30,18 @@ says so.
   teammate's first name in a note and it shows on their Today. A migration adds a snooze
   date to applications and an author and mentions to notes.
 
+- An applicant's page and a job's page read everything they need at once instead of
+  one query after another. Video answers and pictures load when you scroll to them,
+  with the first frame of each video as its picture, and seeking in a video reads only
+  the part you jump to.
+- Finding someone by part of their name or email stays quick with thousands of
+  applicants: a migration adds search indexes where the database allows it (if your
+  Postgres refuses the `pg_trgm` extension, it carries on without them).
+- Settings, Health lists slow database queries (500 ms or more) from the last week, as
+  the statement without any of its values. Calls to the MCP endpoint and the apply
+  form answer with a `Server-Timing` header saying how long the database took.
+- The apply page loads about 60% less of its own JavaScript: the camera recorder loads
+  only on a form with a video question.
 - Applicants no longer stops at 200 people: Next below the list carries on with the same
   filters, and J and K walk the whole list, not only its first 500. The next applicant's
   page is fetched ahead, so J lands at once. Claude pages too (`list_applications` with

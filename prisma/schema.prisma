@@ -735,6 +735,18 @@ model Setting {
 /// Server errors the app caught: where, what, when. Instance-level, read by
 /// the owner through instance_health. Messages are cut to 500 characters and
 /// the newest 1000 are kept.
+/// A database query that took 500 ms or more: the SQL with its $1 placeholders
+/// (never the values), how long, when. Instance-level, read by the owner
+/// through instance_health; the newest 200 are kept.
+model SlowQuery {
+  id        String   @id @default(cuid())
+  query     String
+  ms        Int
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
 model ErrorEvent {
   id        String   @id @default(cuid())
   where     String

@@ -566,6 +566,29 @@ try {
     await db.user.update({ where: { id: a.id }, data: { role: "MEMBER" } });
   });
 
+  await check("a slow query lands in health as SQL without its values, and Server-Timing counts the database", async () => {
+    const marker = `probe-slow-${stamp}`;
+    await db.$queryRawUnsafe(`SELECT pg_sleep(0.6)::text AS slept, $1::text AS "${marker}"`, "a-secret-value");
+    let row;
+    for (let i = 0; i < 20 && !row; i++) {
+      await new Promise((done) => setTimeout(done, 100));
+      row = await db.slowQuery.findFirst({ where: { query: { contains: marker } } });
+    }
+    ok(row && row.ms >= 500, "the slow query wasn't kept");
+    ok(!row.query.includes("a-secret-value"), "the slow query kept its values");
+    await db.user.update({ where: { id: a.id }, data: { role: "OWNER" } });
+    const h = await call("instance_health", a, {});
+    await db.user.update({ where: { id: a.id }, data: { role: "MEMBER" } });
+    ok(h.slowQueries.lastSevenDays >= 1 && h.slowQueries.slowest.some((q) => q.query.includes(marker)), "health doesn't list the slow query");
+    const { timed, withTiming } = await load("timing.ts");
+    const res = await timed(async () => {
+      await db.user.count();
+      return withTiming(new Response("ok"));
+    });
+    ok(/^db;dur=\d+;desc="1 query", total;dur=\d+$/.test(res.headers.get("server-timing") ?? ""), `Server-Timing is ${res.headers.get("server-timing")}`);
+    await db.slowQuery.deleteMany({ where: { query: { contains: marker } } });
+  });
+
   await check("a mailbox is saved only after it signs in, and its password never comes back", async () => {
     const box = { host: "127.0.0.1", port: smtp.port, security: "none", username: "a@probe.invalid", from_email: `hiring-${stamp}@probe.invalid`, from_name: "Probe Hiring" };
     ok((await call("set_mailbox", a, {})).connected === false, "a mailbox is connected before any was");

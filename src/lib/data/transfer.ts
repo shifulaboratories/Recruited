@@ -43,6 +43,7 @@ export const COVERAGE: Record<Prisma.ModelName, Coverage> = {
   RateHit: "skipped: instance housekeeping",
   Setting: "skipped: instance settings, not workspace content",
   ErrorEvent: "skipped: instance housekeeping",
+  SlowQuery: "skipped: instance housekeeping",
   Job: "content",
   Listing: "content",
   Form: "content",

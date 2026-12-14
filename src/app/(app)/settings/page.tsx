@@ -614,6 +614,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 detail={`${health.errors.lastSevenDays} in the last seven days. ${ALERT_AT} or more in an hour emails you${mailboxOn ? "" : " once a mailbox is connected"}, at most once a day${health.errors.lastAlertSent ? `; the last went out ${utc(health.errors.lastAlertSent)}` : ""}.`}
               />
               <HealthRow
+                ok={health.slowQueries.lastSevenDays < 20}
+                label="Slow queries"
+                detail={
+                  health.slowQueries.lastSevenDays === 0
+                    ? `none over ${health.slowQueries.thresholdMs} ms in the last seven days`
+                    : `${health.slowQueries.lastSevenDays} over ${health.slowQueries.thresholdMs} ms in the last seven days; the slowest took ${health.slowQueries.slowest[0]?.ms ?? 0} ms`
+                }
+              />
+              <HealthRow
                 ok={!!health.backgroundJobs.retention && Date.now() - health.backgroundJobs.retention.getTime() < 2 * 86400_000}
                 label="Background jobs"
                 detail={
@@ -644,6 +653,19 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                   {health.errors.recent.map((e, i) => (
                     <li key={i}>
                       <LocalTime iso={e.createdAt.toISOString()} /> {e.where}: {e.message}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            {health.slowQueries.slowest.length > 0 && (
+              <details className="text-[12.5px]">
+                <summary className="cursor-pointer text-rt-muted">The slowest queries this week</summary>
+                <p className="mt-2 text-rt-faint">The statement only, never the values in it. Many on the same statement are worth an issue on GitHub.</p>
+                <ul className="mt-2 space-y-1 font-mono text-[11.5px]">
+                  {health.slowQueries.slowest.map((q, i) => (
+                    <li key={i} className="break-all">
+                      <LocalTime iso={q.at.toISOString()} /> {q.ms} ms: {q.query}
                     </li>
                   ))}
                 </ul>

@@ -943,3 +943,35 @@ skips the answers join entirely, which is most of the list's cost.
 J's target is a `<Link prefetch>` (only next; each prefetch is a full server render),
 and `experimental.staleTimes.static` is 30 s, Next's minimum, so a prefetched page is
 reused for half a minute rather than five.
+
+## 2026-12-14: The speed list from the December ideas
+
+- **Reads side by side, not streamed.** The applicant and job pages now make one
+  `Promise.all` of their reads, wrapped in `found()` so whichever read notices a
+  missing record first gives the 404. Streaming the applicant page behind Suspense was
+  the idea, but a Suspense boundary above a page is what breaks the in-place refresh
+  after a server action (see "Skeletons without loading.tsx"), and that page is all
+  server actions. Parallel reads get most of the win without a boundary.
+- **Video.** `RecordedVideo` sets no `src` until it's within 300px of the screen, then
+  loads metadata with `#t=0.001` so the first frame shows as its poster (Safari draws
+  nothing otherwise). `/files/[id]` answers a range with `substring()` in Postgres
+  (`readUploadRange`, userId in the raw SQL too) and caps an open range at 4 MB, so a
+  seek no longer pulls the whole file out of the database.
+- **Trigram indexes** are created in a `DO` block that swallows a refused
+  `CREATE EXTENSION`, and are not in schema.prisma, so a host without pg_trgm still
+  migrates. `prisma migrate diff` reports them as extra; that's expected. Checked with
+  a role that can't create extensions: the migration applies and skips them.
+- **Slow queries** go to a `SlowQuery` table (SQL with placeholders, never params; one
+  a minute per statement per process; newest 200). Not an ErrorEvent, so they don't
+  count toward the error alert. Server-Timing uses AsyncLocalStorage, filled from a
+  `$extends` query hook, not from `$on("query")`: the event fires outside the
+  request's async context and every request read zero.
+- **Apply page bundle.** 27 kB of its own gzipped JS came from importing
+  `WRITTEN_TYPES` from forms.ts (which pulls zod, 14.6 kB) and `toHtml` from boards.ts
+  (every board guide). They now live in question-types.ts and markdown.ts, re-exported
+  from the old modules and imported with a relative `.ts` path, because
+  tools/rules.test.mjs loads those files in plain Node (`allowImportingTsExtensions` is
+  on for that). The recorder is a `next/dynamic` import. First load 130 kB to 112 kB.
+- **Not done here:** object storage for uploads (an L, and it wants a bucket to test
+  against), and checking cold start on Railway (William's account). The image was
+  already standalone on bookworm-slim, so there was nothing obvious to prune.

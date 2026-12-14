@@ -1464,7 +1464,8 @@ export const TOOLS: McpTool[] = [
       "Reach for this when something in Recruited failed, looks slow or looks wrong, or the person asks whether their instance is healthy. Owner only. " +
       "Returns whether the database answers and how fast, the latest migration applied, account, job and application totals, whether the spam check is on, " +
       "the errors the server caught: how many in the last seven days and the newest twenty, each with where it happened, the message and when, and when the last error alert email went out (20 or more errors in an hour mails the owner, at most once a day), " +
-      "and when each background job last ran. " +
+      "and when each background job last ran, " +
+      "and slow database queries: how many took 500 ms or more in the last seven days and the ten slowest, as SQL with placeholders (never the values). A few slow queries on a big workspace are normal; many on the same statement are worth reporting as an issue. " +
       "Read-only. Explain an error in plain words and say what the person can do; don't guess at causes the message doesn't support.",
     inputSchema: object({}),
     annotations: READ,
