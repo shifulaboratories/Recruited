@@ -4,7 +4,8 @@ import { jobScope } from "@/lib/team";
 import { notFound, UserError } from "@/lib/data/errors";
 import { requireJob } from "@/lib/data/jobs";
 import { secret } from "@/lib/ids";
-import { styleLabel } from "@/lib/provenance";
+import { styleLabel, timeOnAnswer } from "@/lib/provenance";
+import { readQuestions } from "@/lib/forms";
 import { readProbes } from "@/lib/probes";
 import { DEFAULT_STEP_LABEL, effectiveSteps, findStep, readSteps, stepOf, stepToSave } from "@/lib/steps";
 
@@ -307,7 +308,7 @@ export async function getApplication(userId: string, applicationId: string, opts
       submissions: {
         orderBy: { createdAt: "asc" },
         include: {
-          form: { select: { id: true, name: true, kind: true } },
+          form: { select: { id: true, name: true, kind: true, questions: true } },
           // Never `data`: see the Upload model.
           answers: { include: { uploads: { select: { id: true, filename: true, mimeType: true, size: true } } } },
         },
@@ -347,24 +348,30 @@ export async function getApplication(userId: string, applicationId: string, opts
     probes: readProbes(a.probes),
     /** The read-only link, when it is on. */
     sharePath: a.shareSlug ? `/s/${a.shareSlug}` : null,
-    submissions: a.submissions.map((s) => ({
-      id: s.id,
-      form: s.form,
-      submittedAt: s.createdAt,
-      durationMs: s.durationMs,
-      recorded: s.recorded,
-      failedKnockouts: s.failed,
-      answers: s.answers.map((x) => ({
-        questionId: x.questionId,
-        question: x.label,
-        answer: x.value,
-        origin: x.origin,
-        pastedShare: x.pastedShare,
-        summary: (x.telemetry as { summary?: string })?.summary ?? "",
-        style: { score: x.styleScore, label: styleLabel(x.styleScore), signals: x.styleSignals },
-        files: x.uploads,
-      })),
-    })),
+    submissions: a.submissions.map((s) => {
+      // The question's type as the form has it now; a question since removed reads as untyped.
+      const types = new Map(readQuestions(s.form.questions).map((q) => [q.id, q.type]));
+      return {
+        id: s.id,
+        form: { id: s.form.id, name: s.form.name, kind: s.form.kind },
+        submittedAt: s.createdAt,
+        durationMs: s.durationMs,
+        recorded: s.recorded,
+        failedKnockouts: s.failed,
+        answers: s.answers.map((x) => ({
+          questionId: x.questionId,
+          question: x.label,
+          answer: x.value,
+          origin: x.origin,
+          pastedShare: x.pastedShare,
+          summary: (x.telemetry as { summary?: string })?.summary ?? "",
+          style: { score: x.styleScore, label: styleLabel(x.styleScore), signals: x.styleSignals },
+          files: x.uploads,
+          // Work samples only: how long they spent in the box. Time in the box, never a verdict.
+          timeSpent: types.get(x.questionId) === "task" ? timeOnAnswer(x.telemetry) : null,
+        })),
+      };
+    }),
     notes: a.notes.map((n) => ({ id: n.id, body: n.body, writtenBy: n.writtenBy, at: n.createdAt })),
     messages: a.messages.map((m) => ({
       id: m.id,

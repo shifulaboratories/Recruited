@@ -332,6 +332,11 @@ export default async function ApplicationPage({ params, searchParams }: { params
                           <StyleBadge score={x.style.score} label={x.style.label} />
                           <span className="text-xs text-rt-muted">{x.summary}</span>
                         </div>
+                        {x.timeSpent && (
+                          <p className="text-xs text-rt-muted" title="Time with the answer box in focus. Reading the brief or drafting elsewhere doesn't count here.">
+                            <span className="font-medium text-rt-foreground">Work sample time:</span> {x.timeSpent.summary}
+                          </p>
+                        )}
                         {signals.length > 0 && (
                           <details className="text-xs text-rt-muted">
                             <summary className="cursor-pointer text-rt-ai hover:underline">Why the style label says that</summary>
