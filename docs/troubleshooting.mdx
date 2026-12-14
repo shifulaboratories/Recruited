@@ -33,7 +33,7 @@ The receipt to each new applicant goes from your own mailbox, so it needs one co
 
 - Settings, Mailbox says the mailbox is connected. Saving it checks the login, so a wrong password or port fails there, with the reason.
 - The applicant's spam folder. Mail from a new SMTP sender often lands there at first.
-- Settings, Advanced, Health: a receipt that failed to send shows under recent errors, with the mail server's reason.
+- Settings, Health: a receipt that failed to send shows under recent errors, with the mail server's reason.
 - The daily limit: 150 sends a day per workspace, receipts included.
 
 ## "This connection URL isn't valid"
@@ -50,4 +50,4 @@ The applicant or the job was archived or deleted, and the link stopped working w
 
 ## Something else
 
-Settings, Advanced, Health shows the database, the last migration, background jobs and recent errors. The owner's Claude reads the same thing with `instance_health`. If that doesn't explain it, [open an issue](https://github.com/shifulaboratories/Recruited/issues) with what you did and what you saw.
+Settings, Health shows the database, the last migration, background jobs and recent errors. When the server catches 20 or more errors in an hour, it emails you, at most once a day, through the mailbox you connected under Settings, Mailbox. The owner's Claude reads the same thing with `instance_health`. If that doesn't explain it, [open an issue](https://github.com/shifulaboratories/Recruited/issues) with what you did and what you saw.

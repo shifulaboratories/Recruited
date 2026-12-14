@@ -1,0 +1,58 @@
+# Releases on a schedule. On the first of every month, if changes wait under
+# Unreleased in CHANGELOG.md and the newest tag is more than three weeks old
+# (or there is none), this opens one issue saying so, with the commands. It
+# never tags anything itself: a release is a person's call, and the changelog's
+# voice is theirs to check. An open reminder is left alone rather than doubled.
+name: Release reminder
+
+on:
+  schedule:
+    - cron: "0 9 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          waiting=$(node tools/release.mjs --pending)
+          [ "$waiting" -gt 0 ] || { echo "Nothing under Unreleased."; exit 0; }
+          last=$(git tag --list 'v*' --sort=-creatordate | head -1)
+          if [ -n "$last" ]; then
+            age=$(( ( $(date +%s) - $(git log -1 --format=%ct "$last") ) / 86400 ))
+            [ "$age" -ge 21 ] || { echo "$last is $age days old."; exit 0; }
+            since="since $last ($age days ago)"
+          else
+            since="and nothing has been tagged yet"
+          fi
+          if [ -n "$(gh issue list --state open --label release --json number --jq '.[0].number')" ]; then
+            echo "A reminder is already open."; exit 0
+          fi
+          gh label create release --color 0E8A16 --description "Time to cut a release" 2>/dev/null || true
+          current=$(node -p "require('./package.json').version")
+          next=$(node -p "const [a,b]='$current'.split('.').map(Number); [a,b+1,0].join('.')")
+          gh issue create --label release --title "Cut a release: $waiting changes wait under Unreleased" --body "$(cat <<BODY
+          $waiting changes wait under Unreleased in CHANGELOG.md $since, so people on the image don't have them yet.
+
+          Read the Unreleased section once for voice, then:
+
+          \`\`\`
+          node tools/release.mjs $next
+          git commit -am "Release $next"
+          \`\`\`
+
+          Merge that to main, tag the merge \`v$next\` and push the tag. The tag publishes the image and the GitHub release, and Settings, Health on every instance says it's out.
+          BODY
+          )"

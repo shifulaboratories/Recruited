@@ -1,0 +1,38 @@
+# A v* tag becomes a GitHub release whose notes are that version's section of
+# CHANGELOG.md. Every instance's Settings, Health reads the newest release once
+# a day to say an upgrade is out, so a tag without a release tells nobody.
+# image.yml publishes the image for the same tag.
+#
+# Cut one with `node tools/release.mjs 0.3.0`, merge, then tag the merge.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The tag, package.json and the changelog agree
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          test "$(node -p "require('./package.json').version")" = "$version" || { echo "package.json isn't $version"; exit 1; }
+          node tools/release.mjs --notes "$version" > notes.md
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "$version" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" --title "$version" --notes-file notes.md --verify-tag
+          fi

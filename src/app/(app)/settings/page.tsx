@@ -33,7 +33,7 @@ import { BULK_PLACEHOLDERS, KIND_LABEL, TEMPLATE_KINDS } from "@/lib/messages";
 import { MAX_RETENTION_MONTHS, privacyNotice } from "@/lib/privacy";
 import { addressWarning, publicAddress, spamCheckStatus } from "@/lib/data/settings";
 import { hasSample } from "@/lib/data/sample";
-import { instanceHealth, latestRelease } from "@/lib/data/system";
+import { ALERT_AT, instanceHealth, latestRelease } from "@/lib/data/system";
 import { ActionForm, ConnectionUrl, LocalTime } from "@/components/forms";
 import { RestoreBackup } from "@/components/restore-backup";
 import { RenewRecoveryCodes, TwoFactorConfirm } from "@/components/two-factor";
@@ -44,7 +44,7 @@ import pkg from "../../../../package.json";
 export const metadata = { title: "Settings" };
 
 /**
- * One nav item, seven tabs. Each tab is its own query string, so a link can open
+ * One nav item, eight tabs (Health only for the instance's owner). Each tab is its own query string, so a link can open
  * the one it means (/settings?tab=mailbox) and the checklist on Jobs can send
  * each step to the right place. A role sees only the tabs it can use.
  */
@@ -56,6 +56,7 @@ const TABS = [
   { key: "team", label: "Team" },
   { key: "account", label: "Account" },
   { key: "advanced", label: "Advanced" },
+  { key: "health", label: "Health" },
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
 
@@ -65,7 +66,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const owner = seat.role === "OWNER";
   const instanceOwner = owner && person.role === "OWNER";
   const visible: Tab[] = owner
-    ? ["claude", "company", "mailbox", "templates", "team", "account", "advanced"]
+    ? ["claude", "company", "mailbox", "templates", "team", "account", "advanced", ...(instanceOwner ? (["health"] as const) : [])]
     : seat.role === "RECRUITER"
       ? ["claude", "templates", "team", "account"]
       : ["claude", "account"];
@@ -99,6 +100,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {tab === "team" && <TeamTab />}
       {tab === "account" && <AccountTab />}
       {tab === "advanced" && <AdvancedTab />}
+      {tab === "health" && <HealthTab />}
     </div>
   );
 
@@ -504,27 +506,32 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     );
   }
 
-  async function AdvancedTab() {
-    const [spam, sample, health, release] = await Promise.all([
-      spamCheckStatus(),
-      hasSample(userId),
-      instanceOwner ? instanceHealth(person.id) : null,
-      instanceOwner ? latestRelease(pkg.version) : null,
-    ]);
+  async function HealthTab() {
+    const [health, release, mailbox] = await Promise.all([instanceHealth(person.id), latestRelease(pkg.version), getMailbox(userId)]);
+    const mailboxOn = mailbox.connected;
     return (
       <div className="space-y-6">
-        {health && (
           <section className="card p-5 space-y-3">
             <h2 className="h-section">Health</h2>
             <ul className="text-[13px] space-y-1.5">
               <HealthRow ok label="Database" detail={`answers in ${health.database.roundTripMs} ms, migration ${health.database.latestMigration ?? "none"}`} />
               <HealthRow ok={!health.publicAddress.warning} label="Public address" detail={health.publicAddress.address ? `${health.publicAddress.address}${health.publicAddress.warning ? `. ${health.publicAddress.warning}` : ""}` : health.publicAddress.warning!} />
               <HealthRow ok={health.spamCheck === "on"} neutral label="Spam check" detail={health.spamCheck === "on" ? "on" : "off: apply pages rely on the trap field and the hourly limit"} />
-              <HealthRow ok={health.errors.lastSevenDays === 0} label="Errors" detail={`${health.errors.lastSevenDays} in the last seven days`} />
+              <HealthRow
+                ok={health.errors.lastSevenDays === 0}
+                label="Errors"
+                detail={`${health.errors.lastSevenDays} in the last seven days. ${ALERT_AT} or more in an hour emails you${mailboxOn ? "" : " once a mailbox is connected"}, at most once a day${health.errors.lastAlertSent ? `; the last went out ${utc(health.errors.lastAlertSent)}` : ""}.`}
+              />
               <HealthRow
                 ok={!!health.backgroundJobs.retention && Date.now() - health.backgroundJobs.retention.getTime() < 2 * 86400_000}
                 label="Background jobs"
-                detail={health.backgroundJobs.retention ? `retention sweep last ran ${health.backgroundJobs.retention.toISOString().slice(0, 16).replace("T", " ")} UTC` : "not run yet; the first runs a minute after the server starts"}
+                detail={
+                  health.backgroundJobs.retention
+                    ? Object.entries(health.backgroundJobs)
+                        .map(([name, at]) => `${JOB_LABEL[name] ?? name} ${at ? utc(at) : "not yet"}`)
+                        .join(", ")
+                    : "not run yet; the first runs a minute after the server starts"
+                }
               />
               <HealthRow
                 ok={!release?.newer}
@@ -552,7 +559,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               </details>
             )}
           </section>
-        )}
+      </div>
+    );
+  }
+
+  async function AdvancedTab() {
+    const [spam, sample] = await Promise.all([spamCheckStatus(), hasSample(userId)]);
+    return (
+      <div className="space-y-6">
         {instanceOwner && (
             <section className="card p-5">
               <h2 className="h-section mb-1">Spam check</h2>
@@ -618,6 +632,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     );
   }
 }
+
+/** "2026-12-14 17:20 UTC": the health tab says UTC because the server's clock is the one that matters. */
+function utc(d: Date) {
+  return `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
+const JOB_LABEL: Record<string, string> = { retention: "retention sweep", receipts: "receipt retries", alerts: "error alert check", prune: "pruning" };
 
 function HealthRow({ ok, neutral, label, detail }: { ok: boolean; neutral?: boolean; label: string; detail: string }) {
   return (

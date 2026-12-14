@@ -264,7 +264,7 @@ try {
     ok(backup.ok() && doc.format === "recruited-workspace" && doc.counts.Application === 3, `Download a backup gave ${backup.status()} with ${JSON.stringify(doc.counts)}`);
     const forged = await p.request.post(`${BASE}/files/workspace?dry_run=1`, { data: doc, headers: { cookie, origin: "https://elsewhere.invalid" } });
     ok(forged.status() === 403, `a restore posted from another site got ${forged.status()}`);
-    for (const tab of ["claude", "company", "mailbox", "templates", "team", "account", "advanced"]) {
+    for (const tab of ["claude", "company", "mailbox", "templates", "team", "account", "advanced", "health"]) {
       await p.goto(`${BASE}/settings?tab=${tab}`);
       const heading = (await p.textContent("h1"))?.trim().toLowerCase();
       ok(heading === tab, `the ${tab} tab shows "${heading}"`);

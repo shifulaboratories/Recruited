@@ -77,6 +77,15 @@ says so.
   Render, and why Render's free tier doesn't fit.
 - A reference link and a booking link stop taking answers once their job is archived,
   and a shared answers link (`/s/`) no longer shows which file someone uploaded.
+- Settings has a Health tab of its own for the instance's owner: the database, every
+  background job's last run, errors and the version. When the server catches 20 or more
+  errors in an hour, it emails the owner through their connected mailbox, at most once
+  a day.
+- For contributors: every `v*` tag now publishes a GitHub release from its changelog
+  section, which is what Settings, Health checks for. `node tools/release.mjs 0.4.0`
+  cuts one, and a monthly workflow opens an issue when changes have waited three weeks.
+  The probe runs a restore drill: the sample workspace through a backup and a restore,
+  then compared record by record.
 
 ## 0.2.0 — 4 December 2026
 

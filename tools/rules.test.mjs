@@ -16,6 +16,8 @@ import { privacyNotice, retentionSentence } from "../src/lib/privacy.ts";
 import { whereLine } from "../src/lib/place.ts";
 import { STARTERS } from "../src/lib/starters.ts";
 import { OWNER_TOOLS, SCOPED_TOOLS, toolAllowed, jobScope, MEMBER_ROLES } from "../src/lib/team.ts";
+import { sections, pending, cut } from "./release.mjs";
+import { readFileSync } from "node:fs";
 import { base32Decode, base32Encode, codeAt, verifyCode, newRecoveryCodes, normalizeRecoveryCode, otpauthUri } from "../src/lib/totp.ts";
 
 const t = (o) => ({ ...EMPTY_TELEMETRY, ...o });
@@ -426,4 +428,20 @@ test("a code works for its step and one either side, and only once", () => {
   const codes = newRecoveryCodes();
   assert.equal(new Set(codes).size, 10);
   assert.equal(normalizeRecoveryCode(codes[0].toUpperCase()), codes[0].replace("-", ""));
+});
+
+test("a release moves Unreleased under a dated heading, and the newest heading is package.json's version", () => {
+  const log = "# Changelog\n\n## Unreleased\n\n- One.\n- Two.\n\n## 0.2.0 — 4 December 2026\n\n- Old.\n";
+  assert.equal(pending(log), 2);
+  const after = cut(log, "0.3.0", new Date(Date.UTC(2026, 11, 14)));
+  assert.equal(pending(after), 0);
+  const s = sections(after);
+  assert.deepEqual(s.map((x) => x.version), [null, "0.3.0", "0.2.0"]);
+  assert.equal(s[1].heading, "0.3.0 — 14 December 2026");
+  assert.equal(s[1].body, "- One.\n- Two.");
+  assert.throws(() => cut(after, "0.4.0"), /Nothing waits/);
+  assert.throws(() => cut(log, "0.2.0"), /already has/);
+  const real = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(sections(real).find((x) => x.version)?.version, pkg.version, "package.json's version isn't the changelog's newest release");
 });

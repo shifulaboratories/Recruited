@@ -11,7 +11,7 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     const { provisionOwner } = await import("@/lib/provision");
     await provisionOwner();
-    // The background loop: the retention sweep, receipt retries and pruning, each
+    // The background loop: the retention sweep, receipt retries, the error alert and pruning, each
     // when it's due by its own last run, checked every five minutes from a minute
     // after start. See src/lib/data/scheduled.ts.
     const { runDue } = await import("@/lib/data/scheduled");
