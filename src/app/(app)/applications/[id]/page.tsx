@@ -37,6 +37,8 @@ import {
   setTier,
   mergeApplicantsAction,
 } from "@/server/actions";
+import { isBlind, maskedName } from "@/lib/blind";
+import { BlindToggle } from "@/components/blind-toggle";
 import { ActionForm, AskClaude, CopyButton, DateTimeInput, LocalTime, When } from "@/components/forms";
 import { interviewsAndOffers, offerPath } from "@/lib/data/interviews";
 import { OFFER_TERM_LABEL, RECOMMENDATION_LABEL, RECOMMENDATIONS } from "@/lib/scorecards";
@@ -81,6 +83,9 @@ export default async function ApplicationPage({ params, searchParams }: { params
   const latestOffer = io.offers.at(-1);
   const board = a.listing ? `${boardByKey(a.listing.board)?.name ?? a.listing.board} · listing ${a.listing.variant}` : a.source || "added by hand";
   const tone = tierTone(a.effectiveTier);
+  // Blind review: a stand-in name and no contact details where you rank; messages and the delete box still use the real ones.
+  const blind = await isBlind();
+  const shownName = blind ? maskedName(a.id) : a.candidate.name;
   const hrefOf = (other: string | null) => (other ? (query ? `/applications/${other}?${query}` : `/applications/${other}`) : null);
   const prevHref = hrefOf(near.prev);
   const nextHref = hrefOf(near.next);
@@ -130,10 +135,12 @@ export default async function ApplicationPage({ params, searchParams }: { params
       </div>
 
       <header className="card rise p-5 sm:p-6 flex flex-wrap items-center gap-5" style={{ boxShadow: tone ? `var(--rt-shadow-card), inset 0 3px 0 ${tone}` : undefined }}>
-        <Avatar name={a.candidate.name} tone={tone} size={52} />
+        <Avatar name={shownName} tone={tone} size={52} />
         <div className="flex-1 min-w-[220px] space-y-1">
-          <h1 className="h-page">{a.candidate.name}</h1>
+          <h1 className="h-page">{shownName}</h1>
           <p className="text-rt-muted text-[13px] flex flex-wrap items-center gap-x-3 gap-y-1">
+            {!blind && (
+              <>
             <a className="hover:text-rt-foreground inline-flex items-center gap-1.5" href={`mailto:${a.candidate.email}`}>
               <Icon name="mail" size={13} />
               {a.candidate.email}
@@ -146,6 +153,8 @@ export default async function ApplicationPage({ params, searchParams }: { params
                 {l.replace(/^https?:\/\//, "").slice(0, 40)}
               </a>
             ))}
+              </>
+            )}
             <a className="hover:text-rt-foreground inline-flex items-center gap-1" href={statusPath(a.screenToken)} target="_blank" rel="noreferrer" title="The page this applicant sees about their own application">
               <Icon name="link" size={12} />
               Their status page
@@ -179,12 +188,13 @@ export default async function ApplicationPage({ params, searchParams }: { params
         <div className="flex flex-wrap items-center gap-2">
           <TierChip tier={a.effectiveTier} proposal={a.tierIsProposal} rank={a.proposal?.rank} />
           <QualifiedChip qualified={a.qualified} />
+          <BlindToggle on={blind} />
         </div>
       </header>
 
       <DecisionBar
         applicationId={a.id}
-        name={a.candidate.name}
+        name={shownName}
         steps={a.jobSteps}
         stepId={a.stepId}
         tier={a.tier}
@@ -253,7 +263,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
           </div>
           {a.probes.length === 0 ? (
             <div className="space-y-1">
-              <AskClaude prompt={`Prepare me for the call with ${a.candidate.name}.`} compact />
+              <AskClaude prompt={`Prepare me for the call with ${shownName}.`} compact />
               <p className="text-[12.5px] text-rt-muted">It writes follow-up questions aimed at the answers worth a second look.</p>
             </div>
           ) : (
@@ -336,7 +346,8 @@ export default async function ApplicationPage({ params, searchParams }: { params
           <p className="text-[11.5px] text-rt-faint leading-snug">Worked out from what&apos;s recorded: the offer, messages and the job. Nothing here sends anything.</p>
         </section>
       )}
-      {a.signals.notes.length > 0 && (
+      {blind && a.signals.notes.length > 0 && <p className="text-[12.5px] text-rt-faint">Worth a closer look is hidden in blind review, since it names people.</p>}
+      {!blind && a.signals.notes.length > 0 && (
         <section className="card rise p-5 space-y-2" aria-labelledby="worth-a-look">
           <h2 id="worth-a-look" className="h-section">Worth a closer look</h2>
           <ul className="space-y-1.5 text-[13px]">
@@ -913,7 +924,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
       <section id="history" className="space-y-3 scroll-mt-16">
         <div className="flex flex-wrap items-baseline gap-x-3">
           <h2 className="h-section">History</h2>
-          <span className="text-xs text-rt-faint">Everything that happened with {a.candidate.name.split(/\s+/)[0]}, newest first.</span>
+          <span className="text-xs text-rt-faint">Everything that happened with {blind ? shownName : a.candidate.name.split(/\s+/)[0]}, newest first.</span>
         </div>
         <ol className="card p-5 space-y-3">{history.slice(0, 8).map((e, i) => <HistoryItem key={i} e={e} />)}</ol>
         {history.length > 8 && (

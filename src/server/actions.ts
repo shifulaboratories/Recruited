@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { baseUrl, challengeToken, clearChallengeCookie, createSession, currentSessionHash, destroySession, requireSeat, requireUser, setChallengeCookie } from "@/lib/auth";
 import * as twoFactor from "@/lib/data/two-factor";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { BLIND_COOKIE } from "@/lib/blind";
 import * as jobs from "@/lib/data/jobs";
 import * as listings from "@/lib/data/listings";
 import * as applications from "@/lib/data/applications";
@@ -353,6 +354,15 @@ export async function mergeApplicantsAction(keepApplicationId: string, duplicate
   }, "Merged.");
   revalidatePath(`/applications/${keepApplicationId}`);
   return r;
+}
+
+/** Blind review on or off, for this browser. A display preference: a cookie, no tool. */
+export async function setBlindReview(on: boolean) {
+  await requireSeat();
+  const jar = await cookies();
+  if (on) jar.set(BLIND_COOKIE, "1", { path: "/", httpOnly: true, sameSite: "lax", maxAge: 60 * 60 * 24 * 365 });
+  else jar.delete(BLIND_COOKIE);
+  revalidatePath("/", "layout");
 }
 
 /** Move to a stage, or to one of the job's own steps by id (the board and the applicant page pass the step). */

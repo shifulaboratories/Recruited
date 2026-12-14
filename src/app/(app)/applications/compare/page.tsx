@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireSeat } from "@/lib/auth";
+import { isBlind, maskedName } from "@/lib/blind";
 import { reaches } from "@/lib/data/team";
 import { getApplication } from "@/lib/data/applications";
 import { interviewsAndOffers } from "@/lib/data/interviews";
@@ -17,6 +18,7 @@ import { Icon } from "@/components/ui";
 export default async function ComparePage({ searchParams }: { searchParams: Promise<{ ids?: string }> }) {
   const ids = Array.from(new Set(((await searchParams).ids ?? "").split(",").map((s) => s.trim()).filter(Boolean))).slice(0, 3);
   const { seat, userId } = await requireSeat();
+  const blind = await isBlind();
   if (seat.panelId) redirect("/interviews");
   if (ids.length < 2) redirect("/applications");
   for (const id of ids) if (!(await reaches(seat, { applicationId: id }))) notFound();
@@ -58,7 +60,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
             {people.map(({ a }) => (
               <div key={a.id} className="card p-4 space-y-2">
                 <Link href={`/applications/${a.id}`} className="font-semibold hover:underline">
-                  {a.candidate.name}
+                  {blind ? maskedName(a.id) : a.candidate.name}
                 </Link>
                 <div className="text-[12.5px] text-rt-muted">
                   {a.job.title} · {a.step} · applied <When date={a.appliedAt} />

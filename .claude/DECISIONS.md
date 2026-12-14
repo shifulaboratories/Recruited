@@ -1078,3 +1078,18 @@ apply link, including the careers page. The code is not a secret (it opens nothi
 referrerFor only credits a code whose owner is this workspace's owner or a member, so a
 code from elsewhere on the instance is ignored. Application.referredById is a plain id, no
 relation, and is cleared on import like a note's author, since accounts don't travel.
+
+## 2026-12-14 — Question bank and blind review
+
+The question bank is derived from every non-archived, non-sample job's forms, deduped by
+type plus wording (case and punctuation ignored), not a table of saved favourites: the
+questions you have asked are the bank, and there is nothing to keep in step. It returns
+questions whole so a copy keeps its knockout rule; the editor regenerates an id only on a
+clash within the form.
+
+Blind review is a display preference (a cookie, rt-blind), so no tool and no column, like
+the theme. It masks names as "Applicant XXXX" from the application id's last four
+characters, which stays the same on every screen. It hides Worth a closer look entirely,
+since those notes name people, and leaves the messages section and the delete box alone,
+which need the real address and name to work. An assistant ranking through rank_applicants
+reads names as before; the rubric is what it ranks on.

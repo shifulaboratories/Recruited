@@ -6,6 +6,8 @@ import { listApplications } from "@/lib/data/applications";
 import { boardByKey } from "@/lib/boards";
 import { ProvenanceBar, QualifiedChip, STAGE_LABEL, StageChip, TierChip, tierTone } from "@/components/provenance";
 import { Avatar, Empty, Icon, PageHeader } from "@/components/ui";
+import { BlindToggle } from "@/components/blind-toggle";
+import { isBlind, maskedName } from "@/lib/blind";
 import { BulkBar } from "@/components/bulk-bar";
 import { getMailbox } from "@/lib/data/mailbox";
 import { listTemplates } from "@/lib/data/templates";
@@ -47,11 +49,14 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
     listViews(person.id),
   ]);
   const full = seesEverything(seat.role);
+  const blind = await isBlind();
+  // Blind review shows a stand-in for each name; nothing else in a row names them.
+  const rows = blind ? applications.map((a) => ({ ...a, candidate: maskedName(a.id) })) : applications;
   const canSend = full && !!(await getMailbox(userId)).connected;
   const templates = full ? (await listTemplates(userId)).map(({ id, name, kind, subject, body }) => ({ id, name, kind, subject, body })) : [];
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow={`Applicants · ${total}`} title="Everyone who applied" sub="Across every role, A tier first. Proposed tiers are striped until you decide." />
+      <PageHeader eyebrow={`Applicants · ${total}`} title="Everyone who applied" sub="Across every role, A tier first. Proposed tiers are striped until you decide." actions={<BlindToggle on={blind} />} />
       <div className="space-y-3">
         <ApplicantFilters key={query} filters={f} jobs={jobs.map((j) => ({ id: j.id, title: j.title }))} query={query} />
         <SavedViews views={views} query={query} />
@@ -70,7 +75,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
         <>
         <BulkBar canMessage={full} canSend={canSend} templates={templates} canArchive={full} />
         <ul className="card divide-y divide-rt-border overflow-hidden">
-          {applications.map((a, i) => (
+          {rows.map((a, i) => (
             <li key={a.id} className="rise flex items-center" style={{ ["--i" as string]: Math.min(i, 12) }}>
               <label className="pl-4 py-3.5 self-stretch flex items-center cursor-pointer">
                 <input type="checkbox" data-bulk value={a.id} aria-label={`Tick ${a.candidate}`} />

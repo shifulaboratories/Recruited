@@ -42,7 +42,7 @@ const AREAS = [
     icon: "list-check",
     intro:
       "Each job has one application form, and any number of screening forms sent to a shortlisted applicant on a personal link. The question format is shared by the database, the public form and these tools. Writing a form replaces every question, so read it first.",
-    tools: ["set_application_form", "get_form", "update_form", "create_screening_form", "get_screening_link"],
+    tools: ["set_application_form", "get_form", "question_bank", "update_form", "create_screening_form", "get_screening_link"],
   },
   {
     slug: "applicants",
