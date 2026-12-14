@@ -1132,3 +1132,14 @@ requests skip it, except the files `npm run check` reads. The two-platform image
 `:main` when main changed, and pull requests run the image test only when they touch
 packaging. Load and screens stay in the gate: together they take about 12 seconds. Next's build
 cache and Chromium are cached. If the repository ever goes private, look here first.
+
+## 2026-12-14 — Cloudflare in front of Railway, not the app on Workers
+
+William asked to take Recruited live on Cloudflare. The app stays on Railway and is served at
+app.recruited.tools through a proxied CNAME in the recruited.tools zone (Cloudflare account
+@bywilliaml, SSL mode Full). Moving the app onto Workers was the alternative and was turned down:
+mail sync and sending need raw TCP (imapflow, nodemailer), the background loop in
+instrumentation.ts assumes a long-lived process, and Prisma would need a driver adapter, all for no
+gain a self-hoster would see. The landing page (site/) goes to GitHub Pages at recruited.tools;
+site/CNAME names it, and the Pages site has to be enabled once in the repo settings with
+"GitHub Actions" as the source, because configure-pages can't create it with the workflow token.
