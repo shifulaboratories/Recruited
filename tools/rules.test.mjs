@@ -9,7 +9,7 @@ import { parseCsv, mapColumns, guessBoard, rowsToApplicants } from "../src/lib/c
 import { panelView, offerChanges, readRatings, formatOfferPay } from "../src/lib/scorecards.ts";
 import { readProbes, ProbesSchema } from "../src/lib/probes.ts";
 import { checkReferenceAnswers, REFERENCE_QUESTIONS } from "../src/lib/references.ts";
-import { bestListing } from "../src/lib/listing-score.ts";
+import { bestListing, nextListingTest } from "../src/lib/listing-score.ts";
 import { jobPostingLd, ldJson } from "../src/lib/job-posting.ts";
 import { publicStatusOf, STATUS_COPY } from "../src/lib/applicant-status.ts";
 import { privacyNotice, retentionSentence } from "../src/lib/privacy.ts";
@@ -236,6 +236,30 @@ test("listing score: judged on A-tier, cautious on small numbers", () => {
   assert.equal(b.confident, true);
   assert.equal(bestListing([row("A", 3, 1, 1, 60), row("B", 2, 1, 2, 30)]).listingId, "B");
   assert.equal(bestListing([row("A", 3, 1, 1, 60), row("B", 2, 1, 2, 30)]).confident, false);
+});
+
+test("next listing test: waits on small numbers, pauses a clear loser, then tests against the leader", () => {
+  const row = (variant, applicants, A, cost, board = "linkedin", status = "LIVE") => ({ listingId: `${board}-${variant}`, board, variant, status, applicants, qualified: A, tiers: { A }, costPerATier: cost });
+  // One listing with traffic and no rival on its board: a challenger.
+  const lone = nextListingTest([row("A", 6, 1, null)], null);
+  assert.equal(lone.action, "write_variant");
+  assert.equal(lone.variant, "B");
+  assert.equal(nextListingTest([row("A", 2, 0, null)], null), null);
+  // A lead on small numbers: wait.
+  const thin = [row("A", 3, 1, 60), row("B", 2, 1, 30)];
+  assert.equal(nextListingTest(thin, bestListing(thin)).action, "wait");
+  // B costs a third of A per A-tier on the same board: pause A.
+  const clear = [row("A", 12, 1, 90), row("B", 9, 3, 30)];
+  const pause = nextListingTest(clear, bestListing(clear));
+  assert.equal(pause.action, "pause");
+  assert.equal(pause.from.listingId, "linkedin-A");
+  assert.match(pause.why, /3× as much/);
+  // Close enough: the next letter on the leader's board, copied from the leader.
+  const close = [row("A", 12, 2, 40), row("B", 9, 3, 30), row("A", 5, 0, null, "indeed", "DRAFT")];
+  const next = nextListingTest(close, bestListing(close));
+  assert.equal(next.action, "write_variant");
+  assert.equal(next.from.listingId, "linkedin-B");
+  assert.equal(next.variant, "C");
 });
 
 // --- JobPosting for Google for Jobs -------------------------------------------
