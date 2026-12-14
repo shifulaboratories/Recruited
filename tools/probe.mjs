@@ -265,6 +265,38 @@ try {
     ok(JSON.stringify(read).includes('"image"'), "read_upload did not return an image");
   });
 
+  await check("a word-for-word answer, a shared phone or inbox, and a second name are flagged, within one workspace and one seat's reach", async () => {
+    // Ana and Ben sent the same fourteen-word answer to "inbox".
+    const got = await call("get_application", a, { application_id: passing.applicationId });
+    const copy = got.signals.copiedAnswers.find((c) => c.questionId === "inbox");
+    ok(copy?.sameAs.some((o) => o.applicationId === failing.applicationId), "the copied answer isn't flagged");
+    ok(got.signals.notes.some((n) => /word for word/.test(n) && /Likely/.test(n)), "the note doesn't say likely");
+    const role = await call("create_job", a, { title: "Signals Probe Role", status: "OPEN" });
+    const cara = (await call("add_applicant", a, { job_id: role.id, name: "Cara Probe", email: `cara.probe+jobs-${stamp}@gmail.com`, phone: "+63 917 555 0101" })).applicationId;
+    const dan = (await call("add_applicant", a, { job_id: role.id, name: "Dan Probe", email: `dan-${stamp}@probe.invalid`, phone: "0917-555-0101" })).applicationId;
+    const twin = (await call("add_applicant", a, { job_id: role.id, name: "Cee Probe", email: `caraprobe+other-${stamp}@gmail.com` })).applicationId;
+    // The other workspace has the same phone; it must never show.
+    const theirs = await call("create_job", b, { title: "Their Role", status: "OPEN" });
+    await call("add_applicant", b, { job_id: theirs.id, name: "Not Yours", email: `x-${stamp}@probe.invalid`, phone: "+63 917 555 0101" });
+    const seen = (await call("get_application", a, { application_id: cara })).signals;
+    const byId = Object.fromEntries(seen.sharedContact.map((o) => [o.applicationId, o]));
+    ok(byId[dan]?.samePhone && !byId[dan]?.sameInbox, "a shared phone written two ways isn't flagged");
+    ok(byId[twin]?.sameInbox, "a Gmail address with dots and a +tag isn't the same inbox");
+    ok(!JSON.stringify(seen).includes("Not Yours"), "another workspace's applicant was named");
+    ok(seen.notes.every((n) => !/cheat|fraud|fake|lying/i.test(n)), "a note calls someone names");
+    ok((await appsData.getApplication(a.id, cara, { jobIds: [job.id] })).signals.sharedContact.length === 0, "a seat without the job learned of its applicants");
+    // The same email under another name keeps the earlier one.
+    const other = await call("create_job", a, { title: "Signals Probe Role Two", status: "OPEN" });
+    await call("add_applicant", a, { job_id: other.id, name: "Carla Prober", email: `cara.probe+jobs-${stamp}@gmail.com` });
+    ok((await call("get_application", a, { application_id: cara })).signals.otherNames.includes("Cara Probe"), "the earlier name was lost");
+    await jobsData.archiveJob(a.id, role.id);
+    await jobsData.archiveJob(a.id, other.id);
+    // b is checked empty later, by the sample workspace's wipe.
+    await db.application.deleteMany({ where: { userId: b.id } });
+    await db.candidate.deleteMany({ where: { userId: b.id } });
+    await db.job.delete({ where: { id: theirs.id } });
+  });
+
   await check("the public form refuses an answer set with a required question missing", async () => {
     await refuses(
       publicData.submitApplication(slug, { name: "No Answers", email: `none-${stamp}@probe.invalid`, answers: {}, telemetry: {}, recorded: false, durationMs: 0 }),

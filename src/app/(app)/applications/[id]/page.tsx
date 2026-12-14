@@ -289,6 +289,31 @@ export default async function ApplicationPage({ params, searchParams }: { params
       </aside>
 
       <div className="space-y-10 min-w-0 lg:order-1">
+      {a.signals.notes.length > 0 && (
+        <section className="card rise p-5 space-y-2" aria-labelledby="worth-a-look">
+          <h2 id="worth-a-look" className="h-section">Worth a closer look</h2>
+          <ul className="space-y-1.5 text-[13px]">
+            {a.signals.notes.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+          {(a.signals.copiedAnswers.length > 0 || a.signals.sharedContact.length > 0) && (
+            <p className="text-[12px] text-rt-muted">
+              Compare with{" "}
+              {Array.from(new Map([...a.signals.copiedAnswers.flatMap((c) => c.sameAs), ...a.signals.sharedContact].map((o) => [o.applicationId, o])).values()).map((o, i, all) => (
+                <span key={o.applicationId}>
+                  {i > 0 && (i === all.length - 1 ? " and " : ", ")}
+                  <Link className="link" href={`/applications/${o.applicationId}`}>
+                    {o.name}
+                  </Link>
+                </span>
+              ))}
+              .
+            </p>
+          )}
+          <p className="text-[11.5px] text-rt-faint leading-snug">Observations, not proof. Each has an innocent reading; ask about it on the call.</p>
+        </section>
+      )}
       {a.submissions.length === 0 && <p className="card p-5 text-rt-muted">No forms filled in yet.</p>}
 
       {a.submissions.map((s) => {

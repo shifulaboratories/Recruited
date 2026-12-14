@@ -1,4 +1,4 @@
-import type { Origin, Prisma, Stage, Tier } from "@prisma/client";
+import { Prisma, type Origin, type Stage, type Tier } from "@prisma/client";
 import { db } from "@/lib/db";
 import { jobScope } from "@/lib/team";
 import { notFound, UserError } from "@/lib/data/errors";
@@ -21,6 +21,11 @@ export function screeningPath(screenToken: string, formSlug: string) {
   return `/f/${formSlug}?t=${encodeURIComponent(screenToken)}`;
 }
 
+/** A name for comparing: case, accents, punctuation and spacing don't count. */
+function nameKey(name: string) {
+  return name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
 /** Find a candidate by email in this workspace, or create them. */
 export async function upsertCandidate(
   userId: string,
@@ -33,9 +38,14 @@ export async function upsertCandidate(
   const existing = await db.candidate.findUnique({ where: { userId_email: { userId, email } } });
   if (existing) {
     const links = Array.from(new Set([...existing.links, ...(input.links ?? [])]));
+    // The same email under a different name: keep the earlier one, so the page can say so.
+    const otherNames =
+      nameKey(existing.name) === nameKey(name)
+        ? existing.otherNames
+        : [...existing.otherNames.filter((n) => nameKey(n) !== nameKey(existing.name) && nameKey(n) !== nameKey(name)), existing.name].slice(-10);
     return db.candidate.update({
       where: { id: existing.id },
-      data: { name, links, ...(input.phone ? { phone: input.phone } : {}) },
+      data: { name, links, otherNames, ...(input.phone ? { phone: input.phone } : {}) },
     });
   }
   try {
@@ -325,6 +335,7 @@ export async function getApplication(userId: string, applicationId: string, opts
     select: { id: true, stage: true, createdAt: true, job: { select: { id: true, title: true } } },
     orderBy: { createdAt: "desc" },
   });
+  const signals = await applicantSignals(userId, a, opts.jobIds);
   return {
     id: a.id,
     stage: a.stage,
@@ -340,6 +351,8 @@ export async function getApplication(userId: string, applicationId: string, opts
     listing: a.listing,
     source: a.source,
     candidate: { id: a.candidate.id, name: a.candidate.name, email: a.candidate.email, phone: a.candidate.phone, links: a.candidate.links },
+    /** Things worth a closer look: answers word for word the same as another applicant's, and contact details shared with someone under another name. Observations, never a verdict. */
+    signals,
     /** The same person's applications to other roles (matched by email), newest first. */
     alsoAppliedTo: others.map((o) => ({ applicationId: o.id, jobId: o.job.id, jobTitle: o.job.title, stage: o.stage, appliedAt: o.createdAt })),
     screenToken: a.screenToken,
@@ -388,6 +401,108 @@ export async function getApplication(userId: string, applicationId: string, opts
       sentAt: m.sentAt,
     })),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Signals: copied answers, shared contact details, other names
+// ---------------------------------------------------------------------------
+
+/** Answers shorter than this are too likely to match by chance ("Yes, full time."). */
+const COPY_MIN_WORDS = 12;
+
+/** The same text, compared without case, punctuation or spacing. Postgres-side, so both sides normalize alike. */
+const normalized = (col: Prisma.Sql) => Prisma.sql`btrim(regexp_replace(lower(${col}), '[^[:alnum:]]+', ' ', 'g'))`;
+
+/** One inbox: case is already gone; a +tag never counts, and neither do dots at Gmail. */
+const inboxKey = (col: Prisma.Sql) =>
+  Prisma.sql`CASE WHEN split_part(${col}, '@', 2) IN ('gmail.com', 'googlemail.com')
+    THEN replace(split_part(split_part(${col}, '@', 1), '+', 1), '.', '') || '@gmail.com'
+    ELSE split_part(split_part(${col}, '@', 1), '+', 1) || '@' || split_part(${col}, '@', 2) END`;
+
+/** The last nine digits of a phone number, so +63 917… and 0917… match. Under seven digits is too short to mean anything. */
+const phoneKey = (col: Prisma.Sql) => Prisma.sql`right(regexp_replace(${col}, '[^0-9]', '', 'g'), 9)`;
+
+type OtherApplicant = { applicationId: string; name: string; jobTitle: string; appliedAt: Date };
+
+/**
+ * What a reviewer should look at twice, and why, in plain sentences. Each one
+ * is an observation with an innocent reading beside it: two applicants can
+ * share a household phone, a bootcamp's template answer, or a recruiter's
+ * inbox. Nothing here changes a tier or a stage, and no tool or copy calls
+ * anyone a cheat. Only other applicants in jobs this seat reaches are named.
+ */
+async function applicantSignals(
+  userId: string,
+  a: { id: string; candidateId: string; candidate: { email: string; phone: string; otherNames: string[] }; submissions: { answers: { id: string; questionId: string; label: string; value: string; telemetry: unknown }[] }[] },
+  jobIds?: string[],
+) {
+  const reach = jobIds ? Prisma.sql`AND ap."jobId" IN (${jobIds.length ? Prisma.join(jobIds) : Prisma.sql`NULL`})` : Prisma.empty;
+  const candidates = a.submissions
+    .flatMap((s) => s.answers)
+    .filter((x) => isWritten(x) && x.value.trim().split(/\s+/).length >= COPY_MIN_WORDS);
+  const copied = candidates.length
+    ? await db.$queryRaw<(OtherApplicant & { answerId: string })[]>`
+        SELECT src.id AS "answerId", ap.id AS "applicationId", c.name AS "name", j.title AS "jobTitle", ap."createdAt" AS "appliedAt"
+        FROM "Answer" src
+        JOIN "Answer" o ON o."userId" = ${userId} AND o.id <> src.id AND ${normalized(Prisma.sql`o.value`)} = ${normalized(Prisma.sql`src.value`)}
+        JOIN "Submission" s ON s.id = o."submissionId"
+        JOIN "Application" ap ON ap.id = s."applicationId"
+        JOIN "Candidate" c ON c.id = ap."candidateId"
+        JOIN "Job" j ON j.id = ap."jobId"
+        WHERE src."userId" = ${userId} AND src.id IN (${Prisma.join(candidates.map((x) => x.id))})
+          AND ap."candidateId" <> ${a.candidateId} AND ap."archivedAt" IS NULL AND j."archivedAt" IS NULL ${reach}
+        ORDER BY ap."createdAt" ASC
+        LIMIT 50`
+    : [];
+  const shared = await db.$queryRaw<(OtherApplicant & { samePhone: boolean; sameInbox: boolean })[]>`
+    SELECT DISTINCT ON (c.id) ap.id AS "applicationId", c.name AS "name", j.title AS "jobTitle", ap."createdAt" AS "appliedAt",
+      (length(regexp_replace(${a.candidate.phone}, '[^0-9]', '', 'g')) >= 7 AND ${phoneKey(Prisma.sql`c.phone`)} = ${phoneKey(Prisma.sql`${a.candidate.phone}`)}) AS "samePhone",
+      (${inboxKey(Prisma.sql`c.email`)} = ${inboxKey(Prisma.sql`${a.candidate.email}`)}) AS "sameInbox"
+    FROM "Candidate" c
+    JOIN "Application" ap ON ap."candidateId" = c.id AND ap."userId" = ${userId} AND ap."archivedAt" IS NULL
+    JOIN "Job" j ON j.id = ap."jobId" AND j."archivedAt" IS NULL
+    WHERE c."userId" = ${userId} AND c.id <> ${a.candidateId} ${reach}
+      AND (
+        (length(regexp_replace(${a.candidate.phone}, '[^0-9]', '', 'g')) >= 7 AND ${phoneKey(Prisma.sql`c.phone`)} = ${phoneKey(Prisma.sql`${a.candidate.phone}`)})
+        OR ${inboxKey(Prisma.sql`c.email`)} = ${inboxKey(Prisma.sql`${a.candidate.email}`)}
+      )
+    ORDER BY c.id, ap."createdAt" DESC
+    LIMIT 20`;
+
+  const byAnswer = new Map<string, OtherApplicant[]>();
+  for (const r of copied) byAnswer.set(r.answerId, [...(byAnswer.get(r.answerId) ?? []), r]);
+  const copiedAnswers = candidates
+    .filter((x) => byAnswer.has(x.id))
+    .map((x) => ({ questionId: x.questionId, question: x.label, sameAs: byAnswer.get(x.id)!.map(({ applicationId, name, jobTitle, appliedAt }) => ({ applicationId, name, jobTitle, appliedAt })) }));
+
+  const notes: string[] = [];
+  for (const c of copiedAnswers) {
+    const who = names(c.sameAs.map((o) => o.name));
+    notes.push(`Their answer to "${clip(c.question)}" is word for word the same as ${who}'s. Likely copied from a shared source, such as a template, a forum or another applicant; ask them to talk it through.`);
+  }
+  for (const o of shared) {
+    const what = o.samePhone && o.sameInbox ? "phone number and email inbox" : o.samePhone ? "phone number" : "email inbox";
+    notes.push(`Same ${what} as ${o.name} (${o.jobTitle}). Possibly the same person under another name, or a shared ${o.samePhone ? "phone" : "inbox"}.`);
+  }
+  if (a.candidate.otherNames.length) notes.push(`This email address has also applied as ${names(a.candidate.otherNames)}.`);
+
+  return {
+    copiedAnswers,
+    sharedContact: shared.map(({ applicationId, name, jobTitle, appliedAt, samePhone, sameInbox }) => ({ applicationId, name, jobTitle, appliedAt, samePhone, sameInbox })),
+    otherNames: a.candidate.otherNames,
+    /** One sentence per signal, for a reviewer. Never shown to the applicant. */
+    notes,
+  };
+}
+
+function clip(s: string) {
+  return s.length > 60 ? `${s.slice(0, 57)}…` : s;
+}
+
+function names(list: string[]) {
+  const u = Array.from(new Set(list));
+  if (u.length <= 2) return u.join(" and ");
+  return `${u.slice(0, 2).join(", ")} and ${u.length - 2} other${u.length === 3 ? "" : "s"}`;
 }
 
 // ---------------------------------------------------------------------------

@@ -35,6 +35,11 @@ says so.
 - Duplicate a job from its page, or ask Claude to copy it (`create_job` with `copy_from`):
   the description, rubric, stages, form and draft listings come across, nobody who
   applied does.
+- An applicant's page says when something is worth a closer look: a written answer word
+  for word the same as another applicant's, the same phone number or email inbox as
+  someone under another name, or an earlier name on the same email. Each says what was
+  seen and its innocent reading; nothing changes a tier or a stage. Claude gets the same
+  as `signals` in `get_application`.
 - A job's listings suggest the one change to make next, judged on cost per A-tier
   applicant: wait while the numbers are small, pause a listing that costs twice as much
   as the leader on the same board, or test a new variant against the leader. Claude gets
