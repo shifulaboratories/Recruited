@@ -630,6 +630,32 @@ try {
     await refuses(call("send_message", a, { message_id: draft.id }), /already sent/);
   });
 
+  let templateId;
+  await check("message templates: saved once, listed by prep_message, drafted by draft_messages, sending nothing", async () => {
+    await refuses(call("save_message_template", a, { name: "Bad", kind: "REJECTION", body: "Your call is at {time}." }), /\{time\} can't be filled in/);
+    await refuses(call("save_message_template", a, { name: "Offer", kind: "OFFER", body: "x" }), /kind is one of/);
+    const made = await call("save_message_template", a, { name: "Probe rejection", kind: "REJECTION", subject: "About {job}", body: "Hi {first_name},\n\nThanks for applying for {job}.\n\n{sender}" });
+    templateId = made.saved.id;
+    await refuses(call("save_message_template", a, { name: "Probe rejection", kind: "OTHER", body: "x" }), /already a template called/);
+    const changed = await call("save_message_template", a, { template_id: templateId, subject: "Your application for {job}" });
+    ok(changed.saved.subject === "Your application for {job}" && changed.saved.body.startsWith("Hi {first_name}"), "changing the subject lost the body");
+    const prep = await call("prep_message", a, { application_id: passing.applicationId, kind: "REJECTION" });
+    ok(prep.templates.some((t) => t.id === templateId), "prep_message doesn't list the template");
+    ok(!(await call("prep_message", a, { application_id: passing.applicationId, kind: "OTHER" })).templates.some((t) => t.id === templateId), "prep_message lists a rejection template for another kind");
+    const before = smtp.received.length;
+    const preview = await call("draft_messages", a, { application_ids: [passing.applicationId], template_id: templateId });
+    ok(preview.dryRun && /^Hi Ana,/.test(preview.preview.body) && !preview.preview.subject.includes("{"), `the template wasn't filled in: ${JSON.stringify(preview.preview)}`);
+    await refuses(call("draft_messages", a, { application_ids: [passing.applicationId], template_id: templateId, body: "x" }), /not both/);
+    const saved = await call("draft_messages", a, { application_ids: [passing.applicationId], template_id: templateId, dry_run: false });
+    const draft = await db.message.findUnique({ where: { id: saved.applicants[0].messageId } });
+    ok(draft.status === "DRAFT" && draft.kind === "REJECTION" && smtp.received.length === before, "drafting from a template sent or mis-kinded it");
+    await db.message.delete({ where: { id: draft.id } });
+    const starters = await call("save_message_template", a, { starters: true });
+    ok(starters.added === 4 && (await call("save_message_template", a, { starters: true })).added === 0, "the starters doubled up");
+    const gone = await call("save_message_template", a, { template_id: starters.templates.find((t) => t.name === "Rejection").id, delete: true });
+    ok(!gone.templates.some((t) => t.name === "Rejection") && gone.templates.some((t) => t.id === templateId), "delete removed the wrong template");
+  });
+
   await check("one message to several applicants: previewed, drafted once each, sent as a batch", async () => {
     const two = [passing.applicationId, failing.applicationId];
     const body = "Hi {first_name},\n\nThanks for applying for {job}. See where you stand: {status_link}\n\n{sender}";
@@ -1203,7 +1229,10 @@ try {
     ["move_stage", { application_id: ids.application_id, stage: "REJECTED" }],
     ["move_stage", { application_ids: [ids.application_id], stage: "REJECTED" }],
     ["draft_messages", { application_ids: [ids.application_id], kind: "OTHER", body: "x", dry_run: false }],
+    ["draft_messages", { application_ids: [ids.application_id], template_id: templateId, dry_run: false }],
     ["send_message", { message_ids: [sendable] }],
+    ["save_message_template", { template_id: templateId, body: "x" }],
+    ["save_message_template", { template_id: templateId, delete: true }],
     ["add_note", { application_id: ids.application_id, body: "x" }],
     ["prep_message", { application_id: ids.application_id, kind: "REJECTION" }],
     ["save_message", { application_id: ids.application_id, kind: "OTHER", body: "x" }],

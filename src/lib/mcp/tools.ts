@@ -23,13 +23,14 @@ import * as transfer from "@/lib/data/transfer";
 import * as offsite from "@/lib/data/offsite";
 import * as reports from "@/lib/data/reports";
 import * as starters from "@/lib/data/starters";
+import * as templates from "@/lib/data/templates";
 import { STARTERS } from "@/lib/starters";
 import { UserError } from "@/lib/data/errors";
 import { careersPath } from "@/lib/data/public";
 import { statusPath } from "@/lib/applicant-status";
 import { BOARDS, BOARD_KEYS, boardByKey } from "@/lib/boards";
 import { QUESTION_TYPES } from "@/lib/forms";
-import { BULK_KINDS, MESSAGE_KINDS } from "@/lib/messages";
+import { BULK_KINDS, BULK_PLACEHOLDERS, MESSAGE_KINDS, TEMPLATE_KINDS } from "@/lib/messages";
 import { SECURITY } from "@/lib/smtp";
 import { IMPORT_FIELDS, type ImportField } from "@/lib/csv";
 import { MEMBER_ROLES, ROLE_SUMMARY } from "@/lib/team";
@@ -931,7 +932,8 @@ export const TOOLS: McpTool[] = [
     title: "Prepare a message to an applicant",
     description:
       "Call this FIRST before writing any email to an applicant: a screening invite, an interview invite, a rejection, an offer. " +
-      "Returns who they are, the role, their stage and tier, their personal screening links (with whether they already filled each in and which files each asks for), their own status page, every message they were sent before, and guidance for this kind of message. " +
+      "Returns who they are, the role, their stage and tier, their personal screening links (with whether they already filled each in and which files each asks for), their own status page, every message they were sent before, guidance for this kind of message, and the person's saved templates for it. " +
+      "When a template fits, start from its words (draft_messages with template_id fills it in for them) rather than writing fresh. " +
       "Follow the guidance. Never invent a time, a pay figure, a start date or a reason: if the person didn't give you one, ask. Never mention how an applicant's answers were typed or pasted in anything sent to them. " +
       "Then save the draft with save_message. Saves nothing itself.",
     inputSchema: object(
@@ -995,28 +997,65 @@ export const TOOLS: McpTool[] = [
       "subject and body may use {first_name}, {job}, {company}, {sender}, {status_link} (each applicant's own status page) and {screening_link} (their own link to the job's screening form, when it has exactly one), filled in per person; any other {placeholder} is refused, so write out anything else, and if a detail differs per person (an interview time, a reason), message them one at a time instead. " +
       "Never invent a time, a pay figure or a reason the person didn't give you. Not for offers. " +
       "dry_run defaults to TRUE: it returns the first message filled in and who it would go to, saving nothing. Show the person that, then call again with dry_run false to save the drafts. " +
-      "Skips anyone who already has an unsent draft of the same kind. It never sends: once the person has read the drafts and said send, send_message with message_ids sends the batch.",
+      "Skips anyone who already has an unsent draft of the same kind. It never sends: once the person has read the drafts and said send, send_message with message_ids sends the batch. " +
+      "When the person has saved wording for this (prep_message lists the templates for each kind), pass template_id instead of kind, subject and body; it drafts one person or fifty the same way.",
     inputSchema: object(
       {
         application_ids: { type: "array", items: { type: "string" }, description: "The applications to write to, up to 50, from list_applications." },
-        kind: oneOf(BULK_KINDS, "What the message is for. Offers are written one at a time."),
+        kind: oneOf(BULK_KINDS, "What the message is for. Offers are written one at a time. Not needed with template_id."),
         subject: str("The subject line. May use the placeholders."),
-        body: str("The message as each applicant will read it, plain text, with placeholders for what differs per person."),
+        body: str("The message as each applicant will read it, plain text, with placeholders for what differs per person. Not with template_id."),
+        template_id: str("A saved template's id, from prep_message's templates, to draft its words instead of writing subject and body."),
         dry_run: bool("true (default) to preview without saving; false to save a draft for each."),
       },
-      ["application_ids", "kind", "body"],
+      ["application_ids"],
     ),
     annotations: ADD,
     handler: async (args, ctx) => {
       return messages.draftMany(ctx.userId, {
         applicationIds: list(args, "application_ids") ?? [],
-        kind: need(args, "kind"),
+        templateId: s(args, "template_id"),
+        kind: s(args, "kind"),
         subject: s(args, "subject"),
-        body: need(args, "body"),
+        body: s(args, "body"),
         dryRun: args.dry_run !== false,
         writtenBy: "mcp",
         baseUrl: ctx.baseUrl,
       });
+    },
+  },
+  {
+    name: "save_message_template",
+    title: "Save message wording to reuse",
+    description:
+      "Save wording the person wants to reuse for a kind of message: their rejection, their screening invite, the update they send when a role closes. " +
+      "Reach for it when they say 'save this as my rejection', 'use this wording every time', or ask to change or remove saved wording. Not for writing to an applicant: that's prep_message and save_message, or draft_messages with template_id. " +
+      `subject and body may use ${BULK_PLACEHOLDERS.map((k) => `{${k}}`).join(", ")}, filled in per applicant when a draft is made; any other placeholder is refused, so write the rest out. Use the person's own words; don't invent policies, deadlines or promises. ` +
+      "Without template_id it adds one (name, kind and body required). With template_id it changes that one: each field you send replaces what was there, the rest stay. With template_id and delete true it removes it. " +
+      "starters true adds four plain starting points (a screening invite, an interview invite, two rejections), skipping names already taken. Saving sends nothing. Returns every saved template.",
+    inputSchema: object({
+      template_id: str("The template to change or delete. Leave out to add a new one."),
+      name: str("What the person calls it: 'Rejection after an interview'. Unique in the workspace."),
+      kind: oneOf(TEMPLATE_KINDS, "What it's for. Offers have no templates: their terms come from the recorded offer."),
+      subject: str("The subject line."),
+      body: str("The message as an applicant will read it, plain text, with placeholders for what differs per person."),
+      delete: bool("true with template_id to remove that template."),
+      starters: bool("true to add the four starting templates. Nothing else is needed."),
+    }),
+    annotations: SET,
+    handler: async (args, ctx) => {
+      const id = s(args, "template_id");
+      if (args.starters === true) {
+        const added = await templates.addStarterTemplates(ctx.userId);
+        return { added, templates: await templates.listTemplates(ctx.userId) };
+      }
+      if (args.delete === true) {
+        if (!id) throw new UserError("Name the template to delete with template_id.");
+        await templates.deleteTemplate(ctx.userId, id);
+        return { deleted: id, templates: await templates.listTemplates(ctx.userId) };
+      }
+      const saved = await templates.saveTemplate(ctx.userId, { id, name: s(args, "name"), kind: s(args, "kind"), subject: s(args, "subject"), body: s(args, "body") });
+      return { saved, templates: await templates.listTemplates(ctx.userId) };
     },
   },
   {

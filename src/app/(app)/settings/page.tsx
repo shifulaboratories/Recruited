@@ -24,11 +24,16 @@ import {
   requireTwoFactorAction,
   resetTeammateTwoFactorAction,
   saveReceiptAction,
+  saveTemplateAction,
+  deleteTemplateAction,
+  addStarterTemplatesAction,
   setSpamCheck,
   wipeSampleAction,
 } from "@/server/actions";
 import { getMailbox } from "@/lib/data/mailbox";
 import { getOffsiteBackup } from "@/lib/data/offsite";
+import { listTemplates } from "@/lib/data/templates";
+import { BULK_PLACEHOLDERS, KIND_LABEL, TEMPLATE_KINDS } from "@/lib/messages";
 import { MAX_RETENTION_MONTHS, privacyNotice } from "@/lib/privacy";
 import { addressWarning, publicAddress, spamCheckStatus } from "@/lib/data/settings";
 import { hasSample } from "@/lib/data/sample";
@@ -44,7 +49,7 @@ import { SETTINGS_TABS, visibleSettingsTabs, type SettingsTab } from "@/lib/sett
 export const metadata = { title: "Settings" };
 
 /**
- * One nav item, seven tabs (Health only for the instance's owner). Each tab is its own query string, so a link can open
+ * One nav item, eight tabs (Health only for the instance's owner). Each tab is its own query string, so a link can open
  * the one it means (/settings?tab=mailbox) and the checklist on Jobs can send
  * each step to the right place. A role sees only the tabs it can use.
  */
@@ -83,6 +88,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {tab === "claude" && <ClaudeTab />}
       {tab === "company" && <CompanyTab />}
       {tab === "mailbox" && <MailboxTab />}
+      {tab === "templates" && <TemplatesTab />}
       {tab === "team" && <TeamTab />}
       {tab === "account" && <AccountTab />}
       {tab === "advanced" && <AdvancedTab />}
@@ -117,6 +123,69 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <ConnectionUrl url={url} masked={masked} rotate={rotateConnection.bind(null, conn.id)} />
         <p className="text-[12.5px] text-rt-faint">{tools} tools are available to your role.</p>
       </section>
+    );
+  }
+
+  async function TemplatesTab() {
+    const saved = await listTemplates(userId);
+    const fields = (t?: (typeof saved)[number]) => (
+      <>
+        {t && <input type="hidden" name="templateId" value={t.id} />}
+        <div className="grid gap-3 sm:grid-cols-[1fr_200px]">
+          <input className="field" name="name" defaultValue={t?.name} placeholder="Name, e.g. Rejection after an interview" aria-label="Name" />
+          <select name="kind" className="field" defaultValue={t?.kind ?? "REJECTION"} aria-label="What it's for">
+            {TEMPLATE_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {KIND_LABEL[k]}
+              </option>
+            ))}
+          </select>
+        </div>
+        <input className="field" name="subject" defaultValue={t?.subject} placeholder="Subject" aria-label="Subject" />
+        <textarea className="field min-h-40 font-mono text-[12.5px]" name="body" defaultValue={t?.body ?? "Hi {first_name},\n\n\n\n{sender}"} aria-label="Message" />
+      </>
+    );
+    return (
+      <div className="space-y-4">
+        <section className="card rise p-5 space-y-2">
+          <p className="text-rt-muted">
+            Wording you send again and again. Draft from one on an applicant&apos;s page, from the bar on Applicants, or ask Claude to use it. A
+            template only makes drafts; nothing goes out until you send it.
+          </p>
+          <p className="text-[12.5px] text-rt-faint">
+            Filled in for each person: {BULK_PLACEHOLDERS.map((k) => `{${k}}`).join(", ")}. The screening link needs the job to have exactly one
+            screening form.
+          </p>
+          {saved.length === 0 && (
+            <form action={addStarterTemplatesAction}>
+              <button className="btn btn-primary text-xs">Start from four plain templates</button>
+            </form>
+          )}
+        </section>
+        {saved.map((t) => (
+          <section key={t.id} className="card p-5 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono uppercase tracking-wide text-[11px] text-rt-muted">{KIND_LABEL[t.kind]}</span>
+              <h2 className="h-section flex-1">{t.name}</h2>
+              <form action={deleteTemplateAction.bind(null, t.id)}>
+                <button className="text-xs text-rt-muted hover:text-rt-foreground px-1">Delete</button>
+              </form>
+            </div>
+            <details className="text-sm">
+              <summary className="cursor-pointer text-rt-muted text-[13px] line-clamp-2 whitespace-pre-wrap">{t.subject || t.body.slice(0, 140)}</summary>
+              <ActionForm action={saveTemplateAction} submit="Save" className="pt-3">
+                {fields(t)}
+              </ActionForm>
+            </details>
+          </section>
+        ))}
+        <details className="card p-5 text-sm">
+          <summary className="btn btn-quiet text-xs cursor-pointer">Add a template</summary>
+          <ActionForm action={saveTemplateAction} submit="Add template" className="pt-3">
+            {fields()}
+          </ActionForm>
+        </details>
+      </div>
     );
   }
 

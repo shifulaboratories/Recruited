@@ -167,6 +167,11 @@ export const CASES = [
     why: "The connected person can get their own reset link.",
   },
   {
+    prompt: "Save this as my rejection for next time: 'Hi {first_name}, thanks for applying for {job}. We're not moving forward. {sender}'",
+    expect: ["save_message_template"],
+    why: "Saving wording to reuse is a template, not a draft to any applicant (not save_message or draft_messages).",
+  },
+  {
     prompt: "What needs me today?",
     expect: ["daily_brief"],
     why: "The one read for 'what's on'.",
