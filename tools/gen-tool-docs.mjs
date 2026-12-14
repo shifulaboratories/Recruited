@@ -50,7 +50,7 @@ const AREAS = [
     icon: "users",
     intro:
       "Everyone who applied, with their answers and how each written answer arrived. Ranking proposes; a person decides. Nothing here declines anyone by itself.",
-    tools: ["daily_brief", "list_applications", "get_application", "read_upload", "rank_applicants", "set_tier", "move_stage", "archive_applications", "snooze_applicants", "add_note", "add_applicant", "import_applicants", "share_applicant"],
+    tools: ["daily_brief", "list_applications", "get_application", "read_upload", "rank_applicants", "set_tier", "move_stage", "archive_applications", "snooze_applicants", "add_note", "add_applicant", "talent_pool", "merge_applicants", "import_applicants", "share_applicant"],
   },
   {
     slug: "interviews",

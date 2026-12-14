@@ -35,6 +35,7 @@ import {
   setInterviewStatus,
   setOfferStatusAction,
   setTier,
+  mergeApplicantsAction,
 } from "@/server/actions";
 import { ActionForm, AskClaude, CopyButton, DateTimeInput, LocalTime, When } from "@/components/forms";
 import { interviewsAndOffers, offerPath } from "@/lib/data/interviews";
@@ -130,6 +131,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
               <Icon name="mail" size={13} />
               {a.candidate.email}
             </a>
+            {a.candidate.otherEmails.length > 0 && <span title="Addresses merged into this applicant">also {a.candidate.otherEmails.join(", ")}</span>}
             {a.candidate.phone && <span>{a.candidate.phone}</span>}
             {a.candidate.links.map((l) => (
               <a key={l} href={l} className="link inline-flex items-center gap-1" target="_blank" rel="noreferrer">
@@ -324,6 +326,17 @@ export default async function ApplicationPage({ params, searchParams }: { params
             </p>
           )}
           <p className="text-[11.5px] text-rt-faint leading-snug">Observations, not proof. Each has an innocent reading; ask about it on the call.</p>
+          {full &&
+            a.signals.sharedContact.map((o) => (
+              <details key={o.applicationId} className="text-[12.5px]">
+                <summary className="cursor-pointer text-rt-muted">Same person as {o.name}? Merge them</summary>
+                <ActionForm action={mergeApplicantsAction.bind(null, a.id, o.applicationId)} submit={`Merge ${o.name} into ${a.candidate.name}`} className="pt-2">
+                  <p className="text-rt-muted">
+                    Only when you know it&apos;s one person under two addresses. {o.name}&apos;s applications, answers, notes, messages and interviews move here, {a.candidate.name}&apos;s name and email stay, and {o.name}&apos;s address is kept so their replies still file. This can&apos;t be undone.
+                  </p>
+                </ActionForm>
+              </details>
+            ))}
         </section>
       )}
       {a.submissions.length === 0 && <p className="card p-5 text-rt-muted">No forms filled in yet.</p>}

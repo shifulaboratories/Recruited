@@ -36,7 +36,10 @@ export async function upsertCandidate(
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new UserError("That email address doesn't look right.");
   const name = input.name.trim();
   if (!name) throw new UserError("A candidate needs a name.");
-  const existing = await db.candidate.findUnique({ where: { userId_email: { userId, email } } });
+  // An address folded in by mergeApplicants belongs to the person it was merged into.
+  const existing =
+    (await db.candidate.findUnique({ where: { userId_email: { userId, email } } })) ??
+    (await db.candidate.findFirst({ where: { userId, otherEmails: { has: email } } }));
   if (existing) {
     const links = Array.from(new Set([...existing.links, ...(input.links ?? [])]));
     // The same email under a different name: keep the earlier one, so the page can say so.
@@ -337,6 +340,7 @@ function listWhere(userId: string, opts: ApplicationListOptions): Prisma.Applica
               OR: [
                 { candidate: { name: { contains: q, mode: "insensitive" as const } } },
                 { candidate: { email: { contains: q, mode: "insensitive" as const } } },
+                { candidate: { otherEmails: { has: q.toLowerCase() } } },
                 { job: { title: { contains: q, mode: "insensitive" as const } } },
               ],
             },
@@ -454,7 +458,7 @@ export async function getApplication(userId: string, applicationId: string, opts
     job: { id: a.job.id, title: a.job.title },
     listing: a.listing,
     source: a.source,
-    candidate: { id: a.candidate.id, name: a.candidate.name, email: a.candidate.email, phone: a.candidate.phone, links: a.candidate.links },
+    candidate: { id: a.candidate.id, name: a.candidate.name, email: a.candidate.email, phone: a.candidate.phone, links: a.candidate.links, otherEmails: a.candidate.otherEmails },
     /** Things worth a closer look: answers word for word the same as another applicant's, and contact details shared with someone under another name. Observations, never a verdict. */
     signals,
     /** The same person's applications to other roles (matched by email), newest first. */
@@ -782,3 +786,181 @@ export async function applicationCounts(userId: string, opts: { jobIds?: string[
   ]);
   return { total, thisWeek, aTierOpen, undecided };
 }
+
+/**
+ * Fold one applicant into another: the same person who applied under two
+ * email addresses. Everything the duplicate has moves to the person kept:
+ * their applications to other jobs, and, where both applied to the same job,
+ * the duplicate's answers, notes, messages, interviews, references and stage
+ * history join the kept application, whose stage and tier stand. The
+ * duplicate's address is kept on the person (otherEmails), so their replies
+ * still file and a new application from it joins them. A person decides this;
+ * nothing merges anyone automatically. dryRun says what would happen.
+ */
+export async function mergeApplicants(
+  userId: string,
+  keepApplicationId: string,
+  duplicateApplicationId: string,
+  opts: { dryRun?: boolean; writtenBy?: "app" | "mcp"; authorId?: string } = {},
+) {
+  if (keepApplicationId === duplicateApplicationId) throw new UserError("Those are the same application. Give the one to keep and the one to fold into it.");
+  const load = (id: string) =>
+    db.application.findFirst({
+      where: { id, userId, archivedAt: null, job: { archivedAt: null } },
+      select: { id: true, candidate: true, job: { select: { title: true } } },
+    });
+  const [keep, dup] = await Promise.all([load(keepApplicationId), load(duplicateApplicationId)]);
+  if (!keep || !dup) notFound("application");
+  if (keep.candidate.id === dup.candidate.id) throw new UserError(`Both applications are already ${keep.candidate.name}'s; there's nothing to merge.`);
+  const appsOf = (candidateId: string) =>
+    db.application.findMany({
+      where: { userId, candidateId },
+      select: { id: true, jobId: true, job: { select: { title: true } }, _count: { select: { offers: true } } },
+    });
+  const [keepApps, dupApps] = await Promise.all([appsOf(keep.candidate.id), appsOf(dup.candidate.id)]);
+  const keepByJob = new Map(keepApps.map((a) => [a.jobId, a]));
+  const moves = dupApps.filter((a) => !keepByJob.has(a.jobId));
+  const folds = dupApps.filter((a) => keepByJob.has(a.jobId)).map((a) => ({ from: a, into: keepByJob.get(a.jobId)! }));
+  const clash = folds.find((f) => f.from._count.offers && f.into._count.offers);
+  if (clash)
+    throw new UserError(
+      `Both have offers for ${clash.from.job.title}, and an applicant keeps one offer history per job. Delete the offer that's wrong first (it's on the applicant's page), then merge.`,
+    );
+  const c = keep.candidate;
+  const d = dup.candidate;
+  const summary = {
+    keep: { name: c.name, email: c.email },
+    foldIn: { name: d.name, email: d.email },
+    /** Their applications to jobs the kept person hadn't applied to: they move across as they are. */
+    moved: moves.map((a) => a.job.title),
+    /** Jobs both applied to: the duplicate's record joins the kept application, and the duplicate application goes. */
+    joined: folds.map((f) => f.from.job.title),
+    saved: !opts.dryRun,
+  };
+  if (opts.dryRun) return summary;
+
+  const otherEmails = Array.from(new Set([...c.otherEmails, d.email, ...d.otherEmails].filter((e) => e !== c.email)));
+  const otherNames = Array.from(new Set([...c.otherNames, ...d.otherNames, d.name].filter((n) => nameKey(n) !== nameKey(c.name)))).slice(-10);
+  const ops: Prisma.PrismaPromise<unknown>[] = [];
+  for (const a of moves) {
+    ops.push(db.application.update({ where: { id: a.id }, data: { candidateId: c.id } }));
+    ops.push(db.submission.updateMany({ where: { userId, applicationId: a.id }, data: { candidateId: c.id } }));
+  }
+  for (const { from, into } of folds) {
+    const move = { where: { userId, applicationId: from.id }, data: { applicationId: into.id } };
+    ops.push(db.submission.updateMany({ where: move.where, data: { applicationId: into.id, candidateId: c.id } }));
+    ops.push(db.note.updateMany(move), db.message.updateMany(move), db.interview.updateMany(move), db.offer.updateMany(move));
+    ops.push(db.reference.updateMany(move), db.stageChange.updateMany({ where: { applicationId: from.id }, data: { applicationId: into.id } }));
+    ops.push(db.toolCall.updateMany(move));
+    ops.push(db.application.delete({ where: { id: from.id } }));
+  }
+  ops.push(
+    db.candidate.update({
+      where: { id: c.id },
+      data: {
+        otherEmails,
+        otherNames,
+        links: Array.from(new Set([...c.links, ...d.links])),
+        ...(!c.phone && d.phone ? { phone: d.phone } : {}),
+        ...(!c.timeZone && d.timeZone ? { timeZone: d.timeZone } : {}),
+      },
+    }),
+    db.candidate.delete({ where: { id: d.id } }),
+    db.note.create({
+      data: {
+        userId,
+        applicationId: keep.id,
+        body: `Merged in ${d.name} (${d.email}), the same person under another address.${moves.length ? ` Their applications to ${moves.map((a) => a.job.title).join(", ")} moved here.` : ""}${folds.length ? ` Their record for ${folds.map((f) => f.from.job.title).join(", ")} joined this one.` : ""}`,
+        writtenBy: opts.writtenBy ?? "mcp",
+        authorId: opts.authorId ?? null,
+      },
+    }),
+  );
+  await db.$transaction(ops);
+  return summary;
+}
+
+/**
+ * The talent pool for a job: people who applied to your other jobs, did well
+ * (tier A or B, decided or proposed, or reached an interview) and weren't
+ * hired, whose application there is over (rejected, or the job closed). One
+ * row per person, their strongest past application. Leaves out anyone already
+ * in this job, anyone who withdrew, and anyone hired anywhere.
+ */
+export async function talentPool(userId: string, jobId: string, opts: { limit?: number } = {}) {
+  const job = await requireJob(userId, jobId);
+  const rows = await db.application.findMany({
+    where: {
+      userId,
+      archivedAt: null,
+      jobId: { not: job.id },
+      withdrawnAt: null,
+      job: { archivedAt: null },
+      AND: [
+        { OR: [{ stage: "REJECTED" }, { job: { status: "CLOSED" }, stage: { not: "HIRED" } }] },
+        {
+          OR: [
+            { tier: { in: ["A", "B"] } },
+            { tier: null, proposedTier: { in: ["A", "B"] } },
+            { stageChanges: { some: { to: { in: ["INTERVIEW", "OFFER"] } } } },
+          ],
+        },
+      ],
+      candidate: {
+        applications: {
+          none: { OR: [{ jobId: job.id, archivedAt: null }, { stage: "HIRED", archivedAt: null }, { withdrawnAt: { not: null } }] },
+        },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 500,
+    select: {
+      id: true,
+      tier: true,
+      proposedTier: true,
+      stage: true,
+      createdAt: true,
+      job: { select: { title: true } },
+      candidate: { select: { id: true, name: true, email: true } },
+      stageChanges: { where: { to: { in: ["INTERVIEW", "OFFER"] } }, select: { to: true }, take: 2 },
+    },
+  });
+  const rank = (r: (typeof rows)[number]) => {
+    const t = r.tier ?? r.proposedTier;
+    const furthest = r.stageChanges.some((x) => x.to === "OFFER") ? 2 : r.stageChanges.length ? 1 : 0;
+    return (t === "A" ? 10 : t === "B" ? 5 : 0) + furthest * 3;
+  };
+  const best = new Map<string, (typeof rows)[number]>();
+  for (const r of rows) {
+    const had = best.get(r.candidate.id);
+    if (!had || rank(r) > rank(had)) best.set(r.candidate.id, r);
+  }
+  const people = [...best.values()].sort((a, b) => rank(b) - rank(a) || b.createdAt.getTime() - a.createdAt.getTime());
+  const limit = Math.min(Math.max(1, opts.limit ?? 25), 100);
+  return {
+    job: { id: job.id, title: job.title },
+    total: people.length,
+    people: people.slice(0, limit).map((r) => ({
+      name: r.candidate.name,
+      email: r.candidate.email,
+      /** Their strongest past application, for get_application. */
+      applicationId: r.id,
+      appliedFor: r.job.title,
+      appliedAt: r.createdAt,
+      tier: r.tier ?? r.proposedTier,
+      tierDecided: r.tier !== null,
+      reached: r.stageChanges.some((x) => x.to === "OFFER") ? "OFFER" : r.stageChanges.length ? "INTERVIEW" : r.stage,
+    })),
+  };
+}
+
+/** Bring someone from the talent pool into a job: the person behind one of their past applications. */
+export async function addFromPool(userId: string, jobId: string, pastApplicationId: string, writtenBy: "app" | "mcp" = "app") {
+  const past = await db.application.findFirst({
+    where: { id: pastApplicationId, userId, archivedAt: null },
+    select: { candidate: { select: { name: true, email: true } }, job: { select: { title: true } } },
+  });
+  if (!past) notFound("application");
+  return addApplicant(userId, { jobId, name: past.candidate.name, email: past.candidate.email, source: "talent pool", note: `From the talent pool: applied for ${past.job.title} before.`, writtenBy });
+}
+

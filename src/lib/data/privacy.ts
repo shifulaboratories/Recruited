@@ -21,7 +21,10 @@ async function findCandidate(userId: string, by: { applicationId?: string; email
   }
   const email = by.email?.trim().toLowerCase();
   if (!email) throw new UserError("Give the application's id or the applicant's email address.");
-  const c = await db.candidate.findFirst({ where: { userId, email: { equals: email, mode: "insensitive" } }, select: { id: true } });
+  const c = await db.candidate.findFirst({
+    where: { userId, OR: [{ email: { equals: email, mode: "insensitive" } }, { otherEmails: { has: email } }] },
+    select: { id: true },
+  });
   if (!c) throw new UserError("Nobody with that email address applied to this workspace.");
   return c.id;
 }
@@ -62,7 +65,7 @@ export async function exportApplicantData(userId: string, by: { applicationId?: 
   if (!c) throw new UserError("Nobody with that email address applied to this workspace.");
   return {
     about: `Everything ${c.user.companyName || "this workspace"} holds about ${c.name}, as of ${new Date().toISOString().slice(0, 10)}.`,
-    person: { name: c.name, otherNames: c.otherNames, email: c.email, phone: c.phone, links: c.links, firstSeen: c.createdAt },
+    person: { name: c.name, otherNames: c.otherNames, email: c.email, otherEmails: c.otherEmails, phone: c.phone, links: c.links, firstSeen: c.createdAt },
     applications: c.applications.map((a) => ({
       job: a.job.title,
       appliedAt: a.createdAt,
