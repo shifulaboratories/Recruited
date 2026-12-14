@@ -27,6 +27,7 @@ import * as templates from "@/lib/data/templates";
 import * as timeline from "@/lib/data/timeline";
 import * as briefMail from "@/lib/data/brief-mail";
 import * as notifyData from "@/lib/data/notify";
+import * as replies from "@/lib/data/replies";
 import { STARTERS } from "@/lib/starters";
 import { UserError } from "@/lib/data/errors";
 import { careersPath } from "@/lib/data/public";
@@ -1172,6 +1173,7 @@ export const TOOLS: McpTool[] = [
       "A password typed into a conversation stays in its history, so offer Settings in the Recruited app as the place to type it; send it here only if they prefer. " +
       "It signs in to the server before saving and saves nothing if that fails. disconnect: true removes the mailbox. " +
       "receipt_on turns the automatic receipt on or off (it's on once a mailbox is connected); while it's on, an applicant who picks a time on a booking link also gets a confirmation with a calendar invite. " +
+      "imap_host turns on replies: every fifteen minutes Recruited reads the same account's inbox (read-only, same username and password) and files each email FROM an applicant under their application, quoted history cut; mail from anyone else is never stored. For Gmail that's imap.gmail.com, for Microsoft 365 outlook.office365.com. replies false stops it. " +
       "reminders true emails each applicant the day before an interview that has a time, repeating the agreed time and place with the invite; it's off until the person asks for it, because it goes out without them pressing send. " +
       "receipt_subject and receipt_body replace its wording and may use {first_name}, {job}, {company}, {sender} and {status_link} (the applicant's own status page); an empty string goes back to the built-in wording. A receipt says the application arrived. Don't let it promise a reply, a timeline or a decision unless the person wrote that promise themselves.",
     inputSchema: object({
@@ -1187,6 +1189,9 @@ export const TOOLS: McpTool[] = [
       receipt_subject: str("The receipt's subject. Empty string for the built-in one."),
       receipt_body: str("The receipt's text. Empty string for the built-in one."),
       reminders: bool("true to remind applicants the day before each interview with a time; false to stop. Only when the person asked for it."),
+      imap_host: str("To read applicants' replies: the account's IMAP server, e.g. imap.gmail.com or outlook.office365.com."),
+      imap_port: num("The IMAP port, usually 993."),
+      replies: bool("false stops reading replies. To turn it on, give imap_host."),
     }),
     annotations: SET,
     handler: async (args, ctx) => {
@@ -1208,6 +1213,10 @@ export const TOOLS: McpTool[] = [
       const reminders = typeof args.reminders === "boolean" ? args.reminders : undefined;
       if (on !== undefined || reminders !== undefined || s(args, "receipt_subject") !== undefined || s(args, "receipt_body") !== undefined)
         out = await mailbox.setReceipt(ctx.userId, { on, reminders, subject: s(args, "receipt_subject"), body: s(args, "receipt_body"), siteUrl: ctx.baseUrl });
+      if (s(args, "imap_host") !== undefined || args.replies === false) {
+        await replies.setReplies(ctx.userId, { host: s(args, "imap_host"), port: n(args, "imap_port"), on: args.replies === false ? false : undefined });
+        out = await mailbox.getMailbox(ctx.userId);
+      }
       return out ?? mailbox.getMailbox(ctx.userId);
     },
   },
@@ -1285,7 +1294,7 @@ export const TOOLS: McpTool[] = [
     name: "daily_brief",
     title: "Daily brief",
     description:
-      "Everything that needs the person today, in one read: who applied since yesterday (or since), tier proposals waiting for a decision, applicants in SCREEN who haven't answered their screening form, interviews in the next 48 hours (with how many follow-up questions are still unasked), interviews waiting for the applicant to pick a time, interviews with no scorecard, unsent drafts, references that came in, offers waiting on an answer, and how many applications the retention period deletes in the next 30 days. " +
+      "Everything that needs the person today, in one read: replies from applicants (when the mailbox reads them), who applied since yesterday (or since), tier proposals waiting for a decision, applicants in SCREEN who haven't answered their screening form, interviews in the next 48 hours (with how many follow-up questions are still unasked), interviews waiting for the applicant to pick a time, interviews with no scorecard, unsent drafts, references that came in, offers waiting on an answer, and how many applications the retention period deletes in the next 30 days. " +
       "Reach for it for 'what's on today', 'catch me up', 'what needs me'. Lead with what needs a decision or is time-bound; skip empty sections; give times in the person's time zone. Read-only.",
     inputSchema: object({ since: str("Count new things from this moment, ISO 8601. Defaults to 24 hours ago.") }),
     annotations: READ,

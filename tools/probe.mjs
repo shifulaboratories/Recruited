@@ -77,6 +77,8 @@ const interviewsData = await load("data/interviews.ts");
 const timelineData = await load("data/timeline.ts");
 const notifyData = await load("data/notify.ts");
 const briefMailData = await load("data/brief-mail.ts");
+const repliesData = await load("data/replies.ts");
+const messagesData = await load("data/messages.ts");
 const twoFactorData = await load("data/two-factor.ts");
 const totp = await load("totp.ts");
 const authLib = await load("auth.ts");
@@ -730,7 +732,7 @@ try {
     ok("retention" in first && "receipts" in first && "reminders" in first && "prune" in first, `the first tick ran ${Object.keys(first)}`);
     ok(Object.keys(await scheduledData.runDue(new Date(now.getTime() + 60_000))).length === 0, "a tick a minute later ran something again");
     const later = await scheduledData.runDue(new Date(now.getTime() + 16 * 60_000));
-    ok(Object.keys(later).join() === "receipts,alerts,reminders,briefs", `sixteen minutes later it ran ${Object.keys(later)}`);
+    ok(Object.keys(later).join() === "receipts,alerts,reminders,briefs,replies", `sixteen minutes later it ran ${Object.keys(later)}`);
     await db.setting.deleteMany({ where: { key: { startsWith: "loop." } } });
     ok(systemData.newerThan("0.10.0", "0.9.9") && !systemData.newerThan("0.2.0", "0.2.0") && !systemData.newerThan("junk", "0.1.0"), "release versions compare wrong");
   });
@@ -1295,6 +1297,38 @@ try {
     ok(!(await rpcCall(hm, "snooze_applicants", { application_id: app2, until: later })).error, "a hiring manager can't snooze their own job's applicant");
     ok((await rpcCall(hm, "snooze_applicants", { application_ids: [app2, app], until: later })).error, "a hiring manager snoozed an applicant on another job");
     await call("snooze_applicants", a, { application_id: app2, until: null });
+  });
+
+  await check("replies from applicants are filed under their application from the inbox, and nothing else is kept", async () => {
+    await refuses(call("set_mailbox", a, { imap_host: "imap.example.com" }), /Connect the mailbox first/);
+    await call("set_mailbox", a, { host: "127.0.0.1", port: smtp.port, security: "none", username: "a@probe.invalid", password: "right-password", from_email: `hiring-${stamp}@probe.invalid` });
+    try {
+      // A server that isn't there: nothing is saved.
+      await refuses(call("set_mailbox", a, { imap_host: "127.0.0.1", imap_port: 1 }), /Couldn't reach/);
+      ok((await call("set_mailbox", a, {})).replies.on === false, "replies turned on after a failed sign-in");
+      const replyJob = await call("create_job", a, { title: "Reply Probe Role", status: "OPEN" });
+      const rid = (await call("add_applicant", a, { job_id: replyJob.id, name: "Rae Reply", email: `rae-${stamp}@probe.invalid` })).applicationId;
+      const mails = [
+        { messageId: `<r1-${stamp}@probe>`, from: `RAE-${stamp}@probe.invalid`, subject: "Re: Interview", date: new Date(), text: "Tuesday works.\n\nOn Mon, Dana wrote:\n> Does Tuesday work?" },
+        { messageId: `<r2-${stamp}@probe>`, from: `stranger-${stamp}@probe.invalid`, subject: "Newsletter", date: new Date(), text: "Buy now" },
+      ];
+      ok((await repliesData.fileReplies(a.id, mails)) === 1, "the wrong number of emails were filed");
+      ok((await repliesData.fileReplies(a.id, mails)) === 0, "the same email was filed twice");
+      ok((await repliesData.fileReplies(b.id, mails)) === 0, "another workspace filed A's applicant's reply");
+      ok((await db.message.count({ where: { body: { contains: "Buy now" } } })) === 0, "mail from a stranger was stored");
+      const got = await call("get_application", a, { application_id: rid, timeline: true });
+      const reply = got.messages.find((m) => m.kind === "REPLY");
+      ok(reply && reply.status === "RECEIVED" && reply.body === "Tuesday works.", `the reply: ${JSON.stringify(reply)}`);
+      ok(got.timeline.some((e) => e.text === "They replied"), "the history doesn't show the reply");
+      ok((await call("daily_brief", a, {})).repliesFromApplicants.items.some((m) => m.applicationId === rid), "the brief doesn't list the reply");
+      await refuses(call("send_message", a, { message_id: reply.id }), /reply from the applicant/);
+      await refuses(messagesData.updateMessage(a.id, reply.id, { body: "edited" }), /stays as they wrote it/);
+      await refuses(messagesData.deleteDraft(a.id, reply.id), /stay in the record/);
+      await refuses(call("save_message", a, { application_id: rid, kind: "OTHER", body: "x", status: "RECEIVED" }));
+      await call("set_mailbox", a, { replies: false });
+    } finally {
+      await call("set_mailbox", a, { disconnect: true });
+    }
   });
 
   await check("the owner changes a role, withdraws an invite and removes a teammate, whose connection then stops", async () => {

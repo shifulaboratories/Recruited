@@ -21,6 +21,7 @@ import { readFileSync } from "node:fs";
 import { signV4, amzDate } from "../src/lib/s3.ts";
 import { interviewIcs, fold, escapeText, readableTime } from "../src/lib/ics.ts";
 import { parseProfile } from "../src/lib/profile-parse.ts";
+import { replyBody } from "../src/lib/reply-text.ts";
 import { base32Decode, base32Encode, codeAt, verifyCode, newRecoveryCodes, normalizeRecoveryCode, otpauthUri } from "../src/lib/totp.ts";
 
 const t = (o) => ({ ...EMPTY_TELEMETRY, ...o });
@@ -550,4 +551,17 @@ Experience
   assert.deepEqual(r.links, ["https://linkedin.com/in/mariasantos", "https://maria.dev/portfolio"]);
   const empty = parseProfile("Experience\nI ran an inbox from 2019 to 2024.");
   assert.deepEqual(empty, { name: "", email: "", phone: "", links: [] });
+});
+
+test("a reply keeps what the applicant wrote and drops the history their mail client quoted", () => {
+  const gmail = "Tuesday at 10 works for me.\n\nThanks,\nAna\n\nOn Mon, Dec 14, 2026 at 9:00 AM Dana Lee <dana@acme.com>\nwrote:\n> Does Tuesday work?\n> Dana";
+  assert.equal(replyBody(gmail), "Tuesday at 10 works for me.\n\nThanks,\nAna");
+  const oneLine = "Yes please.\r\nOn Mon, Dec 14, 2026, Dana <dana@acme.com> wrote:\r\n> Hi";
+  assert.equal(replyBody(oneLine), "Yes please.");
+  const outlook = "Sounds good.\n\nFrom: Dana Lee <dana@acme.com>\nSent: Monday, December 14, 2026 9:00 AM\nTo: Ana\nSubject: Interview";
+  assert.equal(replyBody(outlook), "Sounds good.");
+  assert.equal(replyBody("Inline > not a quote, and\n> this one is"), "Inline > not a quote, and");
+  // Nothing but a quote: keep it all rather than file an empty reply.
+  assert.equal(replyBody("> only quoted"), "> only quoted");
+  assert.equal(replyBody("x".repeat(30_000)).length, 20_000);
 });

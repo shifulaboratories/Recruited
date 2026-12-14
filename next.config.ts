@@ -48,7 +48,7 @@ const nextConfig: NextConfig = {
   // Lint runs in the gate (npm run lint), not in a host's build, which skips devDependencies.
   eslint: { ignoreDuringBuilds: true },
   typescript: { ignoreBuildErrors: false },
-  serverExternalPackages: ["@prisma/client"],
+  serverExternalPackages: ["@prisma/client", "imapflow", "mailparser"],
   poweredByHeader: false,
   // A fully prefetched page (the next applicant, for J) is reused for 30 seconds,
   // not Next's default five minutes, so a teammate's change shows soon after.

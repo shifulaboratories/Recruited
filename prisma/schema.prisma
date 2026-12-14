@@ -537,11 +537,15 @@ enum MessageKind {
   CONFIRMATION
   /// The day before an interview, sent only when the owner turned reminders on.
   REMINDER
+  /// The applicant wrote back: read from the mailbox's inbox over IMAP. Status RECEIVED.
+  REPLY
 }
 
 enum MessageStatus {
   DRAFT
   SENT
+  /// A reply the applicant sent, read from the inbox. Never edited, never sent.
+  RECEIVED
 }
 
 /// A message to an applicant. A draft goes out one of two ways: from the
@@ -568,6 +572,8 @@ model Message {
   attempts      Int           @default(0)
   /// The interview it's about. When it has a time, sending from the mailbox attaches a calendar invite.
   interviewId   String?
+  /// A REPLY's Message-ID header, so the same email is read in once.
+  externalId    String?
   sentAt        DateTime?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
@@ -576,6 +582,7 @@ model Message {
   application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   interview   Interview?  @relation(fields: [interviewId], references: [id], onDelete: SetNull)
 
+  @@unique([userId, externalId])
   @@index([userId, applicationId])
   @@index([userId, status])
 }
@@ -781,6 +788,15 @@ model Mailbox {
   /// settings, for links inside mail. Never taken from an applicant's request,
   /// whose Host header they control.
   siteUrl        String    @default("")
+  /// Replies: read applicants' answers from this account's inbox over IMAP, with the same username and password. Empty host means off.
+  imapHost       String    @default("")
+  imapPort       Int       @default(993)
+  /// The inbox's UIDVALIDITY and the last UID read; a new UIDVALIDITY starts over from the last 14 days.
+  imapValidity   String    @default("")
+  imapLastUid    Int       @default(0)
+  imapCheckedAt  DateTime?
+  /// Why the last check failed, if it did. Cleared when one works.
+  imapError      String    @default("")
   verifiedAt     DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
