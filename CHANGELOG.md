@@ -120,6 +120,9 @@ says so.
   earlier. The load test found both.
 - Runs on Next.js 16, which builds with Turbopack. Nothing changes for you; an upgrade
   is the usual pull or redeploy.
+- Runs on Prisma 7, which reaches Postgres through the `pg` driver instead of an engine
+  binary. A page now gives up on an unreachable database after 5 seconds instead of
+  waiting. `DATABASE_URL` is still the one setting; a local `.env` is still read.
 
 ## 0.2.0 — 4 December 2026
 

@@ -234,7 +234,8 @@ function revive(model: Model, row: Record<string, unknown>) {
     if (f.name === "userId" || !(f.name in row)) continue;
     let v = row[f.name];
     if (v !== null && v !== undefined) {
-      if (f.type === "DateTime") v = f.isList ? (v as string[]).map((d) => new Date(d)) : new Date(v as string);
+      // Prisma 7's runtime model description no longer says which fields are lists, so the value does.
+      if (f.type === "DateTime") v = Array.isArray(v) ? v.map((d) => new Date(d as string)) : new Date(v as string);
       else if (f.type === "Bytes") v = Buffer.from(v as string, "base64");
     }
     out[f.name] = v;

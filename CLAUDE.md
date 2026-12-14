@@ -58,7 +58,8 @@ A feature is done when an assistant connected over MCP can do it end to end. Ord
 ## The map
 
 ```
-prisma/schema.prisma        Data model.
+prisma/schema.prisma        Data model. prisma.config.ts gives the CLI DATABASE_URL; src/lib/db.ts gives
+                            the client the same through the pg driver adapter (Prisma 7).
 src/lib/boards.ts           Board guides and the markdown → board format renderer + lint. Pure.
 src/lib/forms.ts            Question schema, knockouts, validation. Pure.
 src/lib/provenance.ts       Origin classification and style signals. Pure.
