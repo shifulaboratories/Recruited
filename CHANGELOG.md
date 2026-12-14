@@ -208,11 +208,16 @@ says so.
   section, which is what Settings, Health checks for. `node tools/release.mjs 0.4.0`
   cuts one, and a monthly workflow opens an issue when changes have waited three weeks.
   The probe runs a restore drill: the sample workspace through a backup and a restore,
-  then compared record by record. The gate adds a load test on the apply route.
+  then compared record by record. The gate adds a load test on the apply route, and screenshot comparisons of Jobs, a job's board, Applicants and one applicant.
 - The same email sent from two pages at the same moment no longer gets a server error
   on one of them; the second is told they've already applied. A double tap on Send no
   longer tells someone they've already applied when the first tap lands a moment
   earlier. The load test found both.
+- Runs on Next.js 16, which builds with Turbopack. Nothing changes for you; an upgrade
+  is the usual pull or redeploy.
+- Runs on Prisma 7, which reaches Postgres through the `pg` driver instead of an engine
+  binary. A page now gives up on an unreachable database after 5 seconds instead of
+  waiting. `DATABASE_URL` is still the one setting; a local `.env` is still read.
 
 ## 0.2.0 — 4 December 2026
 

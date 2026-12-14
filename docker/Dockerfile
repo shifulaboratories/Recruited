@@ -21,7 +21,7 @@
 ARG NODE_IMAGE=node:22-bookworm-slim
 
 FROM ${NODE_IMAGE} AS base
-# openssl: Prisma's engines need it.
+# openssl and ca-certificates: TLS to a hosted Postgres.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends openssl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
@@ -33,6 +33,7 @@ FROM base AS build
 # comes along because postinstall runs `prisma generate`, which needs the schema.
 COPY package.json package-lock.json ./
 COPY prisma ./prisma
+COPY prisma.config.ts ./
 RUN npm ci
 COPY . .
 # STANDALONE switches next.config.ts to output: "standalone" for this build
@@ -51,10 +52,13 @@ ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/prisma ./prisma
-# The query engine is loaded by path at runtime, which Next's file tracing can miss.
+COPY --from=build --chown=node:node /app/prisma.config.ts ./prisma.config.ts
+# The generated client is loaded by path at runtime, which Next's file tracing can miss.
 COPY --from=build --chown=node:node /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=build --chown=node:node /app/node_modules/@prisma/client ./node_modules/@prisma/client
 COPY --from=build --chown=node:node /opt/prisma /opt/prisma
+# prisma.config.ts imports "prisma/config", resolved from /app: point it at the CLI's copy.
+RUN ln -s /opt/prisma/node_modules/prisma /app/node_modules/prisma
 USER node
 EXPOSE 3000
 # The image ships no curl; Node 22 has fetch. /api/health asks the database.

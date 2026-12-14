@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
 import { noteQuery } from "@/lib/timing";
 
 /**
@@ -6,12 +7,20 @@ import { noteQuery } from "@/lib/timing";
  * Server-Timing (src/lib/timing.ts), and, when it took SLOW_MS or longer, to
  * the SlowQuery table instance health reads. Only the SQL is kept, with its
  * $1 placeholders: never the parameters, which carry names and answers.
+ *
+ * Prisma 7 talks to Postgres through the `pg` driver (a driver adapter) instead
+ * of its own engine binary, so there's no engine to ship in the image and
+ * nothing native to build on arm64. pg has no connection timeout by default;
+ * Prisma 6 gave up after 5 seconds, and a page that hangs forever on a dead
+ * database is worse than an error.
  */
 export const SLOW_MS = 500;
 const KEEP_SLOW = 200;
 
 function makeClient() {
+  const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 5_000 });
   const client = new PrismaClient({
+    adapter,
     log: [{ emit: "event", level: "query" }, ...(process.env.NODE_ENV === "development" ? (["warn", "error"] as const) : (["error"] as const))],
   });
   client.$on("query", (e) => {

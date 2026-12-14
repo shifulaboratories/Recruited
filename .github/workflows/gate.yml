@@ -1,7 +1,7 @@
 # The gate from CLAUDE.md, on every pull request and every push to main:
 # typecheck, lint, the pure rules, the probe against a throwaway Postgres, the
-# production build, the browser tests against that build and a load test on
-# the apply route. Railway builds main the moment it lands, so this is the
+# production build, the browser tests against that build, a load test on the
+# apply route and screenshot comparisons of the four app screens. Railway builds main the moment it lands, so this is the
 # last place a broken change can be stopped before a self-hoster pulls it.
 name: Gate
 
@@ -55,3 +55,12 @@ jobs:
       - run: npm run browser
       # The apply route under a burst, at its rate limits and in races.
       - run: npm run load
+      # The four app screens against the baselines in tools/screens/. On a
+      # failure the new shots and the diffs are uploaded as the screens artifact.
+      - run: npm run screens
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: tools/screens/out/
+          if-no-files-found: ignore
