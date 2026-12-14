@@ -241,6 +241,11 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
                       {report.currency} {r.costPerATier.toLocaleString("en-US")} per A-tier applicant
                     </p>
                   )}
+                  {report.nextTest?.from?.listingId === l.id && (
+                    <p className="text-[12px] text-rt-muted">
+                      <span className="font-medium text-rt-foreground">{report.nextTest.action === "pause" ? "Consider pausing:" : report.nextTest.action === "wait" ? "Too early to call:" : `Test variant ${report.nextTest.variant} next:`}</span> {report.nextTest.why}
+                    </p>
+                  )}
                   <div className="flex items-center gap-2 inset px-2.5 py-1.5">
                     <Icon name="link" size={13} className="text-rt-faint" />
                     <code className="text-[11.5px] text-rt-muted truncate flex-1 min-w-0">{url}</code>
