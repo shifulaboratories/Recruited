@@ -130,6 +130,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
         {applications.length === 0 ? (
           <Empty
             icon="board"
+            illustration="people"
             title="Nobody yet"
             ask={job.listings.length ? "Import last week's applicants from this Indeed export." : `Post the ${job.title} role on LinkedIn.`}
             connected={connected}
@@ -256,7 +257,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
           </p>
         )}
         {job.listings.length === 0 ? (
-          <Empty icon="link" title="No listings yet" ask={`Write a listing for ${job.title} on OnlineJobs.ph and one on LinkedIn.`} connected={connected} />
+          <Empty icon="link" illustration="launch" title="No listings yet" ask={`Write a listing for ${job.title} on OnlineJobs.ph and one on LinkedIn.`} connected={connected} />
         ) : (
           <div className="grid lg:grid-cols-2 gap-3">
             {job.listings.map((l, i) => {

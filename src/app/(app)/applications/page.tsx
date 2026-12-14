@@ -66,10 +66,11 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
       ) : applications.length === 0 ? (
         <Empty
           icon="people"
+          illustration="people"
           title="Nobody yet"
           ask="Import the applicants from this LinkedIn export."
           connected={connected}
-          action={full ? (jobs[0] ? { href: `/jobs/${jobs[0].id}?add=1#add`, label: `Add someone to ${jobs[0].title} by hand` } : { href: "/jobs?new=1", label: "Open your first role" }) : undefined}
+          action={full ? (jobs[0] ? { href: `/jobs/${jobs[0].id}?add=1#add`, label: `Add someone to ${jobs[0].title} by hand` } : { href: "/start", label: "Post your first role" }) : undefined}
         />
       ) : (
         <>

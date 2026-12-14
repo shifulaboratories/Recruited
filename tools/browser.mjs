@@ -148,13 +148,39 @@ try {
     ok((await page.inputValue("input[name=email]")) === email, "a wrong code wiped the form");
     await page.fill("input[name=code]", code.toUpperCase());
     await page.click("button:has-text('Create my account')");
-    await page.waitForURL("**/jobs");
+    await page.waitForURL("**/start");
     owner = await db.user.findUnique({ where: { email } });
     ok(owner?.role === "OWNER" && owner.companyName === "Browser Co", "setup didn't make the owner with their company");
     await page.goto(`${BASE}/setup`);
     ok(page.url().endsWith("/login") || page.url().endsWith("/jobs"), "/setup still opens after setup");
   });
   if (!owner) throw new Error("setup failed; nothing else can run");
+
+  await check("the setup wizard ends on a live apply link, with pay and hours on the page and nothing to be set", async () => {
+    await page.goto(`${BASE}/start`);
+    await page.getByText("What's your company called?").waitFor();
+    await page.click("button:has-text('Next')");
+    await page.click("button[role=radio]:has-text('Bookkeeper')");
+    await page.fill("input[value='Bookkeeper']", "Part-time bookkeeper");
+    await page.click("button:has-text('Next')");
+    await page.fill("input[aria-label='Pay from']", "700");
+    await page.fill("input[aria-label='Pay to']", "900");
+    await page.fill("input[placeholder^='e.g. 40 a week']", "20 a week");
+    await page.click("button:has-text('Next')");
+    await page.uncheck("label:has-text('Upwork') input");
+    await page.click("button:has-text('Go live')");
+    await page.getByText("is taking applications").waitFor();
+    const link = await page.locator("code").first().textContent();
+    ok(/\/apply\/[\w-]+$/.test(link ?? ""), `the wizard showed ${link}`);
+    const job = await db.job.findFirst({ where: { userId: owner.id, title: "Part-time bookkeeper" }, include: { listings: true } });
+    ok(job?.status === "OPEN" && job.salaryMin === 700, "the wizard's job isn't open with its pay");
+    ok(job.listings.some((l) => l.board === "careers" && l.status === "LIVE") && !job.listings.some((l) => l.board === "upwork"), `listings: ${job.listings.map((l) => `${l.board}:${l.status}`)}`);
+    ok(!job.description.includes("To be set") && job.description.includes("Hours: 20 a week."), "the description still says to be set");
+    await page.goto(link);
+    await page.getByText("Part-time bookkeeper").first().waitFor();
+    await db.job.delete({ where: { id: job.id } });
+    await page.goto(`${BASE}/jobs`);
+  });
 
   // A job with an apply form and a live listing, made the way Claude makes them.
   const job = await jobsData.createJob(owner.id, { title: "Support specialist", description: "Answer customers.", status: "OPEN" });
@@ -288,10 +314,10 @@ try {
       if (tab === "claude") {
         // A new URL fills every client's recipe in, and Claude's opens by itself.
         p.once("dialog", (d) => d.accept());
-        await p.click("button:has-text('Make a new URL')");
+        await p.click("button:has-text('Make a new link')");
         await p.locator("pre:has-text('claude mcp add')").waitFor({ state: "attached" });
         const code = await p.textContent("pre:has-text('claude mcp add')");
-        ok(/\/api\/mcp\/rct/.test(code) && !code.includes("YOUR_CONNECTION_URL"), `the Claude Code recipe says ${code}`);
+        ok(/\/api\/mcp\/rct/.test(code) && !code.includes("YOUR_PRIVATE_LINK"), `the Claude Code recipe says ${code}`);
         ok(await p.locator("details[open] summary:has-text('Claude')").count(), "Claude's recipe isn't open");
       }
       if (tab === "templates") {
@@ -321,7 +347,7 @@ try {
     await p.fill("input[name=password]", password);
     await p.click("button:has-text('Sign in')");
     await p.waitForURL("**/jobs");
-    await p.click("summary:has-text('New role')");
+    await p.click("summary:has-text('Write one from scratch')");
     await p.fill("input[name=title]", "Bookkeeper");
     await p.selectOption("select[name=employmentType]", "part_time");
     await p.fill("input[name=location]", "Philippines");
@@ -357,7 +383,7 @@ try {
     ok(await p.getByText(/600/).first().isVisible(), "the apply page doesn't show the pay");
 
     await p.goto(`${BASE}/jobs`);
-    await p.click("summary:has-text('New role')");
+    await p.click("summary:has-text('Write one from scratch')");
     await p.selectOption("select[name=starter]", "support");
     await p.click("button:has-text('Create job')");
     await p.waitForURL(/\/jobs\/[^/]+$/);

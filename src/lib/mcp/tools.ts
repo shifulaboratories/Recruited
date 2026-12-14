@@ -1516,7 +1516,8 @@ export const TOOLS: McpTool[] = [
       "careers_slug sets the careers page's address, /careers/<slug>: a public page listing every open job that has a LIVE listing on the careers board, which is also the only kind of apply page search engines and Google for Jobs may index. Ask the person what they want it called; their company name in lowercase is the usual choice. Empty string takes the page down. " +
       "retention_months and privacy_email set what every apply form's privacy notice tells applicants: how long their data is kept after the role closes (default 12; 0 keeps it until someone deletes it) and where to write to see or delete it. Recruited enforces the period itself: once a day it deletes applications whose job closed longer ago than that, except hires, and the daily brief warns 30 days ahead. Ask the person for both rather than choosing; laws differ by country. " +
       "public_address is the address applicants reach this instance at, like https://hire.acme.com: every link Recruited hands out (apply, screening, status, booking, careers, receipts) starts with it. Set it when the person moves to their own domain or says links show the wrong address; only the instance's owner can. Empty string goes back to whatever address the request came in on. " +
-      "Returns the careers page's full URL once a slug is set, the privacy settings, and the public address with a warning if applicants can't use it.",
+      "public_theme sets how every page applicants see looks (apply, careers, screening, status, booking, offer, reference): dark is the default, light, or system to follow the applicant's own device. " +
+      "Returns the careers page's full URL once a slug is set, the privacy settings, the public address with a warning if applicants can't use it, and the theme.",
     inputSchema: object({
       company_name: str("The company's name."),
       about: str("A few sentences about the company, plain text."),
@@ -1525,6 +1526,7 @@ export const TOOLS: McpTool[] = [
       retention_months: num("Months to keep an applicant's data after their role closes, 0 to 120. 0 keeps it until deleted."),
       privacy_email: str("The address applicants write to about their data, shown on every apply form. Empty string falls back to the connected mailbox's address, if any."),
       public_address: str("Where applicants reach this instance, e.g. 'https://hire.acme.com'. Empty string clears it. Owner only."),
+      public_theme: oneOf(["dark", "light", "system"], "How applicants' pages look. dark is the default; system follows the applicant's device."),
     }),
     annotations: SET,
     handler: async (args, ctx) => {
@@ -1533,6 +1535,7 @@ export const TOOLS: McpTool[] = [
         companyAbout: s(args, "about"),
         companyWebsite: s(args, "website"),
         careersSlug: s(args, "careers_slug"),
+        publicTheme: s(args, "public_theme"),
       });
       const p = await privacy.setRetention(ctx.userId, { months: n(args, "retention_months"), privacyEmail: s(args, "privacy_email") });
       const addressGiven = s(args, "public_address");
@@ -1549,6 +1552,7 @@ export const TOOLS: McpTool[] = [
         privacyEmail: p.privacyEmail,
         publicAddress: current,
         publicAddressWarning: settings.addressWarning(current),
+        publicTheme: u.publicTheme,
       };
     },
   },

@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { publicBooking } from "@/lib/data/public";
 import { BookingPicker } from "@/components/public-extras";
 import { Lockup } from "@/components/brand";
+import { PublicGlow, PublicTheme } from "@/components/public-theme";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Pick a time", robots: { index: false } };
@@ -16,6 +17,8 @@ export default async function BookingPage({ params }: { params: Promise<{ token:
   const facts = [FORMAT[b.format] ?? b.format, b.durationMin ? `${b.durationMin} minutes` : "", b.interviewers ? `With ${b.interviewers}` : ""].filter(Boolean);
   return (
     <main className="max-w-[640px] mx-auto px-4 py-10 md:py-16 space-y-6">
+      <PublicTheme theme={b?.theme} />
+      <PublicGlow />
       <header className="rise space-y-2">
         <p className="eyebrow">
           {b.company ? `${b.company} · ` : ""}

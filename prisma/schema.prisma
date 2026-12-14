@@ -32,6 +32,8 @@ model User {
   /// A few sentences about the company, shown on every public job page.
   companyAbout         String    @default("")
   companyWebsite       String    @default("")
+  /// How applicants' pages look: "dark" (the brand's own look), "light", or "system" (follow the applicant's device).
+  publicTheme          String    @default("dark")
   /// The public careers page's address, /careers/<careersSlug>. Null until set.
   careersSlug          String?   @unique
   /// Months an applicant's data is kept after their role closes, then deleted.

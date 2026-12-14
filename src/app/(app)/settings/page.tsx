@@ -113,10 +113,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <section className="card rise p-5 space-y-4">
         <div className="space-y-1">
           <p className="text-rt-muted">
-            Recruited is built to be run from a conversation. Add this URL as a custom connector and Claude can do what you can here
+            Claude can do what you can do here
             {owner || seat.role === "RECRUITER"
               ? ": write listings for each board, build forms, read applicants and move them along."
-              : `, as a ${ROLE_LABEL[seat.role].toLowerCase()}. The URL is yours alone: it acts as you, with your role.`}
+              : `, as a ${ROLE_LABEL[seat.role].toLowerCase()}.`}{" "}
+            Add your private link to Claude once, using the steps below, then just say what you need. The link is yours alone and works like a password: it
+            acts as you, so keep it to yourself.
           </p>
           <p className={`text-[12.5px] ${conn.lastUsedAt ? "text-rt-success" : "text-rt-faint"}`}>
             {conn.lastUsedAt ? (
@@ -124,12 +126,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 Connected. Claude last used it <LocalTime iso={conn.lastUsedAt.toISOString()} />.
               </>
             ) : (
-              "Not connected yet. Once Claude uses the URL, this says so."
+              "Not connected yet. Once Claude uses your link, this says so."
             )}
           </p>
         </div>
         <ConnectionUrl url={url} masked={masked} rotate={rotateConnection.bind(null, conn.id)} />
-        <p className="text-[12.5px] text-rt-faint">{tools} tools are available to your role.</p>
+        <p className="text-[12.5px] text-rt-faint">Claude gets {tools} actions here, the ones your role allows.</p>
       </section>
     );
   }
@@ -234,6 +236,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                   {addressWarn && <span className="block text-[12.5px] text-rt-destructive">{addressWarn}</span>}
                 </label>
               )}
+              <label className="block space-y-1">
+                <span className="text-rt-muted">How applicants&apos; pages look: apply, careers, screening, status, booking and offer pages</span>
+                <select className="field" name="publicTheme" defaultValue={user.publicTheme}>
+                  <option value="dark">Dark, the Recruited look</option>
+                  <option value="light">Light</option>
+                  <option value="system">Follow each applicant&apos;s device</option>
+                </select>
+              </label>
               <div className="grid grid-cols-1 sm:grid-cols-[150px_1fr] gap-3">
                 <label className="block space-y-1">
                   <span className="text-rt-muted">Keep applicants for (months)</span>

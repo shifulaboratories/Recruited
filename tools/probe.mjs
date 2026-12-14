@@ -55,6 +55,7 @@ const { db } = await load("db.ts");
 const jobsData = await load("data/jobs.ts");
 const appsData = await load("data/applications.ts");
 const publicData = await load("data/public.ts");
+const startersData = await load("data/starters.ts");
 const { TOOLS, PROMPTS } = await load("mcp/tools.ts");
 const { handleMcpPost } = await load("mcp/handler.ts");
 const { handlePublicSubmit } = await load("public-submit.ts");
@@ -639,7 +640,20 @@ try {
   });
 
   await check("the company profile and the sample workspace", async () => {
-    await call("update_company", a, { company_name: "Probe Co", about: "We make probes." });
+    const made = await call("update_company", a, { company_name: "Probe Co", about: "We make probes." });
+    ok(made.publicTheme === "dark", `applicants' pages start ${made.publicTheme}, not dark`);
+    ok((await call("update_company", a, { public_theme: "system" })).publicTheme === "system", "public_theme didn't save");
+    await refuses(call("update_company", a, { public_theme: "pink" }), /dark, light, system/);
+    await call("update_company", a, { public_theme: "dark" });
+    // The setup wizard's one call: a starter, open, with its careers apply link live and pay in the words.
+    const launched = await startersData.launchRole(b.id, { starter: "support", salaryMin: 500, salaryMax: 700, salaryCurrency: "usd", salaryPeriod: "month", hours: "", boards: ["indeed"], companyName: "Probe B" });
+    const lj = await db.job.findUnique({ where: { id: launched.job.id }, include: { listings: true } });
+    ok(lj.status === "OPEN" && lj.description.includes("Pay: USD 500 to 700 per month.") && !lj.description.includes("To be set") && !lj.description.includes("Hours:"), `the wizard wrote: ${lj.description.slice(-120)}`);
+    ok(lj.listings.map((l) => `${l.board}:${l.status}`).sort().join() === "careers:LIVE,indeed:DRAFT", `the wizard made ${lj.listings.map((l) => `${l.board}:${l.status}`)}`);
+    ok((await publicData.publicListing(launched.listings.find((l) => l.board === "careers").slug))?.open === true, "the wizard's apply link isn't open");
+    const bare = await startersData.launchRole(b.id, { starter: "sales", boards: [] });
+    ok(!(await db.job.findUnique({ where: { id: bare.job.id } })).description.includes("## Pay and hours"), "with no pay or hours the section stays on a live page");
+    await db.job.deleteMany({ where: { id: { in: [launched.job.id, bare.job.id] } } });
     await call("load_sample_workspace", b, {});
     ok((await db.job.count({ where: { userId: b.id, sample: true } })) === 1, "no sample job");
     await call("wipe_sample_workspace", b, {});

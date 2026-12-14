@@ -9,6 +9,7 @@ import { toHtml } from "@/lib/boards";
 import { PublicForm } from "@/components/public-form";
 import { applyStrings } from "@/lib/apply-i18n";
 import { Lockup } from "@/components/brand";
+import { PublicTheme } from "@/components/public-theme";
 
 export const dynamic = "force-dynamic";
 
@@ -62,6 +63,7 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
 
   return (
     <div className="min-h-screen">
+      <PublicTheme theme={l.theme} />
       <div
         aria-hidden="true"
         className="absolute inset-x-0 top-0 h-[420px] -z-10"

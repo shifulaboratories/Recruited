@@ -37,6 +37,7 @@ import * as replies from "@/lib/data/replies";
 import { updateAccount, userByLogin } from "@/lib/data/users";
 import { loginFailed, loginLocked, overLimit, TOO_MANY_LOGINS } from "@/lib/data/ratelimit";
 import { UserError } from "@/lib/data/errors";
+import { boardByKey } from "@/lib/boards";
 import { toolAllowed } from "@/lib/team";
 
 /**
@@ -189,7 +190,7 @@ export async function setupAction(_: ActionState, form: FormData): Promise<Actio
   });
   if (r?.error && !ownerId) return r;
   await createSession(ownerId);
-  redirect("/jobs");
+  redirect("/start");
 }
 
 /**
@@ -280,6 +281,50 @@ export async function createJob(_: ActionState, form: FormData): Promise<ActionS
   });
   if (r?.error) return r;
   redirect(`/jobs/${id}`);
+}
+
+export type LaunchResult = { error?: string; job?: { id: string; title: string }; applyUrl?: string; listings?: { id: string; board: string; name: string; postUrl: string }[] };
+
+/** The setup wizard's last step: a starter role, open, with its careers apply link live. See launchRole. */
+export async function launchRoleAction(form: FormData): Promise<LaunchResult> {
+  const { userId } = await seated({ full: true });
+  const text = (k: string) => String(form.get(k) ?? "").trim();
+  const money = (k: string) => {
+    const v = text(k).replace(/[, ]/g, "");
+    if (!v) return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0) throw new UserError("Pay is a number, like 800 or 1,200.");
+    return n;
+  };
+  try {
+    const made = await starters.launchRole(userId, {
+      starter: text("starter"),
+      companyName: text("companyName") || undefined,
+      title: text("title") || undefined,
+      employmentType: text("employmentType") || undefined,
+      workplace: text("workplace") || undefined,
+      location: text("location"),
+      salaryMin: money("salaryMin"),
+      salaryMax: money("salaryMax"),
+      salaryCurrency: text("salaryCurrency") || undefined,
+      salaryPeriod: text("salaryPeriod") || undefined,
+      hours: text("hours"),
+      boards: form.getAll("boards").map(String),
+    });
+    const origin = await baseUrl();
+    const careers = made.listings.find((l) => l.board === "careers")!;
+    revalidatePath("/jobs");
+    return {
+      job: made.job,
+      applyUrl: `${origin}${listings.applyPath(careers.slug)}`,
+      listings: made.listings
+        .filter((l) => l.board !== "careers")
+        .map((l) => ({ id: l.id, board: l.board, name: boardByKey(l.board)?.name ?? l.board, postUrl: boardByKey(l.board)?.postUrl ?? "" })),
+    };
+  } catch (e) {
+    if (e instanceof UserError) return { error: e.message };
+    throw e;
+  }
 }
 
 export async function setJobStatus(jobId: string, status: JobStatus) {
@@ -517,7 +562,7 @@ export async function saveAccount(_: ActionState, form: FormData): Promise<Actio
   const { person, seat, userId } = await requireSeat();
   // Each settings card posts only its own fields; a field that isn't in the form is left alone.
   const opt = (k: string) => (form.has(k) ? String(form.get(k) ?? "") : undefined);
-  const company = ["companyName", "companyAbout", "companyWebsite", "careersSlug", "retentionMonths", "privacyEmail", "publicAddress"].some((k) => form.has(k));
+  const company = ["companyName", "companyAbout", "companyWebsite", "careersSlug", "retentionMonths", "privacyEmail", "publicAddress", "publicTheme"].some((k) => form.has(k));
   return attempt(async () => {
     // Your own account: name, email, password.
     await updateAccount(person.id, { name: opt("name"), email: opt("email"), password: opt("password") || undefined });
@@ -529,6 +574,7 @@ export async function saveAccount(_: ActionState, form: FormData): Promise<Actio
         companyAbout: opt("companyAbout"),
         companyWebsite: opt("companyWebsite"),
         careersSlug: opt("careersSlug"),
+        publicTheme: opt("publicTheme"),
       });
       if (form.has("publicAddress")) await settings.setPublicAddress(person.id, String(form.get("publicAddress") ?? ""));
       if (form.has("retentionMonths") || form.has("privacyEmail"))

@@ -10,6 +10,10 @@ import { claudeLink } from "@/lib/claude-link";
 import { QuickSwitcher, QuickSwitcherButton, QuickSwitcherIcon } from "@/components/quick-switcher";
 import { ThemeToggle } from "@/components/theme";
 import { seesEverything } from "@/lib/team";
+import { Suspense } from "react";
+import { isConnected } from "@/lib/data/connections";
+import { Help, Tour } from "@/components/help";
+import { Spotlight } from "@/components/spotlight";
 import { SETTINGS_TABS, visibleSettingsTabs } from "@/lib/settings-tabs";
 
 const PLACE_LABEL: Record<string, string> = { "/jobs": "Jobs", "/applications": "Applicants", "/interviews": "Your interviews", "/settings": "Settings" };
@@ -20,7 +24,10 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { person: user, seat, userId } = await requireSeat();
   const panel = !!seat.panelId;
-  const { open, applicants } = panel ? { open: 0, applicants: 0 } : await navCounts(userId, { jobIds: seat.jobIds });
+  const [{ open, applicants }, connected] = await Promise.all([
+    panel ? { open: 0, applicants: 0 } : navCounts(userId, { jobIds: seat.jobIds }),
+    isConnected(user.id),
+  ]);
   // An interviewer sees only their interviews; everyone else the jobs and applicants they reach.
   const only = panel ? ["/interviews", "/settings"] : ["/jobs", "/applications", "/settings"];
   // The Settings tabs this role sees, as the Settings page decides them.
@@ -35,14 +42,20 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Nav counts={{ "/jobs": open, "/applications": applicants }} only={only} />
         <div className="hidden md:block mt-auto space-y-4">
           {!panel && (
-          <div className="card p-3.5 text-[12.5px] space-y-1.5">
+          <div className="card spot p-3.5 text-[12.5px] space-y-1.5" data-tour="claude">
             <p className="flex items-center gap-1.5 font-medium">
               <Icon name="sparkle" size={13} className="text-rt-ai" />
-              Try asking Claude
+              {connected ? "Try asking Claude" : "Run this from Claude"}
             </p>
-            <a className="block text-rt-muted leading-snug hover:text-rt-foreground" href={claudeLink("Who from this week is worth a call?")} target="_blank" rel="noreferrer">
-              &ldquo;Who from this week is worth a call?&rdquo; <span className="text-rt-faint">Open in Claude</span>
-            </a>
+            {connected ? (
+              <a className="block text-rt-muted leading-snug hover:text-rt-foreground" href={claudeLink("Who from this week is worth a call?")} target="_blank" rel="noreferrer">
+                &ldquo;Who from this week is worth a call?&rdquo; <span className="text-rt-faint">Open in Claude</span>
+              </a>
+            ) : (
+              <Link className="block text-rt-muted leading-snug hover:text-rt-foreground" href="/settings?tab=claude">
+                Add your private link to Claude once, then just say what you need. <span className="text-rt-primary">Set it up</span>
+              </Link>
+            )}
           </div>
           )}
           <form action={logout} className="flex items-center gap-2 px-1.5">
@@ -74,6 +87,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <NavPending>{children}</NavPending>
         </div>
       </main>
+      <Help />
+      <Suspense>
+        <Tour />
+      </Suspense>
+      <Spotlight />
     </div>
   );
 }

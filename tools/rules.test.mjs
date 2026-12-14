@@ -617,3 +617,9 @@ test("the voluntary survey keeps only known answers, lets every question be decl
   assert.ok(OWNER_TOOLS.includes("demographics_report") && !toolAllowed("RECRUITER", "demographics_report"), "a recruiter can read the survey counts");
 });
 
+
+test("every starter ends on the pay and hours section the setup wizard replaces", () => {
+  // launchRole (src/lib/data/starters.ts) swaps this section for what the person typed, or drops it,
+  // so a live page never says "to be set". A starter that moves it would leave the words on a live page.
+  for (const s of STARTERS) assert.match(s.description, /\n## Pay and hours\n\nTo be set\.\s*$/, s.key);
+});

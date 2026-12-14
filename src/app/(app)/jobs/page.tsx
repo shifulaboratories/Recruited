@@ -15,7 +15,8 @@ import { hiringReport } from "@/lib/data/reports";
 import { STARTERS } from "@/lib/starters";
 import { ActionForm, AskClaude, When } from "@/components/forms";
 import { Collapsible } from "@/components/collapsible";
-import { Empty, Icon, PageHeader, Stat } from "@/components/ui";
+import { Empty, Icon, Stat } from "@/components/ui";
+import { Illustration } from "@/components/illustrations";
 import { STAGE_LABEL, STAGE_TONE, StageChip } from "@/components/provenance";
 import { recentToolCalls } from "@/lib/data/activity";
 import { toolsByName } from "@/lib/mcp/tools";
@@ -61,23 +62,47 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   const { thisWeek, aTierOpen: aTier, undecided } = counts;
   // "Owner" was the name instances made before the setup screen gave everyone their own.
   const first = user.name === "Owner" ? "" : user.name?.split(/\s+/)[0];
+  const realJobs = jobs.filter((j) => !j.sample);
+  const openCount = jobs.filter((j) => j.status === "OPEN").length;
 
   return (
     <div className="space-y-8">
-      <PageHeader
-        eyebrow={now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
-        title={first ? `Good to see you, ${first}.` : "What you're hiring for"}
-        sub={
-          jobs.length
-            ? `${jobs.filter((j) => j.status === "OPEN").length} open role${jobs.filter((j) => j.status === "OPEN").length === 1 ? "" : "s"}, ${undecided} tier${undecided === 1 ? "" : "s"} waiting on you.`
-            : "Open your first role by telling Claude who you need."
-        }
-      />
+      <header className="relative -mx-4 sm:-mx-6 md:-mx-10 -mt-4 sm:-mt-6 md:-mt-10 px-4 sm:px-6 md:px-10 pt-8 md:pt-12 pb-2 overflow-hidden">
+        <div className="aurora" aria-hidden="true">
+          <i />
+          <i />
+        </div>
+        <div className="relative flex flex-wrap items-end gap-4">
+          <div className="flex-1 min-w-[240px] space-y-1.5">
+            <p className="eyebrow rise">{now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</p>
+            <h1 className="h-page text-[30px]">{first ? <>Good to see you, <span className="shine">{first}</span>.</> : "What you're hiring for"}</h1>
+            <p className="text-rt-muted rise" style={{ ["--i" as string]: 1 }}>
+              {realJobs.length
+                ? `${openCount} open role${openCount === 1 ? "" : "s"}, ${undecided} tier${undecided === 1 ? "" : "s"} waiting on you.`
+                : full
+                  ? "Post your first role and get an apply link to share, in about two minutes."
+                  : "Your roles show up here once they're shared with you."}
+            </p>
+          </div>
+          {full && (
+            <div className="flex flex-wrap gap-2 rise" style={{ ["--i" as string]: 2 }}>
+              <Link href="/start" className="btn btn-primary">
+                <Icon name="jobs" size={14} /> Post a role
+              </Link>
+            </div>
+          )}
+        </div>
+      </header>
 
-      {start && !start.dismissed && start.remaining > 0 && <Checklist steps={start.steps} connected={connected} />}
+      {start && !start.dismissed && start.remaining > 0 && (
+        // While the Post your first role card is up, the checklist leaves out the same step.
+        <Checklist steps={full && realJobs.length === 0 ? start.steps.filter((x) => x.key !== "role") : start.steps} connected={connected} />
+      )}
       {welcome && !welcome.dismissed && seat.role !== "OWNER" && <WelcomeCard role={seat.role} connected={welcome.connected} company={workspace.companyName} />}
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {full && realJobs.length === 0 && <FirstRole sample={jobs.length > 0} owner={owner} />}
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-tour="stats">
         <Stat i={1} label="Applied this week" value={thisWeek} hint={`${counts.total} in all`} />
         <Stat i={2} label="A tier, still open" value={aTier} tone="var(--rt-tier-a)" hint="worth a call" />
         <Stat i={3} label="Waiting on you" value={undecided} tone={undecided ? "var(--rt-primary)" : undefined} hint="proposed tiers to accept or change" />
@@ -114,13 +139,13 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         </section>
       )}
 
-      <section className="space-y-3">
+      <section className="space-y-3" data-tour="roles">
         <div className="flex items-center gap-3">
           <h2 className="h-section">Roles</h2>
           <div className="flex-1" />
           {full && (
           <details className="relative group" open={opening || undefined}>
-            <summary className="btn text-xs cursor-pointer">New role</summary>
+            <summary className="btn btn-quiet text-xs cursor-pointer">Write one from scratch</summary>
             <div className="card absolute right-0 z-30 mt-2 w-[min(420px,calc(100vw-32px))] p-4 shadow-[var(--rt-shadow-raised)]">
               <ActionForm action={createJob} submit="Create job">
                 <label className="block space-y-1">
@@ -174,20 +199,11 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         </div>
 
         {jobs.length === 0 ? (
-          <div className="space-y-3">
-            {full ? (
-              <>
-                <Empty icon="jobs" title="No roles yet" ask="I'm hiring an operations VA, full time. Post it on OnlineJobs.ph and LinkedIn." connected={connected} />
-                {seat.role === "OWNER" && (
-                  <form action={loadSampleAction} className="text-center">
-                    <button className="btn btn-quiet text-xs">Or look around a sample role first</button>
-                  </form>
-                )}
-              </>
-            ) : (
-              <Empty icon="jobs" title="No roles shared with you yet" note="The workspace's owner chooses which jobs you see." />
-            )}
-          </div>
+          full ? (
+            <Empty icon="jobs" title="No roles yet" note="Post a role above, or tell Claude who you need." illustration="roles" />
+          ) : (
+            <Empty icon="jobs" title="No roles shared with you yet" note="The workspace's owner chooses which jobs you see." illustration="roles" />
+          )
         ) : (
           <div className="grid md:grid-cols-2 gap-3">
             {jobs.map((j, idx) => {
@@ -198,12 +214,14 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                 <Link
                   key={j.id}
                   href={`/jobs/${j.id}`}
-                  className="card card-link rise p-5 flex flex-col gap-4 min-w-0"
+                  className="card card-link spot rise p-5 flex flex-col gap-4 min-w-0"
                   style={{ ["--i" as string]: idx + 5 }}
                 >
                   <div className="flex items-start gap-3">
                     <div className="flex-1 min-w-0">
-                      <div className="font-semibold text-[15px] tracking-tight truncate">{j.title}</div>
+                      <div className="font-semibold text-[15px] tracking-tight truncate">
+                        {j.title}
+                      </div>
                       <div className="text-rt-muted text-[12.5px] truncate">{[formatPay(j), j.location].filter(Boolean).join(" · ") || "Pay not set yet"}</div>
                     </div>
                     <StageChip stage={j.status} />
@@ -256,6 +274,40 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
       {report && report.applied > 0 && <Report r={report} />}
       {recent.length > 0 && <Recent calls={recent} />}
     </div>
+  );
+}
+
+/**
+ * The way in for a workspace with no real role yet: the wizard, one button
+ * away. With the sample loaded it says so, so nobody mistakes Maya's
+ * applicants for their own.
+ */
+function FirstRole({ sample, owner }: { sample: boolean; owner: boolean }) {
+  return (
+    <section className="card spot rise relative overflow-hidden p-6 sm:p-7" style={{ boxShadow: "var(--rt-shadow-raised)" }} aria-labelledby="first-role">
+      <div className="glow" aria-hidden="true" />
+      <div className="relative grid sm:grid-cols-[1fr_auto] gap-6 items-center">
+        <div className="space-y-2">
+          <p className="eyebrow">Two minutes, no Claude needed</p>
+          <h2 id="first-role" className="text-[20px] font-semibold tracking-tight">Post your first role</h2>
+          <p className="text-rt-muted text-[13.5px] max-w-lg">
+            Say who you need, what it pays and where you&apos;ll post it. You get a live apply link to share, and a listing written for each board.
+            {sample && " The sample role below is made up, so you can click around first."}
+          </p>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <Link href="/start" className="btn btn-primary">
+              Start <Icon name="right" size={14} />
+            </Link>
+            {owner && !sample && (
+              <form action={loadSampleAction}>
+                <button className="btn btn-quiet text-xs">Or look around a sample role first</button>
+              </form>
+            )}
+          </div>
+        </div>
+        <Illustration kind="launch" className="hidden sm:block w-[180px]" />
+      </div>
+    </section>
   );
 }
 
@@ -421,12 +473,12 @@ function todayItems(b: Brief) {
 
 const STEP_COPY = {
   company: { title: "Name your company", sub: "Every apply page leads with it.", href: "/settings?tab=company", ask: null },
-  claude: { title: "Connect Claude", sub: "Paste one URL into Claude's connectors. This ticks itself once Claude uses it.", href: "/settings?tab=claude", ask: null },
+  claude: { title: "Connect Claude", sub: "Add your private link to Claude once, and run all of this from a conversation. This ticks itself once Claude uses it.", href: "/settings?tab=claude", ask: null },
   role: {
     title: "Post your first role",
-    sub: "Claude writes the listing for each board, the form and the apply link.",
-    href: null,
-    ask: "I'm hiring a full-time operations VA. Write the listing for OnlineJobs.ph and LinkedIn, and an application form.",
+    sub: "Four questions and you have a live apply link. Listings for each board are written for you.",
+    href: "/start",
+    ask: null,
   },
   mailbox: { title: "Connect your mailbox", sub: "So receipts and messages go from your own address.", href: "/settings?tab=mailbox", ask: null },
   team: { title: "Invite a teammate", sub: "A recruiter, a hiring manager or an interviewer, each with their own Claude.", href: "/settings?tab=team", ask: null },
@@ -469,7 +521,7 @@ function Checklist({ steps, connected }: { steps: { key: keyof typeof STEP_COPY;
               </span>
               {!s.done && c.href && (
                 <Link className="btn text-xs" href={c.href}>
-                  {s.key === "claude" ? "Get the URL" : "Open"}
+                  {s.key === "claude" ? "Set it up" : s.key === "role" ? "Start" : "Open"}
                 </Link>
               )}
             </li>

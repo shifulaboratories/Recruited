@@ -1154,3 +1154,29 @@ now. site/ no longer reuses Hired's site system; its styles and motion are its o
 screens come from .github/readme/*.webp, copied in by tools/build-site.sh so there is one copy.
 Copy stays inside what the app does: it writes listings you paste (it doesn't post to boards),
 drafts messages you send, and the funnel numbers are labelled illustrative.
+
+## 2026-12-15 — The setup wizard, help and the tour, the story strip, dark public pages
+
+William asked for the first ten minutes and the app's visuals to be plug-and-play for a
+non-technical owner. Public self-serve sign-up was dropped the same evening (open source
+or a build his team sets up), so the wizard hangs off /setup: setupAction now redirects to
+/start, and Jobs shows a "Post your first role" card while the workspace has no
+non-sample job. The wizard is one data call, `launchRole` in data/starters.ts, made only
+at the last step so going back never leaves half a role. It has no tool on purpose:
+Claude already does the same with create_job (starter) and update_listing, and every
+tool costs routing quality. Pay and hours are never invented: given, they replace the
+starter's "Pay and hours: To be set" section; not given, the section is dropped so a live
+page never says "to be set". rules.test.mjs fails if a starter moves that section.
+
+Help (the ? button) and the tour are display only, no tool and nothing saved. The tour
+starts only from /jobs?tour=1 (the wizard's last screen and skip link, and Help), never by itself, so the
+screenshot tests and returning people never meet it.
+
+Applicants' pages default to dark (User.publicTheme, "dark"), which changes existing
+instances' apply pages on upgrade; the CHANGELOG says how to keep light. The pin is an
+inline script on the public pages, since the tokens switch on <html data-theme>. /s/ and
+/score/ are the team's pages and keep following the viewer's own theme.
+
+app/(app)/template.tsx re-mounts each screen so it arrives the same way. It is not a
+Suspense boundary, so the loading.tsx problem in nav-pending.tsx doesn't apply; the
+browser test's tier and stage undo steps, which rely on in-place refresh, still pass.

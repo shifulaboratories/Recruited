@@ -7,6 +7,21 @@ says so.
 
 ## Unreleased
 
+- A setup wizard: four short questions (company, kind of role, pay and hours, boards)
+  and you have a live apply link, with no Claude needed. A fresh instance's owner lands
+  on it after setup; **Post a role** on Jobs opens it again.
+- Help on every screen (the **?** in the corner) and a 60-second tour of Jobs.
+- Jobs has a new top and a **Post your first role** card while the workspace has no
+  role of its own. An applicant's page opens on their story so far: how they found you,
+  how they answered, what was decided, who met them, where it's going.
+- Drawings on empty screens, and the landing page's motion in the app: a slow glow
+  behind the top of Jobs, titles that settle in, and a light that follows the pointer
+  on cards. Reduced motion turns all of it off.
+- Applicants' pages are dark by default, in the brand's own look. To keep them light, set
+  Settings, Company, **How applicants' pages look**, or `update_company`'s
+  `public_theme`.
+- Plain words: the connection URL is now your private link.
+
 ## 0.3.0 — 14 December 2026
 
 - A voluntary demographics survey for US roles, offered after applying and kept apart

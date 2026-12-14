@@ -90,9 +90,12 @@ export async function completeSetup(input: SetupInput) {
   }, { isolationLevel: "Serializable" });
 }
 
+/** How applicants' pages look: the brand's dark, light, or whatever the applicant's device prefers. */
+export const PUBLIC_THEMES = ["dark", "light", "system"] as const;
+
 export async function updateAccount(
   userId: string,
-  input: { name?: string; email?: string; companyName?: string; companyAbout?: string; companyWebsite?: string; careersSlug?: string; password?: string },
+  input: { name?: string; email?: string; companyName?: string; companyAbout?: string; companyWebsite?: string; careersSlug?: string; password?: string; publicTheme?: string },
 ) {
   const data: Record<string, string | null> = {};
   if (input.careersSlug !== undefined) {
@@ -112,6 +115,10 @@ export async function updateAccount(
     const w = input.companyWebsite.trim();
     if (w && !/^https?:\/\/[^\s.]+\.[^\s]+$/i.test(w)) throw new UserError("The website should be a full address, starting with https://.");
     data.companyWebsite = w;
+  }
+  if (input.publicTheme !== undefined) {
+    if (!(PUBLIC_THEMES as readonly string[]).includes(input.publicTheme)) throw new UserError(`The look of applicants' pages is one of ${PUBLIC_THEMES.join(", ")}.`);
+    data.publicTheme = input.publicTheme;
   }
   if (input.email !== undefined) {
     const email = input.email.trim().toLowerCase();
