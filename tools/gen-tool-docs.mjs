@@ -90,6 +90,7 @@ const AREAS = [
       "get_password_reset_link",
       "export_workspace",
       "import_workspace",
+      "set_offsite_backup",
       "load_sample_workspace",
       "wipe_sample_workspace",
     ],

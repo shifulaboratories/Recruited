@@ -39,6 +39,7 @@ export const COVERAGE: Record<Prisma.ModelName, Coverage> = {
   LoginChallenge: "skipped: half a sign-in is a credential",
   Connection: "skipped: a Claude connection URL is a credential; connect again",
   Mailbox: "skipped: it holds the mailbox password; connect it again in Settings",
+  OffsiteBackup: "skipped: it holds the bucket's secret key; set it up again in Settings",
   RateHit: "skipped: instance housekeeping",
   Setting: "skipped: instance settings, not workspace content",
   ErrorEvent: "skipped: instance housekeeping",

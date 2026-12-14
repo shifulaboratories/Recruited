@@ -37,6 +37,8 @@ import { createJiti } from "jiti";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import net from "node:net";
+import http from "node:http";
+import { createHash } from "node:crypto";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dbName = new URL(process.env.DATABASE_URL ?? "postgresql://x/none").pathname.slice(1);
@@ -67,6 +69,8 @@ const settingsData = await load("data/settings.ts");
 const scheduledData = await load("data/scheduled.ts");
 const transferData = await load("data/transfer.ts");
 const sampleData = await load("data/sample.ts");
+const offsiteData = await load("data/offsite.ts");
+const s3 = await load("s3.ts");
 const reportsData = await load("data/reports.ts");
 const twoFactorData = await load("data/two-factor.ts");
 const totp = await load("totp.ts");
@@ -1075,6 +1079,59 @@ try {
     ok((await db.user.findUnique({ where: { id: c.id } })).companyName === (await db.user.findUnique({ where: { id: a.id } })).companyName, "the company name didn't come across");
     await refuses(call("import_workspace", c, { document: full }), /already has/);
     await refuses(call("import_workspace", b, { document: { format: "something-else" } }), /isn't a Recruited/);
+  });
+
+  await check("a nightly backup goes to the owner's bucket, signed, and restores; a bad key saves nothing and the secret never comes back", async () => {
+    // A bucket on 127.0.0.1 that checks every request's signature the way S3 does, with the one secret it knows.
+    const SECRET = "probe-secret-key";
+    const objects = new Map();
+    const server = http.createServer((req, res) => {
+      const chunks = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => {
+        const body = Buffer.concat(chunks);
+        const auth = String(req.headers.authorization ?? "");
+        const signed = /SignedHeaders=([^,]+)/.exec(auth)?.[1].split(";") ?? [];
+        const headers = Object.fromEntries(signed.map((h) => [h, String(req.headers[h] ?? "")]));
+        const region = /Credential=[^/]+\/\d+\/([^/]+)\//.exec(auth)?.[1] ?? "";
+        const expected = s3.signV4({ method: req.method, path: decodeURIComponent(req.url), headers, region, accessKeyId: "probe-key-id", secretAccessKey: SECRET });
+        const hashOk = headers["x-amz-content-sha256"] === createHash("sha256").update(body).digest("hex");
+        if (auth !== expected || !hashOk) {
+          res.writeHead(403).end("<Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calculated does not match.</Message></Error>");
+          return;
+        }
+        objects.set(req.url, body);
+        res.writeHead(200).end();
+      });
+    });
+    await new Promise((r) => server.listen(0, "127.0.0.1", r));
+    const endpoint = `http://127.0.0.1:${server.address().port}`;
+    try {
+      const target = { endpoint, bucket: "probe-bucket", region: "auto", prefix: "nightly", access_key_id: "probe-key-id" };
+      ok((await call("set_offsite_backup", a, {})).on === false, "a backup is on before any was set");
+      await refuses(call("set_offsite_backup", a, { ...target, secret_access_key: "wrong" }), /SignatureDoesNotMatch/);
+      ok((await db.offsiteBackup.count({ where: { userId: a.id } })) === 0, "a target that refused the test upload was saved");
+      await refuses(call("set_offsite_backup", a, { ...target, endpoint: "ftp://example.invalid", secret_access_key: SECRET }), /https/);
+      const on = await call("set_offsite_backup", a, { ...target, secret_access_key: SECRET });
+      ok(on.on && on.prefix === "nightly/" && objects.has("/probe-bucket/nightly/recruited-test.txt"), `it didn't save after a good test upload: ${JSON.stringify(on)}`);
+      ok(!JSON.stringify(on).includes(SECRET) && !JSON.stringify(await call("set_offsite_backup", a, {})).includes(SECRET), "the secret came back");
+      const ran = await call("set_offsite_backup", a, { run_now: true });
+      ok(ran.lastFile && !ran.lastError && ran.lastBytes > 0, `run_now didn't upload: ${JSON.stringify(ran)}`);
+      const doc = JSON.parse(objects.get(`/probe-bucket/${ran.lastFile}`).toString());
+      const empty = await person("offsite-restore");
+      const dry = await transferData.importWorkspace(empty.id, doc, { dryRun: true });
+      ok(dry.created.Job === doc.counts.Job && doc.counts.Job >= 1, "the uploaded backup doesn't restore");
+      ok((await offsiteData.runDueOffsiteBackups()).uploaded === 0, "the loop uploaded again within the day");
+      const tomorrow = await offsiteData.runDueOffsiteBackups(new Date(Date.now() + offsiteData.EVERY_MS + 60_000));
+      ok(tomorrow.uploaded >= 1, `a day later the loop uploaded ${JSON.stringify(tomorrow)}`);
+      ok((await call("set_offsite_backup", b, {})).on === false, "another workspace sees A's backup");
+      ok(!teamRules.toolAllowed("RECRUITER", "set_offsite_backup"), "a recruiter can point the backup somewhere");
+      ok(transferData.COVERAGE.OffsiteBackup.startsWith("skipped"), "a backup carries the bucket's secret");
+      ok((await call("set_offsite_backup", a, { remove: true })).on === false, "remove didn't turn it off");
+    } finally {
+      await db.offsiteBackup.deleteMany({ where: { userId: { in: made } } });
+      server.close();
+    }
   });
 
   await check("restore drill: the sample workspace survives a backup, a restore and a second backup unchanged", async () => {

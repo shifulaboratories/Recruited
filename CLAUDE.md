@@ -67,6 +67,7 @@ src/lib/starters.ts         Role starters: description, form, rubric, boards. Pu
 src/lib/data/               jobs, listings, forms, applications, public, connections, users, team,
                             activity (what MCP calls changed, for Jobs), two-factor (sign-in codes;
                             no tool on purpose), reports (from StageChange),
+                            offsite (the nightly backup to an S3 bucket; src/lib/s3.ts signs it),
                             transfer (workspace backup; COVERAGE names every model, so a new one
                             fails the typecheck until decided).
 src/lib/mcp/tools.ts        Every tool and prompt.

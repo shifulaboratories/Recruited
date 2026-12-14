@@ -76,6 +76,10 @@ says so.
   background job's last run, errors and the version. When the server catches 20 or more
   errors in an hour, it emails the owner through their connected mailbox, at most once
   a day.
+- Settings, Advanced can upload the workspace's backup, files included, to a bucket you
+  own every night: Cloudflare R2, AWS S3, Backblaze B2 or anything else that speaks S3.
+  It tests the bucket before saving and shows the last upload and any error. Claude sets
+  it up with `set_offsite_backup`.
 - For contributors: every `v*` tag now publishes a GitHub release from its changelog
   section, which is what Settings, Health checks for. `node tools/release.mjs 0.4.0`
   cuts one, and a monthly workflow opens an issue when changes have waited three weeks.
