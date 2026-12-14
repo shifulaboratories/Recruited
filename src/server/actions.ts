@@ -352,13 +352,68 @@ export async function setJobStepsAction(jobId: string, steps: { id?: string; lab
 }
 
 /** The Applicants page's bar: move everyone ticked. A hiring manager may, for applicants on their jobs. */
-export async function bulkMoveAction(ids: string[], stage: Stage): Promise<ActionState> {
+type Was<T> = { id: string; was: T }[];
+export type BulkState<T> = { error?: string; ok?: string; was?: Was<T> } | undefined;
+type StageWas = { stage: Stage; step: string | null };
+type TierWas = { tier: Tier | null; reason: string; by: string };
+
+async function bulk<T>(fn: () => Promise<{ ok: string; was?: Was<T> }>): Promise<BulkState<T>> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof UserError) return { error: e.message };
+    throw e;
+  }
+}
+
+/** Move the ticked applicants. Returns where each was, for Undo. */
+export async function bulkMoveAction(ids: string[], stage: Stage): Promise<BulkState<StageWas>> {
   const { userId, seat } = await seated({ tool: "move_stage" });
   for (const applicationId of ids) await team.reach(seat, { applicationId });
-  const r = await attempt(async () => {
+  const r = await bulk(async () => {
     const moved = await applications.moveMany(userId, ids, stage);
     for (const jobId of new Set(moved.map((m) => m.jobId))) revalidatePath(`/jobs/${jobId}`);
-  }, `Moved ${ids.length}.`);
+    return { ok: `Moved ${moved.length}.`, was: moved.map((m) => ({ id: m.id, was: m.was })) };
+  });
+  revalidatePath("/applications");
+  return r;
+}
+
+/** Undo a bulk move: each back on the stage and step it was on. */
+export async function bulkUndoMoveAction(was: Was<StageWas>) {
+  const { userId, seat } = await seated({ tool: "move_stage" });
+  for (const w of was) await team.reach(seat, { applicationId: w.id });
+  await applications.restoreStages(userId, was.map((w) => ({ id: w.id, stage: w.was.stage, step: w.was.step })));
+  revalidatePath("/applications");
+}
+
+/** Decide one tier for the ticked applicants. Returns what each had, for Undo. */
+export async function bulkTierAction(ids: string[], tier: Tier | null): Promise<BulkState<TierWas>> {
+  const { userId, seat } = await seated({ tool: "set_tier" });
+  for (const applicationId of ids) await team.reach(seat, { applicationId });
+  const r = await bulk(async () => {
+    const set = await applications.setTierMany(userId, ids, tier, "", "app");
+    return { ok: tier ? `${set.length} set to ${tier} tier.` : `Cleared ${set.length} tiers.`, was: set.map((x) => ({ id: x.id, was: x.was })) };
+  });
+  revalidatePath("/applications");
+  return r;
+}
+
+export async function bulkUndoTierAction(was: Was<TierWas>) {
+  const { userId, seat } = await seated({ tool: "set_tier" });
+  for (const w of was) await team.reach(seat, { applicationId: w.id });
+  await applications.restoreTiers(userId, was);
+  revalidatePath("/applications");
+}
+
+/** Archive the ticked applicants, or bring them back (Undo). Owners and recruiters, as with the tool. */
+export async function bulkArchiveAction(ids: string[], restore = false): Promise<BulkState<null>> {
+  const { userId } = await seated({ tool: "archive_applications" });
+  const r = await bulk<null>(async () => {
+    const done = await applications.archiveMany(userId, ids, restore);
+    for (const jobId of new Set(done.map((m) => m.jobId))) revalidatePath(`/jobs/${jobId}`);
+    return { ok: restore ? `Brought back ${done.length}.` : `Archived ${done.length}.` };
+  });
   revalidatePath("/applications");
   return r;
 }

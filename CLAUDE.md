@@ -96,6 +96,7 @@ npm run probe     # tools/probe.mjs: every tool against a database named *probe*
 npm run build
 npm run browser   # tools/browser.mjs: setup, the apply page's recorder and Settings, in
                   # Chromium against that build, on a probe database with nobody on it
+npm run load      # tools/load.mjs: the apply route under a burst, at its rate limits and in races
 ```
 
 `.github/workflows/image.yml` also runs `tools/image-test.sh` on every pull request: the
@@ -107,7 +108,7 @@ The probe needs its own database (`createdb recruited_probe`, then
 `DATABASE_URL=…/recruited_probe npx prisma migrate deploy`) and refuses any other,
 because it creates and deletes accounts. It fails when a tool in `TOOLS` has no case,
 so a new tool gets one in the same commit, along with a cross-workspace line if it takes
-an id. `.github/workflows/gate.yml` runs all six on every pull request and on main.
+an id. `.github/workflows/gate.yml` runs all seven on every pull request and on main.
 
 Migrations are additive within a minor version (0.2.x): new tables, new columns with
 defaults. A change that drops or renames something is announced in CHANGELOG.md one

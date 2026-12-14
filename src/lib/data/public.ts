@@ -228,7 +228,11 @@ async function saveApplication(listingSlug: string, p: PublicPayload) {
   const candidate = await upsertCandidate(userId, { name: p.name!, email: p.email! });
   if (p.timeZone && p.timeZone !== candidate.timeZone) await db.candidate.update({ where: { id: candidate.id }, data: { timeZone: p.timeZone } });
   const existing = await db.application.findUnique({ where: { jobId_candidateId: { jobId: l.jobId, candidateId: candidate.id } } });
-  if (existing && !existing.archivedAt) throw new UserError("You've already applied for this role with that email address. We have your application.");
+  if (existing && !existing.archivedAt) {
+    // Another tap of this same send landed between the check above and here.
+    if (p.requestId && existing.requestId === p.requestId) return { applicationId: existing.id, userId, repeat: true };
+    throw new UserError("You've already applied for this role with that email address. We have your application.");
+  }
 
   const hasKnockouts = questions.some((q) => q.knockout);
   const requestId = p.requestId ?? null;
@@ -268,6 +272,10 @@ async function saveApplication(listingSlug: string, p: PublicPayload) {
     // Two tries of one send arriving together: the other one won, and it's the same application.
     const won = (e as { code?: string })?.code === "P2002" ? await first() : null;
     if (won) return won;
+    // The same email sent from two pages at the same moment (two tabs, two devices): the
+    // other one made the application, so this one has already applied. Found by the load test.
+    if ((e as { code?: string })?.code === "P2002" && (await db.application.findUnique({ where: { jobId_candidateId: { jobId: l.jobId, candidateId: candidate.id } }, select: { archivedAt: true } }))?.archivedAt === null)
+      throw new UserError("You've already applied for this role with that email address. We have your application.");
     throw e;
   }
 }

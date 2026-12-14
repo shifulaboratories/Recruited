@@ -130,7 +130,7 @@ export async function moveMany(userId: string, applicationIds: string[], stage: 
   if (!stage && !step) throw new UserError("Say which stage, or which of the job's stages by name.");
   const apps = await db.application.findMany({
     where: { id: { in: ids }, userId, archivedAt: null, job: { archivedAt: null } },
-    select: { id: true, jobId: true, stage: true, candidate: { select: { name: true } }, job: { select: { title: true, steps: true } } },
+    select: { id: true, jobId: true, stage: true, step: true, candidate: { select: { name: true } }, job: { select: { title: true, steps: true } } },
   });
   if (apps.length !== ids.length) notFound("application");
   apps.sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id));
@@ -147,7 +147,26 @@ export async function moveMany(userId: string, applicationIds: string[], stage: 
     ...stageChanges(userId, plan.map((p) => ({ id: p.a.id, from: p.a.stage, to: p.stage }))),
   ]);
   notifyMoves(userId, plan.map((p) => ({ id: p.a.id, from: p.a.stage, to: p.stage })));
-  return plan.map((p) => ({ id: p.a.id, name: p.a.candidate.name, jobId: p.a.jobId, stage: p.stage, step: p.label }));
+  return plan.map((p) => ({ id: p.a.id, name: p.a.candidate.name, jobId: p.a.jobId, stage: p.stage, step: p.label, was: { stage: p.a.stage, step: p.a.step } }));
+}
+
+/**
+ * Put applications back on the stage and step they were on: the app's Undo
+ * after a bulk move. Each entry is what moveMany returned as `was`. The step is
+ * restored as saved, even if the job's steps changed in the seconds between.
+ */
+export async function restoreStages(userId: string, entries: { id: string; stage: Stage; step: string | null }[]) {
+  if (!entries.length) return [];
+  if (entries.length > 200) throw new UserError("Put back at most 200 at a time.");
+  if (entries.some((e) => !STAGES.includes(e.stage))) throw new UserError(`stage is one of ${STAGES.join(", ")}.`);
+  const apps = await db.application.findMany({ where: { id: { in: entries.map((e) => e.id) }, userId, archivedAt: null, job: { archivedAt: null } }, select: { id: true, stage: true } });
+  if (apps.length !== new Set(entries.map((e) => e.id)).size) notFound("application");
+  const now = new Map(apps.map((a) => [a.id, a.stage]));
+  await db.$transaction([
+    ...entries.map((e) => db.application.update({ where: { id: e.id }, data: { stage: e.stage, step: e.step } })),
+    ...stageChanges(userId, entries.map((e) => ({ id: e.id, from: now.get(e.id)!, to: e.stage }))),
+  ]);
+  return entries.map((e) => e.id);
 }
 
 /** The StageChange rows for a set of moves, leaving out moves that stay within a stage. Run them in the same transaction as the move. */
@@ -494,6 +513,52 @@ export async function setTier(userId: string, applicationId: string, tier: Tier 
   });
   if (tier === "A" && a.tier !== "A") notify(userId, { event: "a_tier", applicationIds: [a.id] });
   return saved;
+}
+
+/**
+ * Decide one tier for several applicants at once, all or none: every id is
+ * checked first. Returns what each had before, for the app's Undo.
+ */
+export async function setTierMany(userId: string, applicationIds: string[], tier: Tier | null, reason: string, by: "app" | "mcp") {
+  const ids = Array.from(new Set(applicationIds.filter(Boolean)));
+  if (!ids.length) throw new UserError("Name at least one application.");
+  if (ids.length > 200) throw new UserError("Set at most 200 at a time.");
+  if (tier !== null && !TIERS.includes(tier)) throw new UserError("tier is A, B or C.");
+  const apps = await db.application.findMany({
+    where: { id: { in: ids }, userId, archivedAt: null, job: { archivedAt: null } },
+    select: { id: true, tier: true, tierReason: true, tierBy: true, candidate: { select: { name: true } } },
+  });
+  if (apps.length !== ids.length) notFound("application");
+  const data = tier === null ? { tier: null, tierReason: "", tierBy: "", tierAt: null } : { tier, tierReason: reason.trim(), tierBy: by, tierAt: new Date() };
+  await db.application.updateMany({ where: { id: { in: ids }, userId }, data });
+  return apps.map((a) => ({ id: a.id, name: a.candidate.name, tier, was: { tier: a.tier, reason: a.tierReason, by: a.tierBy } }));
+}
+
+/** Put several tiers back as they were: the app's Undo after a bulk tier. */
+export async function restoreTiers(userId: string, entries: { id: string; was: { tier: Tier | null; reason: string; by: string } }[]) {
+  if (entries.length > 200) throw new UserError("Put back at most 200 at a time.");
+  for (const e of entries) await restoreTier(userId, e.id, e.was);
+  return entries.length;
+}
+
+/**
+ * Take applications out of every list without deleting them, or bring them
+ * back with restore. Archived applications keep everything; a backup and the
+ * lists leave them out, and a data request or deletion still covers them.
+ * Restoring is the one read here that must find archived rows, so it filters
+ * on archivedAt not null instead of excluding them.
+ */
+export async function archiveMany(userId: string, applicationIds: string[], restore = false) {
+  const ids = Array.from(new Set(applicationIds.filter(Boolean)));
+  if (!ids.length) throw new UserError("Name at least one application.");
+  if (ids.length > 200) throw new UserError("Archive at most 200 at a time.");
+  const apps = await db.application.findMany({
+    where: { id: { in: ids }, userId, archivedAt: restore ? { not: null } : null, job: { archivedAt: null } },
+    select: { id: true, jobId: true, candidate: { select: { name: true } } },
+  });
+  if (apps.length !== ids.length) throw new UserError(restore ? "Some of those aren't archived applications in this workspace." : "No application with that id in this workspace, or it's already archived.");
+  await db.application.updateMany({ where: { id: { in: ids }, userId }, data: { archivedAt: restore ? null : new Date() } });
+  return apps.map((a) => ({ id: a.id, name: a.candidate.name, jobId: a.jobId }));
 }
 
 /** Make the assistant's proposal the decision, as it stands. */
