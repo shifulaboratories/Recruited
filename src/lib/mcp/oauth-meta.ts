@@ -15,7 +15,7 @@ export function protectedResource(base: string) {
     scopes_supported: ["recruited"],
     bearer_methods_supported: ["header"],
     resource_name: "Recruited",
-    resource_documentation: "https://docs.recruited.tools/connect",
+    resource_documentation: "https://recruited.tools/docs/connect/",
   };
 }
 
