@@ -352,12 +352,16 @@ try {
     // Screening: the same send again succeeds; a different send to the same form is still refused.
     const form = await db.form.findUnique({ where: { id: screeningId } });
     const token = (await db.application.findUnique({ where: { id: one.applicationId } })).screenToken;
-    const answer = { answers: { reply: "Sorry Sam, it ships today." }, telemetry: {}, recorded: true, durationMs: 1000, requestId: `scr-${stamp}-once` };
+    const answer = { answers: { reply: "Sorry Sam, it ships today." }, telemetry: { reply: { typedChars: 26, keystrokes: 26, focusMs: 600_000, typingMs: 300_000 } }, recorded: true, durationMs: 1000, requestId: `scr-${stamp}-once` };
     const s1 = await publicData.submitScreening(form.slug, token, answer);
     const s2 = await publicData.submitScreening(form.slug, token, answer);
     ok(!s1.repeat && s2.repeat, "a second tap of the same screening send wasn't found");
     await refuses(publicData.submitScreening(form.slug, token, { ...answer, requestId: `scr-${stamp}-other` }), /already sent/);
     ok((await db.submission.count({ where: { formId: form.id, applicationId: one.applicationId } })) === 1, "the screening form was saved twice");
+    // A work sample says how long they were in its box; other written answers don't.
+    const read = (await call("get_application", a, { application_id: one.applicationId })).submissions.flatMap((x) => x.answers);
+    ok(/^10 minutes in the answer box, 5 minutes of it typing\.$/.test(read.find((x) => x.questionId === "reply")?.timeSpent?.summary ?? ""), "the work sample has no time spent");
+    ok(read.find((x) => x.questionId === "inbox")?.timeSpent === null, "a plain answer has a work-sample time");
     await appsData.archiveApplication(a.id, one.applicationId);
     await appsData.archiveApplication(a.id, both[0].applicationId);
   });
