@@ -91,7 +91,10 @@ export async function fileReplies(userId: string, mails: IncomingMail[]) {
   for (const mail of mails) {
     const from = mail.from.trim().toLowerCase();
     if (!from) continue;
-    const candidate = await db.candidate.findFirst({ where: { userId, email: { equals: from, mode: "insensitive" } }, select: { id: true } });
+    const candidate = await db.candidate.findFirst({
+      where: { userId, OR: [{ email: { equals: from, mode: "insensitive" } }, { otherEmails: { has: from } }] },
+      select: { id: true },
+    });
     if (!candidate) continue;
     const apps = await db.application.findMany({
       where: { userId, candidateId: candidate.id, archivedAt: null, job: { archivedAt: null } },
@@ -146,10 +149,14 @@ export async function checkInbox(userId: string, now = new Date()) {
         if (addr && addr !== m.fromEmail.toLowerCase()) senders.set(e.uid, addr);
         lastUid = Math.max(lastUid, e.uid);
       }
+      const addrs = [...new Set(senders.values())];
       const known = new Set(
-        (await db.candidate.findMany({ where: { userId, email: { in: [...new Set(senders.values())], mode: "insensitive" } }, select: { email: true } })).map((c) =>
-          c.email.toLowerCase(),
-        ),
+        (
+          await db.candidate.findMany({
+            where: { userId, OR: [{ email: { in: addrs, mode: "insensitive" } }, { otherEmails: { hasSome: addrs } }] },
+            select: { email: true, otherEmails: true },
+          })
+        ).flatMap((c) => [c.email.toLowerCase(), ...c.otherEmails]),
       );
       for (const [uid, addr] of senders) if (known.has(addr)) wanted.push(uid);
     }

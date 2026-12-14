@@ -7,10 +7,10 @@ import { reaches } from "@/lib/data/team";
 import { seesEverything } from "@/lib/team";
 import { formatPay, getJob } from "@/lib/data/jobs";
 import { applyPath, listingReport } from "@/lib/data/listings";
-import { listApplications } from "@/lib/data/applications";
+import { listApplications, talentPool } from "@/lib/data/applications";
 import { BOARDS, boardByKey, renderListing, toHtml } from "@/lib/boards";
 import { readQuestions } from "@/lib/forms";
-import { closeOutAction, createListingAction, duplicateJobAction, markListingPosted, setJobStatus, setListingStatus } from "@/server/actions";
+import { addFromPoolAction, closeOutAction, createListingAction, duplicateJobAction, markListingPosted, setJobStatus, setListingStatus } from "@/server/actions";
 import { closeOutJob, DEFAULT_CLOSEOUT } from "@/lib/data/closeout";
 import { ActionForm, AskClaude, CopyButton } from "@/components/forms";
 import { EditableForm } from "@/components/form-editor";
@@ -49,6 +49,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
   const loop = filled && full ? await closeOutJob(userId, job.id, { dryRun: true }) : null;
   const pending = loop?.wouldDraft ?? 0;
   const ask = full ? nextAsk(job.title, job.forms, applications) : null;
+  const pool = full && job.status === "OPEN" ? await talentPool(userId, job.id, { limit: 8 }) : null;
 
   return (
     <div className="space-y-10">
@@ -325,6 +326,38 @@ export default async function JobPage({ params, searchParams }: { params: Promis
           </div>
         )}
       </section>
+
+      {pool && pool.total > 0 && (
+        <section aria-labelledby="talent-pool">
+          <SectionHead title="Past applicants worth another look" count={pool.total} />
+          <p className="text-[12.5px] text-rt-muted mb-3">
+            Strong in another job (tier A or B, or interviewed), not hired there, and not in this one yet. Adding them sends nothing; invite them from their page.
+          </p>
+          <ul className="card divide-y divide-rt-border overflow-hidden text-[13px]">
+            {pool.people.map((p) => (
+              <li key={p.applicationId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
+                <Link className="font-medium hover:underline" href={`/applications/${p.applicationId}`}>
+                  {p.name}
+                </Link>
+                <span className="text-rt-muted">
+                  {p.appliedFor}
+                  {p.tier ? ` · ${p.tierDecided ? "" : "proposed "}${p.tier}` : ""}
+                  {p.reached === "INTERVIEW" || p.reached === "OFFER" ? ` · reached ${p.reached === "OFFER" ? "an offer" : "interview"}` : ""}
+                </span>
+                <span className="flex-1" />
+                <ActionForm action={addFromPoolAction.bind(null, job.id, p.applicationId)} submit="Add to this job">
+                  {null}
+                </ActionForm>
+              </li>
+            ))}
+          </ul>
+          {pool.total > pool.people.length && (
+            <p className="text-[12px] text-rt-faint mt-2">
+              {pool.total - pool.people.length} more. Ask Claude for the talent pool for {job.title} to see them all.
+            </p>
+          )}
+        </section>
+      )}
 
       <div className="grid lg:grid-cols-2 gap-6 items-start">
         <section>

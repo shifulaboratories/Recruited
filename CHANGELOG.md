@@ -7,6 +7,14 @@ says so.
 
 ## Unreleased
 
+- A talent pool: an open job's page lists strong past applicants from your other jobs
+  who weren't hired, with Add to this job (`talent_pool`).
+- Merge two applicants who are one person under two addresses, from Worth a closer look
+  or with `merge_applicants`. The second address stays on the person, so their replies
+  still file.
+- A job feed: your careers page at `/feed.xml`, in Indeed's XML format, for boards and
+  aggregators that read one. Settings shows the address.
+- Recent from Claude downloads as a CSV of the last 100 changes.
 - An offer page for the applicant. Each offer version has a link where they read the
   terms (once it's extended) and accept by typing their name, or decline. The answer
   shows on their page and in the brief; hiring them stays your step.

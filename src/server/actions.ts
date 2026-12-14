@@ -328,6 +328,27 @@ export async function markListingPosted(listingId: string, _: ActionState, form:
   return r;
 }
 
+/** Add a past applicant to this job from the job page's talent pool. Nothing is sent. */
+export async function addFromPoolAction(jobId: string, pastApplicationId: string, _: ActionState, _form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ tool: "talent_pool", jobId, applicationId: pastApplicationId });
+  const r = await attempt(async () => {
+    await applications.addFromPool(userId, jobId, pastApplicationId, "app");
+  }, "Added to this job.");
+  revalidatePath(`/jobs/${jobId}`);
+  return r;
+}
+
+/** Fold another applicant into this one, from the applicant page's "Worth a closer look". */
+export async function mergeApplicantsAction(keepApplicationId: string, duplicateApplicationId: string, _: ActionState, _form: FormData): Promise<ActionState> {
+  const { userId, person } = await seated({ tool: "merge_applicants", applicationId: keepApplicationId });
+  await seated({ tool: "merge_applicants", applicationId: duplicateApplicationId });
+  const r = await attempt(async () => {
+    await applications.mergeApplicants(userId, keepApplicationId, duplicateApplicationId, { writtenBy: "app", authorId: person.id });
+  }, "Merged.");
+  revalidatePath(`/applications/${keepApplicationId}`);
+  return r;
+}
+
 /** Move to a stage, or to one of the job's own steps by id (the board and the applicant page pass the step). */
 export async function moveStage(applicationId: string, stage: Stage | undefined, step?: string) {
   const { userId } = await seated({ tool: "move_stage", applicationId });

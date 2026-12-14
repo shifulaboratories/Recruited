@@ -1,6 +1,6 @@
 ---
 title: "Applicants"
-description: "13 tools. Everyone who applied, with their answers and how each written answer arrived."
+description: "15 tools. Everyone who applied, with their answers and how each written answer arrived."
 icon: "users"
 ---
 
@@ -148,6 +148,29 @@ Put someone in a job's pipeline by hand: they applied inside a board (Upwork, Li
 | `source` | string |  | Where they came from: 'upwork', 'referral: Ana', 'sourced on LinkedIn'. |
 | `listing_id` | string |  | The listing they responded to, if any, so listing_report counts them. |
 | `note` | string |  | Anything worth keeping from where you found them. |
+
+### `talent_pool`
+
+**Find past applicants for a job.** Reads only. The owner and recruiters can call it.
+
+People who applied to your other jobs and did well there (tier A or B, decided or proposed, or reached an interview) but weren't hired, and whose application there is over: rejected, or the job closed. One row per person, their strongest past application first. Reach for it when a new role opens, or the person asks 'anyone from before who'd fit?'. Leaves out anyone already in this job, anyone hired, and anyone who withdrew. Nothing is sent and nobody is added. Read get_application before suggesting someone; to bring one in, add_applicant with their email (source 'talent pool'), then prep_message for a note inviting them to apply, which the person approves.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `job_id` | string | yes | The job you're filling. |
+| `limit` | number |  | People to return, up to 100. Default 25; the result says the total. |
+
+### `merge_applicants`
+
+**Merge two applicants who are one person.** Deletes or overwrites. The owner and recruiters can call it.
+
+Fold a duplicate applicant into another: the same person who applied under two email addresses. Their applications to other jobs move across; where both applied to the same job, the duplicate's answers, notes, messages, interviews, references and history join the kept application, whose stage and tier stand, and the duplicate application goes. The duplicate's address stays on the person, so replies from it still file and a new application from it joins them. Can't be undone. get_application's signals.sharedContact names likely duplicates; a shared phone or inbox can also be two people, so ask the person before merging. Call with dry_run first and show what it would do.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `keep_application_id` | string | yes | An application of the person to keep. Their name and email stay. |
+| `duplicate_application_id` | string | yes | An application of the duplicate, to fold in. |
+| `dry_run` | boolean |  | true: say what would move without saving. Default false. |
 
 ### `import_applicants`
 

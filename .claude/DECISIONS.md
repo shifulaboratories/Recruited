@@ -1036,3 +1036,30 @@ HIRED is the person's call, and it's what fires the hired webhook. Plain form po
 under the public rate limit; error codes, not text, travel in the redirect, so the page
 can't be made to show arbitrary words. No new tool: record_offer returns link, and
 prep_message's offer carries it with guidance to mark the version EXTENDED when it goes.
+
+## 2026-12-14 — Activity CSV and the careers job feed
+
+Recent from Claude gets a CSV download (/files/activity, owner and recruiter only, like the
+list), capped at the last 100; every cell is formula-defused because tool names and record
+titles come from applicants and assistants. The careers feed is Indeed's XML at
+/careers/<slug>/feed.xml: the format most aggregators accept, built from the same query as
+the careers page, so a job leaves the feed the moment it leaves the page. No new tool:
+update_company returns careersFeedUrl.
+
+## 2026-12-14 — Talent pool and merging applicants
+
+talent_pool is a read, not a list_applications argument: it answers a different question
+(people, not applications) and returns one row per person, their strongest past
+application. The pool is applications that are over (REJECTED, or the job CLOSED) and were
+strong (tier A or B, decided or proposed, or ever moved to INTERVIEW or OFFER), minus anyone
+in the job, hired anywhere or who ever withdrew: withdrawing is them saying no, and the pool
+should not be the way around that. Bringing someone in is add_applicant (email-matched), so
+nothing goes to them without the person approving a message.
+
+merge_applicants takes two application ids, since that is what get_application's
+sharedContact signal names. Where both applied to the same job the duplicate's rows are
+re-pointed to the kept application and the duplicate application deleted; the kept stage and
+tier stand. Two offer histories for one job refuse rather than renumber versions. The
+duplicate's email lands in Candidate.otherEmails, which upsertCandidate, IMAP reply filing,
+search and the privacy tools all read, so a merge never strands mail or a data request.
+Never automatic: a shared phone or inbox is often two people.

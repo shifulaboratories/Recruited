@@ -132,6 +132,39 @@ export async function publicCareers(careersSlug: string) {
   };
 }
 
+/**
+ * The careers page as a job feed, for boards that read one (Indeed's XML
+ * format, which most aggregators also take). The same jobs and facts as the
+ * page, plus each careers listing's text. Public, like the page.
+ */
+export async function careersFeed(careersSlug: string) {
+  const u = await db.user.findUnique({ where: { careersSlug }, select: { id: true, companyName: true, companyWebsite: true } });
+  if (!u) return null;
+  const jobs = await db.job.findMany({
+    where: { userId: u.id, archivedAt: null, status: "OPEN", listings: { some: { board: "careers", status: "LIVE" } } },
+    orderBy: { createdAt: "desc" },
+    include: { listings: { where: { board: "careers", status: "LIVE" }, orderBy: { variant: "asc" }, take: 1, select: { id: true, slug: true, title: true, body: true, updatedAt: true } } },
+  });
+  return {
+    company: u.companyName,
+    companyWebsite: u.companyWebsite,
+    jobs: jobs.map((j) => ({
+      id: j.listings[0]!.id,
+      title: j.listings[0]!.title,
+      body: j.listings[0]!.body,
+      date: j.listings[0]!.updatedAt,
+      location: j.location,
+      workplace: j.workplace,
+      employmentType: j.employmentType,
+      salaryMin: j.salaryMin,
+      salaryMax: j.salaryMax,
+      salaryCurrency: j.salaryCurrency,
+      salaryPeriod: j.salaryPeriod,
+      applyPath: `/apply/${j.listings[0]!.slug}`,
+    })),
+  };
+}
+
 function buildAnswers(questions: FormQuestion[], p: PublicPayload) {
   const errors: Record<string, string> = {};
   const files: Record<string, { filename: string; mimeType: string; size: number; data: Uint8Array<ArrayBuffer> }> = {};

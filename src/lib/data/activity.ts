@@ -25,8 +25,8 @@ export async function recordToolCall(
 }
 
 /** The latest calls, newest first, with who made them and the names of what they touched. */
-export async function recentToolCalls(userId: string, limit = 20) {
-  const rows = await db.toolCall.findMany({ where: { userId }, orderBy: { at: "desc" }, take: Math.min(Math.max(limit, 1), 100) });
+export async function recentToolCalls(userId: string, limit = 20, max = 100) {
+  const rows = await db.toolCall.findMany({ where: { userId }, orderBy: { at: "desc" }, take: Math.min(Math.max(limit, 1), max) });
   const appIds = [...new Set(rows.map((r) => r.applicationId).filter((x): x is string => !!x))];
   const jobIds = [...new Set(rows.map((r) => r.jobId).filter((x): x is string => !!x))];
   const personIds = [...new Set(rows.map((r) => r.personId))];
@@ -50,4 +50,18 @@ export async function recentToolCalls(userId: string, limit = 20) {
     job: r.jobId ? (job.get(r.jobId)?.title ?? app.get(r.applicationId ?? "")?.job.title ?? null) : (app.get(r.applicationId ?? "")?.job.title ?? null),
     count: r.count,
   }));
+}
+
+const cell = (v: unknown) => {
+  const t = v instanceof Date ? v.toISOString() : String(v ?? "");
+  // Quote every cell; a leading = + - @ would run as a formula in a spreadsheet.
+  return `"${(/^[=+\-@\t\r]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`;
+};
+
+/** Everything the workspace still keeps (the last 500), as CSV for a spreadsheet: Jobs, Recent from Claude, Download. */
+export async function toolCallsCsv(userId: string, titles: Map<string, string>) {
+  const rows = await recentToolCalls(userId, KEEP, KEEP);
+  const head = ["When (UTC)", "Who", "What", "Tool", "Went through", "Applicant", "Job", "How many"];
+  const lines = rows.map((r) => [r.at, r.by, titles.get(r.tool) ?? r.tool, r.tool, r.ok ? "yes" : "no", r.applicant ?? "", r.job ?? "", r.count || ""].map(cell).join(","));
+  return [head.map(cell).join(","), ...lines].join("\r\n") + "\r\n";
 }

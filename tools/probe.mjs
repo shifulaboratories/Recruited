@@ -78,6 +78,7 @@ const timelineData = await load("data/timeline.ts");
 const notifyData = await load("data/notify.ts");
 const briefMailData = await load("data/brief-mail.ts");
 const repliesData = await load("data/replies.ts");
+const activityData = await load("data/activity.ts");
 const messagesData = await load("data/messages.ts");
 const twoFactorData = await load("data/two-factor.ts");
 const totp = await load("totp.ts");
@@ -300,6 +301,51 @@ try {
     await db.application.deleteMany({ where: { userId: b.id } });
     await db.candidate.deleteMany({ where: { userId: b.id } });
     await db.job.delete({ where: { id: theirs.id } });
+  });
+
+  await check("the talent pool offers strong past applicants for a new job, and merging folds a duplicate into one person", async () => {
+    const old = await call("create_job", a, { title: "Pool Probe Old", status: "OPEN" });
+    const fresh = await call("create_job", a, { title: "Pool Probe New", status: "OPEN" });
+    const strong = (await call("add_applicant", a, { job_id: old.id, name: "Pia Pool", email: `pia-${stamp}@probe.invalid` })).applicationId;
+    const weak = (await call("add_applicant", a, { job_id: old.id, name: "Wes Pool", email: `wes-${stamp}@probe.invalid` })).applicationId;
+    const interviewed = (await call("add_applicant", a, { job_id: old.id, name: "Ida Pool", email: `ida-${stamp}@probe.invalid` })).applicationId;
+    const active = (await call("add_applicant", a, { job_id: old.id, name: "Abe Pool", email: `abe-${stamp}@probe.invalid` })).applicationId;
+    await call("set_tier", a, { application_id: strong, tier: "A", reason: "probe" });
+    await call("set_tier", a, { application_id: weak, tier: "C", reason: "probe" });
+    await call("set_tier", a, { application_id: active, tier: "A", reason: "probe" });
+    await call("move_stage", a, { application_id: interviewed, stage: "INTERVIEW" });
+    for (const id of [strong, weak, interviewed]) await call("move_stage", a, { application_id: id, stage: "REJECTED" });
+    let pool = await call("talent_pool", a, { job_id: fresh.id });
+    const names = pool.people.map((p) => p.name);
+    ok(names[0] === "Pia Pool" && names.includes("Ida Pool"), `the pool is ${names.join(", ")}`);
+    ok(!names.includes("Wes Pool") && !names.includes("Abe Pool"), "a C-tier or still-active applicant is in the pool");
+    await call("add_applicant", a, { job_id: fresh.id, name: "Pia Pool", email: `pia-${stamp}@probe.invalid`, source: "talent pool" });
+    pool = await call("talent_pool", a, { job_id: fresh.id });
+    ok(!pool.people.some((p) => p.name === "Pia Pool"), "someone already in the job is still offered");
+
+    // Ida applied to the new job under another address: one person, two records.
+    const idaNew = (await call("add_applicant", a, { job_id: fresh.id, name: "Ida P.", email: `ida.work-${stamp}@probe.invalid` })).applicationId;
+    const idaOld2 = (await call("add_applicant", a, { job_id: old.id, name: "Ida P.", email: `ida.work-${stamp}@probe.invalid` }).catch(() => null))?.applicationId;
+    await call("add_note", a, { application_id: idaNew, body: "Note on the duplicate" });
+    const dry = await call("merge_applicants", a, { keep_application_id: interviewed, duplicate_application_id: idaNew, dry_run: true });
+    ok(!dry.saved && dry.moved.includes("Pool Probe New") && dry.joined.includes("Pool Probe Old"), `dry run said ${JSON.stringify(dry)}`);
+    ok(await db.application.findUnique({ where: { id: idaNew } }), "the dry run saved");
+    await call("merge_applicants", a, { keep_application_id: interviewed, duplicate_application_id: idaNew });
+    const after = await call("get_application", a, { application_id: idaNew });
+    ok(after.candidate.name === "Ida Pool" && after.candidate.otherEmails.includes(`ida.work-${stamp}@probe.invalid`), "the duplicate's address wasn't kept");
+    ok(after.notes.some((n) => n.body === "Note on the duplicate"), "the moved application lost its note");
+    ok(!(await db.application.findUnique({ where: { id: idaOld2 } })), "the duplicate application for the same job is still there");
+    const keptOld = await call("get_application", a, { application_id: interviewed });
+    ok(keptOld.stage === "REJECTED" && keptOld.notes.some((n) => /Merged in Ida P\./.test(n.body)), "the kept application changed stage or has no merge note");
+    ok(!(await db.candidate.findFirst({ where: { userId: a.id, email: `ida.work-${stamp}@probe.invalid` } })), "the duplicate person is still there");
+    // A new application from the folded address joins the same person.
+    const third = await call("create_job", a, { title: "Pool Probe Third", status: "OPEN" });
+    const again = (await call("add_applicant", a, { job_id: third.id, name: "Ida P.", email: `IDA.work-${stamp}@probe.invalid` })).applicationId;
+    ok((await db.application.findUnique({ where: { id: again } })).candidateId === keptOld.candidate.id, "the folded address made a new person");
+    ok((await call("list_applications", a, { search: `ida.work-${stamp}@probe.invalid` })).applications.length >= 1, "search can't find the folded address");
+    await refuses(call("merge_applicants", a, { keep_application_id: interviewed, duplicate_application_id: again }), /already/);
+    await refuses(call("merge_applicants", b, { keep_application_id: interviewed, duplicate_application_id: strong }), /No application|not found/i);
+    for (const j of [old, fresh, third]) await jobsData.archiveJob(a.id, j.id);
   });
 
   await check("the public form refuses an answer set with a required question missing", async () => {
@@ -976,6 +1022,9 @@ try {
     await call("update_listing", a, { listing_id: live.id, status: "LIVE" });
     const page = await publicData.publicCareers(`probe-${stamp}`);
     ok(page.jobs.length === 1 && page.jobs[0].title === "Careers Probe Role", `careers lists ${JSON.stringify(page.jobs.map((j) => j.title))}`);
+    const feed = await publicData.careersFeed(`probe-${stamp}`);
+    ok(feed.jobs.length === 1 && feed.jobs[0].body === "Do the work." && feed.jobs[0].applyPath.startsWith("/apply/"), `the job feed: ${JSON.stringify(feed.jobs)}`);
+    ok((await publicData.careersFeed("no-such-careers-page")) === null, "a feed for a careers page that doesn't exist");
     ok((await publicData.publicListing(live.applyUrl.split("/").pop())).indexable === true, "the live careers listing isn't indexable");
     ok((await publicData.publicListing(slug)).indexable === false, "an onlinejobs_ph apply link is indexable");
     await jobsData.archiveJob(a.id, open.id);
@@ -1422,6 +1471,16 @@ try {
     ok(prep.offer.link === v2.link, "prep_message doesn't give the latest version's link");
     await refuses(call("prep_message", b, { application_id: oid, kind: "OFFER" }));
     ok((await publicData.publicOffer("nope")) === null, "a made-up token found an offer");
+  });
+
+  await check("Recent from Claude downloads as CSV, with formulas defused, and only the workspace's own", async () => {
+    await db.toolCall.create({ data: { userId: a.id, personId: a.id, tool: "add_note", ok: true } });
+    await db.toolCall.create({ data: { userId: b.id, personId: b.id, tool: "add_note", ok: true } });
+    const csv = await activityData.toolCallsCsv(a.id, new Map([["add_note", "=HYPERLINK(1)"]]));
+    const lines = csv.trim().split("\r\n");
+    ok(lines[0].startsWith('"When (UTC)"') && lines.length >= 2, "the CSV has no header or rows");
+    ok(csv.includes(`"'=HYPERLINK(1)"`), "a cell starting with = wasn't defused");
+    ok(!csv.includes("Probe b"), "B's activity is in A's CSV");
   });
 
   await check("the owner changes a role, withdraws an invite and removes a teammate, whose connection then stops", async () => {

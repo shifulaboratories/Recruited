@@ -88,3 +88,16 @@ When someone passes every must-have question on a job that has a screening form,
 ## The offer page
 
 Each offer version has its own page for the applicant, linked under the offer on their page and returned by `record_offer`. Claude puts the link in the offer email. The page shows the terms once you mark that version extended; a draft shows "not ready yet", and an older version's link says it was replaced. The applicant accepts by typing their full name, or declines. Their answer becomes the offer's status, marked as theirs, and shows on the applicant's page and in the daily brief. Accepting doesn't move them to Hired: that stays your step. Nothing is emailed when they answer.
+
+## The careers page as a job feed
+
+Your careers page has a feed at its address plus `/feed.xml`, in Indeed's XML format, which most job aggregators also read. It lists the same jobs as the page: every open job with a live careers listing, with its title, text, location, pay when you set it, and apply link. Settings, under Company, shows the address, and `update_company` returns it as `careersFeedUrl`. Give it to a board that asks for a feed; nothing is sent anywhere until a board fetches it.
+
+## Past applicants worth another look
+
+An open job's page lists people from your other jobs who did well there, tier A or B or reached an interview, weren't hired, and aren't in this job yet: the talent pool. Add to this job puts one in its pipeline with the source "talent pool" and sends nothing; invite them from their page when you're ready. Ask Claude for the talent pool for a job to see the whole list (`talent_pool`). Anyone who withdrew from an earlier job is left out.
+
+## Merging two applicants who are one person
+
+When someone applies under two addresses, the applicant page's Worth a closer look names the other record (same phone or same inbox). If you know it's one person, open Same person as … and merge: the other record's applications, answers, notes, messages and interviews move to this one, this applicant's name and email stay, and the other address is kept, so replies from it still file and a new application from it joins this person. It can't be undone, and nothing is ever merged automatically. Claude does the same with `merge_applicants`, and shows you a dry run first.
+

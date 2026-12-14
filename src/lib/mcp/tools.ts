@@ -715,6 +715,46 @@ export const TOOLS: McpTool[] = [
     },
   },
   {
+    name: "talent_pool",
+    title: "Find past applicants for a job",
+    description:
+      "People who applied to your other jobs and did well there (tier A or B, decided or proposed, or reached an interview) but weren't hired, and whose application there is over: rejected, or the job closed. One row per person, their strongest past application first. " +
+      "Reach for it when a new role opens, or the person asks 'anyone from before who'd fit?'. Leaves out anyone already in this job, anyone hired, and anyone who withdrew. " +
+      "Nothing is sent and nobody is added. Read get_application before suggesting someone; to bring one in, add_applicant with their email (source 'talent pool'), then prep_message for a note inviting them to apply, which the person approves.",
+    inputSchema: object(
+      {
+        job_id: str("The job you're filling."),
+        limit: num("People to return, up to 100. Default 25; the result says the total."),
+      },
+      ["job_id"],
+    ),
+    annotations: READ,
+    handler: async (args, ctx) => applications.talentPool(ctx.userId, need(args, "job_id"), { limit: n(args, "limit") }),
+  },
+  {
+    name: "merge_applicants",
+    title: "Merge two applicants who are one person",
+    description:
+      "Fold a duplicate applicant into another: the same person who applied under two email addresses. Their applications to other jobs move across; where both applied to the same job, the duplicate's answers, notes, messages, interviews, references and history join the kept application, whose stage and tier stand, and the duplicate application goes. " +
+      "The duplicate's address stays on the person, so replies from it still file and a new application from it joins them. Can't be undone. " +
+      "get_application's signals.sharedContact names likely duplicates; a shared phone or inbox can also be two people, so ask the person before merging. Call with dry_run first and show what it would do.",
+    inputSchema: object(
+      {
+        keep_application_id: str("An application of the person to keep. Their name and email stay."),
+        duplicate_application_id: str("An application of the duplicate, to fold in."),
+        dry_run: bool("true: say what would move without saving. Default false."),
+      },
+      ["keep_application_id", "duplicate_application_id"],
+    ),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    handler: async (args, ctx) =>
+      applications.mergeApplicants(ctx.userId, need(args, "keep_application_id"), need(args, "duplicate_application_id"), {
+        dryRun: args.dry_run === true,
+        writtenBy: "mcp",
+        authorId: ctx.person.id,
+      }),
+  },
+  {
     name: "import_applicants",
     title: "Import applicants from a board export",
     description:
@@ -1448,6 +1488,8 @@ export const TOOLS: McpTool[] = [
         about: u.companyAbout,
         website: u.companyWebsite,
         careersUrl: u.careersSlug ? `${ctx.baseUrl}${careersPath(u.careersSlug)}` : null,
+        /** The same jobs as a job feed (Indeed's XML format), for a board or aggregator that takes one. */
+        careersFeedUrl: u.careersSlug ? `${ctx.baseUrl}${careersPath(u.careersSlug)}/feed.xml` : null,
         retentionMonths: p.retentionMonths,
         privacyEmail: p.privacyEmail,
         publicAddress: current,

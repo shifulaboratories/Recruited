@@ -323,19 +323,21 @@ model Form {
 }
 
 model Candidate {
-  id         String   @id @default(cuid())
-  userId     String
-  name       String
-  email      String
-  phone      String   @default("")
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  email       String
+  phone       String   @default("")
   /// Their time zone as their browser said it when they applied or booked (IANA, e.g. Asia/Manila). Empty when unknown.
-  timeZone   String   @default("")
+  timeZone    String   @default("")
   /// Free-form links: LinkedIn, portfolio, a published Hired resume.
-  links      String[] @default([])
+  links       String[] @default([])
   /// Earlier names this email applied under, oldest first. `name` is the latest.
-  otherNames String[] @default([])
-  sample     Boolean  @default(false)
-  createdAt  DateTime @default(now())
+  otherNames  String[] @default([])
+  /// Addresses folded in by merge_applicants: the same person applied under these too. Mail from them files here, and a new application from one joins this person.
+  otherEmails String[] @default([])
+  sample      Boolean  @default(false)
+  createdAt   DateTime @default(now())
 
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   applications Application[]
