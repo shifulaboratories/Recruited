@@ -12,7 +12,7 @@
     "postinstall": "prisma generate",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
-    "check": "node --test tools/rules.test.mjs && node tools/eval-tool-choice.mjs --check && node tools/gen-tool-docs.mjs --check",
+    "check": "node --test tools/rules.test.mjs && node tools/eval-tool-choice.mjs --check && node tools/gen-tool-docs.mjs --check && node --no-warnings tools/gen-site-lib.mjs --check",
     "eval": "node tools/eval-tool-choice.mjs",
     "probe": "node tools/probe.mjs",
     "browser": "node tools/browser.mjs",

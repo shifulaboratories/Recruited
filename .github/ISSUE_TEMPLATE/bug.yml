@@ -1,0 +1,51 @@
+name: Something isn't working
+description: A bug in the app, a tool Claude calls, or a public page.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for writing this up. Please leave out applicants' names, emails and answers; describe them instead.
+        Found a security problem? Don't file it here. Use Security, Report a vulnerability, so it stays private.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to see it again
+      placeholder: |
+        1. Asked Claude to …
+        2. Opened …
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - In Claude (a tool call)
+        - In the app
+        - On a public page (apply, screening, careers, status…)
+        - Setting it up or updating it
+        - Somewhere else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings shows it at the bottom, or the image tag you run.
+      placeholder: 0.3.0
+  - type: input
+    id: host
+    attributes:
+      label: Where it runs
+      placeholder: Railway, Docker on a VPS, our hosting…
+  - type: textarea
+    id: logs
+    attributes:
+      label: Anything from the log
+      render: text

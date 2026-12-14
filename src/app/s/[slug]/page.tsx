@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { publicShared } from "@/lib/data/public";
 import { ArrivalBar, OriginBadge, QualifiedChip, StageChip, TierChip, tierTone } from "@/components/provenance";
 import { Avatar } from "@/components/ui";
-import { Lockup } from "@/components/brand";
+import { PoweredBy } from "@/components/brand";
 import { boardByKey } from "@/lib/boards";
 
 export const dynamic = "force-dynamic";
@@ -92,9 +92,7 @@ export default async function SharedApplicantPage({ params }: { params: Promise<
       <p className="text-[11.5px] text-rt-faint leading-snug">
         How an answer arrived is what the browser saw, not proof of who wrote it. &ldquo;Likely written with AI&rdquo; is a style hint that misfires on second-language writers and grammar tools.
       </p>
-      <footer className="text-xs text-rt-faint flex items-center justify-center gap-2">
-        <span>Hiring with</span> <Lockup size={12} />
-      </footer>
+      <PoweredBy from="share" />
     </main>
   );
 }

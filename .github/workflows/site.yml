@@ -14,6 +14,7 @@ on:
       - brand/github-graphics/**
       - .github/readme/**
       - tools/build-site.sh
+      - tools/site-includes.mjs
       - .github/workflows/site.yml
   workflow_dispatch:
 

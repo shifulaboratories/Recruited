@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security and applicant data — Recruited</title>
+<meta name="description" content="How Recruited keeps applicant data separate, who can see what, how sign-in and links are protected, and how you answer a request for a copy or deletion.">
+<link rel="canonical" href="https://recruited.tools/security/">
+<meta name="theme-color" content="#0b0c0f">
+<meta property="og:title" content="Security and applicant data — Recruited">
+<meta property="og:description" content="One page for your security team: isolation, roles, sign-in, public links, data requests, backups and where it runs.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://recruited.tools/security/">
+<meta property="og:site_name" content="Recruited">
+<meta property="og:image" content="https://recruited.tools/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<!-- @head -->
+</head>
+<body>
+<!-- @icons -->
+<div class="grain" aria-hidden="true"></div>
+<div class="progress" aria-hidden="true"></div>
+<!-- @nav -->
+
+<main>
+<section class="page-hero">
+  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="wrap">
+    <a class="crumb" href="/">Recruited <span aria-hidden="true">/</span> Security</a>
+    <h1 class="display" data-words>Applicant data, handled with care.</h1>
+    <p class="lede" data-reveal style="--i:2">Recruited holds personal data about people who applied for a job, so a mistake in it costs them more than anyone. This page is the short version for your security team. Everything on it can be checked in the source code, because all of it is open.</p>
+    <div class="hero-ctas" data-reveal style="--i:3">
+      <a class="btn btn-ghost btn-lg" href="https://github.com/shifulaboratories/Recruited/blob/main/SECURITY.md" rel="noopener"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#i-gh"/></svg> SECURITY.md</a>
+      <a class="btn btn-ghost btn-lg" href="mailto:william@bywilliaml.com?subject=Recruited%20security%20questions"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mail"/></svg> Send us your questionnaire</a>
+    </div>
+  </div>
+</section>
+
+<section class="band band-page rule-top">
+  <div class="wrap">
+    <div class="secs">
+      <article class="sec" data-reveal>
+        <h3><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-layers"/></svg>Each company's data stays its own</h3>
+        <p>Every read and write in the data layer is filtered by the workspace it belongs to, and the function signatures make that a compile-time requirement rather than a habit. A test suite runs every tool against a second workspace's ids on every change and fails if one answers.</p>
+      </article>
+      <article class="sec" data-reveal style="--i:1">
+        <h3><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-users"/></svg>People see what their role allows</h3>
+        <p>Four roles: owner, recruiter, hiring manager and interviewer. A hiring manager or interviewer reaches only the jobs and interviews they're on, and the tools they can't use are hidden from their Claude, not just refused. Every id a request names is checked against the person's reach before it runs.</p>
+      </article>
+      <article class="sec" data-reveal>
+        <h3><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-key"/></svg>Sign-in and tokens</h3>
+        <ul>
+          <li><svg width="14" height="14" viewBox="0 0 24 24"><use href="#i-check"/></svg>Two-factor sign-in with any authenticator app, plus one-time recovery codes</li>
+          <li><svg width="14" height="14" viewBox="0 0 24 24"><use href="#i-check"/></svg>Sessions, Claude connection tokens, reset links and invites are stored only as SHA-256 hashes</li>
+          <li><svg width="14" height="14" viewBox="0 0 24 24"><use href="#i-check"/></svg>Each person's Claude connection is their own, resolved again on every request, so removing someone cuts them off at once</li>
+          <li><svg width="14" height="14" viewBox="0 0 24 24"><use href="#i-check"/></svg>A new instance can only be set up with a one-time code printed to its server log</li>
+        </ul>
+      </article>
+      <article class="sec" data-reveal style="--i:1">
+        <h3><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-globe"/></svg>Public links show only what they must</h3>
+        <ul>
+          <li><svg width="14" height="14" viewBox="0 0 24 24"><use href="#i-check"/></svg>Apply, screening, booking and status links use unguessable addresses and return only what that page shows</li>
+          <li><svg width="14" height="14" viewBox="0 0 24 24"><use href="#i-check"/></svg>Only your careers page and its live listings can be indexed by search engines</li>
+          <li><svg width="14" height="14" viewBox="0 0 24 24"><use href="#i-check"/></svg>Sign-in, resets and every public form are rate limited, with optional Cloudflare Turnstile against bots</li>
+          <li><svg width="14" height="14" viewBox="0 0 24 24"><use href="#i-check"/></svg>Pages send a Content-Security-Policy, refuse framing and keep personal links out of the Referer header</li>
+        </ul>
+      </article>
+      <article class="sec" data-reveal>
+        <h3><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-doc"/></svg>Applicants' rights are built in</h3>
+        <ul>
+          <li><svg width="14" height="14" viewBox="0 0 24 24"><use href="#i-check"/></svg>Every form tells applicants who gets their application, how long it's kept, and what the form records about how answers were written</li>
+          <li><svg width="14" height="14" viewBox="0 0 24 24"><use href="#i-check"/></svg>A retention period deletes applications, files included, after a role closes</li>
+          <li><svg width="14" height="14" viewBox="0 0 24 24"><use href="#i-check"/></svg>One request exports everything held about a person; another deletes it, after a dry run you confirm</li>
+          <li><svg width="14" height="14" viewBox="0 0 24 24"><use href="#i-check"/></svg>The optional demographics survey is stored apart from applications, and groups under five are never shown</li>
+        </ul>
+      </article>
+      <article class="sec" data-reveal style="--i:1">
+        <h3><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-eye"/></svg>No automated decisions</h3>
+        <p>Nothing declines an applicant or moves them on its own. Ranking proposes a tier with a reason you can check. How an answer reached the form (typed, pasted, dropped in) is recorded as what the browser saw, and any sign of AI writing always says &ldquo;likely&rdquo;, because no detector is proof. A person makes every decision.</p>
+      </article>
+      <article class="sec" data-reveal>
+        <h3><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-server"/></svg>Where it runs</h3>
+        <p>Recruited is one Node app and one Postgres database. Uploaded files live in that database, so there's no second store to secure. It runs on our hosting or, with the private deployment package, inside your own cloud or network, where you control encryption, network access and who holds the keys. A nightly backup can go to an S3-compatible bucket you own.</p>
+      </article>
+      <article class="sec" data-reveal style="--i:1">
+        <h3><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-shield"/></svg>Found a problem?</h3>
+        <p>Report it privately through GitHub's vulnerability reporting on the repository, not in a public issue. You'll get an answer within a week. Only the newest release is supported, and each release lists what changed.</p>
+      </article>
+    </div>
+
+    <p class="notice" data-reveal style="margin-top:28px"><b>What we don't claim.</b> Recruited has no SOC 2 or ISO 27001 certificate today. If your process needs a questionnaire answered, send it and we'll answer it line by line, pointing to the code where we can.</p>
+  </div>
+</section>
+</main>
+
+<!-- @foot -->
+<script src="/motion.js" defer></script>
+</body>
+</html>

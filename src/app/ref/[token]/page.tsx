@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { publicReference } from "@/lib/data/public";
 import { ReferenceForm } from "@/components/public-extras";
-import { Lockup } from "@/components/brand";
+import { PoweredBy } from "@/components/brand";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Reference", robots: { index: false } };
@@ -28,9 +28,7 @@ export default async function ReferencePage({ params }: { params: Promise<{ toke
       <section className="card p-5 md:p-7" style={{ boxShadow: "var(--rt-shadow-raised)" }}>
         {r.done ? <p className="text-rt-muted">You&apos;ve already answered. Thank you.</p> : <ReferenceForm token={token} questions={r.questions} candidate={r.candidate} />}
       </section>
-      <footer className="text-xs text-rt-faint flex items-center justify-center gap-2">
-        <span>Hiring with</span> <Lockup size={12} />
-      </footer>
+      <PoweredBy from="reference" />
     </main>
   );
 }

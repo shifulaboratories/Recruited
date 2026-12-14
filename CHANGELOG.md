@@ -7,6 +7,10 @@ says so.
 
 ## Unreleased
 
+- The "Hiring with recruited.tools" line at the foot of apply, careers and every other
+  public page is now a link to recruited.tools. It carries the kind of page it came
+  from, never a slug, token or anything about the applicant.
+
 ## 0.3.0 — 14 December 2026
 
 - A voluntary demographics survey for US roles, offered after applying and kept apart
