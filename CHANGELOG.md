@@ -12,6 +12,9 @@ says so.
   rejection". Draft from one on an applicant's page, from the bar on Applicants, or
   through Claude (`save_message_template`, `draft_messages` with `template_id`). Four
   plain starters are one press away. A template only makes drafts; nothing is sent.
+- Duplicate a job from its page, or ask Claude to copy it (`create_job` with `copy_from`):
+  the description, rubric, stages, form and draft listings come across, nobody who
+  applied does.
 - A work-sample answer shows how long the applicant spent in its box, how much of it
   typing, and how long they were away from the page. It counts the box only, so
   drafting elsewhere doesn't show; `get_application` returns it as `timeSpent`.

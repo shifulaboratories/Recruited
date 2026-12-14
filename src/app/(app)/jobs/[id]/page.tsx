@@ -9,7 +9,7 @@ import { applyPath, listingReport } from "@/lib/data/listings";
 import { listApplications } from "@/lib/data/applications";
 import { BOARDS, boardByKey, renderListing, toHtml } from "@/lib/boards";
 import { readQuestions } from "@/lib/forms";
-import { closeOutAction, createListingAction, setJobStatus, setListingStatus } from "@/server/actions";
+import { closeOutAction, createListingAction, duplicateJobAction, setJobStatus, setListingStatus } from "@/server/actions";
 import { closeOutJob, DEFAULT_CLOSEOUT } from "@/lib/data/closeout";
 import { ActionForm, AskClaude, CopyButton } from "@/components/forms";
 import { EditableForm } from "@/components/form-editor";
@@ -55,14 +55,23 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           title={job.title}
           sub={[job.team, job.location, job.workplace, formatPay(job)].filter(Boolean).join(" · ") || undefined}
           actions={
-            !full ? undefined : job.status !== "OPEN" ? (
-              <form action={setJobStatus.bind(null, job.id, "OPEN")}>
-                <button className="btn btn-primary">Open for applications</button>
-              </form>
-            ) : (
-              <form action={setJobStatus.bind(null, job.id, "CLOSED")}>
-                <button className="btn">Close the role</button>
-              </form>
+            !full ? undefined : (
+              <div className="flex items-center gap-2">
+                <form action={duplicateJobAction.bind(null, job.id)}>
+                  <button className="btn btn-quiet" title="A new draft role with this one's description, rubric, stages, form and listings. Nobody who applied comes with it.">
+                    Duplicate
+                  </button>
+                </form>
+                {job.status !== "OPEN" ? (
+                  <form action={setJobStatus.bind(null, job.id, "OPEN")}>
+                    <button className="btn btn-primary">Open for applications</button>
+                  </form>
+                ) : (
+                  <form action={setJobStatus.bind(null, job.id, "CLOSED")}>
+                    <button className="btn">Close the role</button>
+                  </form>
+                )}
+              </div>
             )
           }
         />
