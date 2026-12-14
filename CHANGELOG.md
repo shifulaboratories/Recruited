@@ -7,6 +7,10 @@ says so.
 
 ## Unreleased
 
+- An applicant's page has a History: when they applied, each form, every stage move,
+  tier decision, message, note, interview, scorecard, offer and reference, in one list,
+  newest first. Ask Claude "what's happened with Ana" and `get_application` with
+  `timeline` gives it the same list. A hiring manager's leaves out messages and offers.
 - Interview invites carry a calendar file when they're sent from your mailbox, so the
   applicant's mail app offers to add the time. When an applicant picks a time on their
   booking link they get a confirmation with the same invite (while receipts are on),

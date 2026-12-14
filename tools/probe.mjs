@@ -73,6 +73,7 @@ const offsiteData = await load("data/offsite.ts");
 const s3 = await load("s3.ts");
 const reportsData = await load("data/reports.ts");
 const interviewsData = await load("data/interviews.ts");
+const timelineData = await load("data/timeline.ts");
 const twoFactorData = await load("data/two-factor.ts");
 const totp = await load("totp.ts");
 const authLib = await load("auth.ts");
@@ -575,6 +576,17 @@ try {
     await mailboxData.retryReceipts();
     ok(smtp.received.length === again, "a receipt was tried a fourth time");
     await db.message.update({ where: { id: held.id }, data: { status: "SENT" } });
+  });
+
+  await check("an applicant's history is one dated list, and a hiring manager's leaves out messages and offers", async () => {
+    const got = await call("get_application", a, { application_id: passing.applicationId, timeline: true });
+    const kinds = new Set(got.timeline.map((e) => e.kind));
+    ok(kinds.has("applied") && kinds.has("message") && kinds.has("stage"), `the timeline has ${[...kinds]}`);
+    ok(got.timeline.every((e, i, all) => i === 0 || new Date(all[i - 1].at) <= new Date(e.at)), "the timeline isn't oldest first");
+    ok(!("timeline" in (await call("get_application", a, { application_id: passing.applicationId }))), "the timeline came without being asked for");
+    const narrow = await timelineData.applicantTimeline(a.id, passing.applicationId, { full: false });
+    ok(!narrow.some((e) => e.kind === "message" || e.kind === "offer" || e.kind === "reference"), "a narrow seat's timeline shows messages");
+    await refuses(timelineData.applicantTimeline(b.id, passing.applicationId), /not found|No application|doesn't exist/i);
   });
 
   await check("an interview invite carries a calendar file, a booked time gets a confirmation, and reminders go only when turned on", async () => {

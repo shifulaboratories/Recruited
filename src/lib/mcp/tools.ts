@@ -24,6 +24,7 @@ import * as offsite from "@/lib/data/offsite";
 import * as reports from "@/lib/data/reports";
 import * as starters from "@/lib/data/starters";
 import * as templates from "@/lib/data/templates";
+import * as timeline from "@/lib/data/timeline";
 import { STARTERS } from "@/lib/starters";
 import { UserError } from "@/lib/data/errors";
 import { careersPath } from "@/lib/data/public";
@@ -33,7 +34,7 @@ import { QUESTION_TYPES } from "@/lib/forms";
 import { BULK_KINDS, BULK_PLACEHOLDERS, MESSAGE_KINDS, TEMPLATE_KINDS } from "@/lib/messages";
 import { SECURITY } from "@/lib/smtp";
 import { IMPORT_FIELDS, type ImportField } from "@/lib/csv";
-import { MEMBER_ROLES, ROLE_SUMMARY } from "@/lib/team";
+import { MEMBER_ROLES, ROLE_SUMMARY, seesEverything } from "@/lib/team";
 import { INTERVIEW_FORMATS, OFFER_STATUSES, PAY_PERIODS, RECOMMENDATIONS } from "@/lib/scorecards";
 
 /**
@@ -544,8 +545,12 @@ export const TOOLS: McpTool[] = [
       "Work-sample answers also carry timeSpent: time in the answer box, how much of it typing, and time away from the page. It counts the box only, not reading the brief or drafting elsewhere, so read it as context. " +
       "Answers to file questions list their files; read_upload opens one (video answers are listed but can't be read here; the person watches them in the app). " +
       "Also returns interviews with their scorecards and any booking link, where the panel stands, every offer version, saved follow-up questions (probes), reference checks with what referees said, the read-only share link if it's on, " +
-      "alsoAppliedTo (the same email's applications to other roles), and statusPage: the applicant's own page (received, under review, closed, plus forms and times waiting on them). It's personal to them; put it only in mail to this applicant.",
-    inputSchema: object({ application_id: str("The application's id.") }, ["application_id"]),
+      "alsoAppliedTo (the same email's applications to other roles), and statusPage: the applicant's own page (received, under review, closed, plus forms and times waiting on them). It's personal to them; put it only in mail to this applicant. " +
+      "timeline true adds their history as one list, oldest first: applied, forms, stage moves, tier decisions, messages, notes, interviews, scorecards, offers and references, each with when. Use it for 'where are we with them' or 'what happened since'.",
+    inputSchema: object(
+      { application_id: str("The application's id."), timeline: bool("true to add the applicant's history as one dated list.") },
+      ["application_id"],
+    ),
     annotations: READ,
     handler: async (args, ctx) => {
       const id = need(args, "application_id");
@@ -566,8 +571,13 @@ export const TOOLS: McpTool[] = [
         };
       }
       const refs = await references.listReferences(ctx.userId, id);
+      const history =
+        args.timeline === true
+          ? (await timeline.applicantTimeline(ctx.userId, id, { full: seesEverything(ctx.seat.role) })).map(({ anchor: _a, ...e }) => e)
+          : undefined;
       return {
         ...rest,
+        ...(history ? { timeline: history } : {}),
         shareLink: sharePath ? `${ctx.baseUrl}${sharePath}` : null,
         statusPage: `${ctx.baseUrl}${statusPath(screenToken)}`,
         ...io,
