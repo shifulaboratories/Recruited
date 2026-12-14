@@ -1,6 +1,6 @@
 ---
 title: "Messages"
-description: "5 tools. Everything sent to an applicant starts as a draft a person reads."
+description: "6 tools. Everything sent to an applicant starts as a draft a person reads."
 icon: "envelope"
 ---
 
@@ -12,7 +12,7 @@ Everything sent to an applicant starts as a draft a person reads. Mail goes from
 
 **Prepare a message to an applicant.** Reads only. The owner and recruiters can call it.
 
-Call this FIRST before writing any email to an applicant: a screening invite, an interview invite, a rejection, an offer. Returns who they are, the role, their stage and tier, their personal screening links (with whether they already filled each in and which files each asks for), their own status page, every message they were sent before, and guidance for this kind of message. Follow the guidance. Never invent a time, a pay figure, a start date or a reason: if the person didn't give you one, ask. Never mention how an applicant's answers were typed or pasted in anything sent to them. Then save the draft with save_message. Saves nothing itself.
+Call this FIRST before writing any email to an applicant: a screening invite, an interview invite, a rejection, an offer. Returns who they are, the role, their stage and tier, their personal screening links (with whether they already filled each in and which files each asks for), their own status page, every message they were sent before, guidance for this kind of message, and the person's saved templates for it. When a template fits, start from its words (draft_messages with template_id fills it in for them) rather than writing fresh. Follow the guidance. Never invent a time, a pay figure, a start date or a reason: if the person didn't give you one, ask. Never mention how an applicant's answers were typed or pasted in anything sent to them. Then save the draft with save_message. Saves nothing itself.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -38,15 +38,32 @@ Save a message to an applicant as a draft, or record that it was sent by hand. S
 
 **Draft one message to several applicants.** Saves. The owner and recruiters can call it.
 
-Write one message once and save a draft of it for each of several applicants: a screening invite to everyone you just moved to screening, a rejection to the ones you're passing on, an update to a whole job. Use prep_message on one of them first for the guidance on that kind of message, and write it the way that guidance says. subject and body may use &#123;first_name&#125;, &#123;job&#125;, &#123;company&#125;, &#123;sender&#125;, &#123;status_link&#125; (each applicant's own status page) and &#123;screening_link&#125; (their own link to the job's screening form, when it has exactly one), filled in per person; any other &#123;placeholder&#125; is refused, so write out anything else, and if a detail differs per person (an interview time, a reason), message them one at a time instead. Never invent a time, a pay figure or a reason the person didn't give you. Not for offers. dry_run defaults to TRUE: it returns the first message filled in and who it would go to, saving nothing. Show the person that, then call again with dry_run false to save the drafts. Skips anyone who already has an unsent draft of the same kind. It never sends: once the person has read the drafts and said send, send_message with message_ids sends the batch.
+Write one message once and save a draft of it for each of several applicants: a screening invite to everyone you just moved to screening, a rejection to the ones you're passing on, an update to a whole job. Use prep_message on one of them first for the guidance on that kind of message, and write it the way that guidance says. subject and body may use &#123;first_name&#125;, &#123;job&#125;, &#123;company&#125;, &#123;sender&#125;, &#123;status_link&#125; (each applicant's own status page) and &#123;screening_link&#125; (their own link to the job's screening form, when it has exactly one), filled in per person; any other &#123;placeholder&#125; is refused, so write out anything else, and if a detail differs per person (an interview time, a reason), message them one at a time instead. Never invent a time, a pay figure or a reason the person didn't give you. Not for offers. dry_run defaults to TRUE: it returns the first message filled in and who it would go to, saving nothing. Show the person that, then call again with dry_run false to save the drafts. Skips anyone who already has an unsent draft of the same kind. It never sends: once the person has read the drafts and said send, send_message with message_ids sends the batch. When the person has saved wording for this (prep_message lists the templates for each kind), pass template_id instead of kind, subject and body; it drafts one person or fifty the same way.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `application_ids` | array of string | yes | The applications to write to, up to 50, from list_applications. |
-| `kind` | `SCREENING_INVITE`, `INTERVIEW_INVITE`, `REJECTION`, `OTHER` | yes | What the message is for. Offers are written one at a time. |
+| `kind` | `SCREENING_INVITE`, `INTERVIEW_INVITE`, `REJECTION`, `OTHER` |  | What the message is for. Offers are written one at a time. Not needed with template_id. |
 | `subject` | string |  | The subject line. May use the placeholders. |
-| `body` | string | yes | The message as each applicant will read it, plain text, with placeholders for what differs per person. |
+| `body` | string |  | The message as each applicant will read it, plain text, with placeholders for what differs per person. Not with template_id. |
+| `template_id` | string |  | A saved template's id, from prep_message's templates, to draft its words instead of writing subject and body. |
 | `dry_run` | boolean |  | true (default) to preview without saving; false to save a draft for each. |
+
+### `save_message_template`
+
+**Save message wording to reuse.** Saves; the same call twice changes nothing more. The owner and recruiters can call it.
+
+Save wording the person wants to reuse for a kind of message: their rejection, their screening invite, the update they send when a role closes. Reach for it when they say 'save this as my rejection', 'use this wording every time', or ask to change or remove saved wording. Not for writing to an applicant: that's prep_message and save_message, or draft_messages with template_id. subject and body may use &#123;first_name&#125;, &#123;job&#125;, &#123;company&#125;, &#123;sender&#125;, &#123;status_link&#125;, &#123;screening_link&#125;, filled in per applicant when a draft is made; any other placeholder is refused, so write the rest out. Use the person's own words; don't invent policies, deadlines or promises. Without template_id it adds one (name, kind and body required). With template_id it changes that one: each field you send replaces what was there, the rest stay. With template_id and delete true it removes it. starters true adds four plain starting points (a screening invite, an interview invite, two rejections), skipping names already taken. Saving sends nothing. Returns every saved template.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `template_id` | string |  | The template to change or delete. Leave out to add a new one. |
+| `name` | string |  | What the person calls it: 'Rejection after an interview'. Unique in the workspace. |
+| `kind` | `SCREENING_INVITE`, `INTERVIEW_INVITE`, `REJECTION`, `OTHER` |  | What it's for. Offers have no templates: their terms come from the recorded offer. |
+| `subject` | string |  | The subject line. |
+| `body` | string |  | The message as an applicant will read it, plain text, with placeholders for what differs per person. |
+| `delete` | boolean |  | true with template_id to remove that template. |
+| `starters` | boolean |  | true to add the four starting templates. Nothing else is needed. |
 
 ### `send_message`
 

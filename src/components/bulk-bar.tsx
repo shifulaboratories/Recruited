@@ -18,7 +18,9 @@ function ticked(): string[] {
  * one message to all of them, saved as a draft each. Sending is a second press
  * on the drafts, so nobody is emailed by the first.
  */
-export function BulkBar({ canMessage, canSend }: { canMessage: boolean; canSend: boolean }) {
+export type BulkTemplate = { id: string; name: string; kind: string; subject: string; body: string };
+
+export function BulkBar({ canMessage, canSend, templates = [] }: { canMessage: boolean; canSend: boolean; templates?: BulkTemplate[] }) {
   const [count, setCount] = useState(0);
   const [stage, setStage] = useState<Stage>("SCREEN");
   const [writing, setWriting] = useState(false);
@@ -91,6 +93,26 @@ export function BulkBar({ canMessage, canSend }: { canMessage: boolean; canSend:
       )}
       {count > 0 && canMessage && writing && (
         <div className="space-y-2">
+          {templates.length > 0 && (
+            <select
+              className="field w-auto"
+              aria-label="Start from a template"
+              defaultValue=""
+              onChange={(e) => {
+                const t = templates.find((x) => x.id === e.target.value);
+                if (t) (setKind(t.kind), setSubject(t.subject), setBody(t.body));
+              }}
+            >
+              <option value="" disabled>
+                Start from a template…
+              </option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {KIND_LABEL[t.kind as keyof typeof KIND_LABEL] ?? t.kind}: {t.name}
+                </option>
+              ))}
+            </select>
+          )}
           <div className="flex flex-wrap gap-2">
             <select className="field w-auto" aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value)}>
               {BULK_KINDS.map((k) => (

@@ -58,6 +58,7 @@ export const COVERAGE: Record<Prisma.ModelName, Coverage> = {
   Reference: "content",
   ScorecardLink: "content",
   StageChange: "content",
+  MessageTemplate: "content",
   ToolCall: "skipped: what one instance's Claude connections did; it names ids that a restore replaces",
 };
 
@@ -79,6 +80,7 @@ const ORDER = [
   "Offer",
   "Reference",
   "StageChange",
+  "MessageTemplate",
 ] as const satisfies readonly Prisma.ModelName[];
 type Model = (typeof ORDER)[number];
 
@@ -139,6 +141,7 @@ function live(model: Model, userId: string): Record<string, unknown> {
     case "Form":
       return { userId, job };
     case "Candidate":
+    case "MessageTemplate":
       return { userId };
     case "Application":
       return { userId, ...application };
@@ -326,6 +329,8 @@ export async function importWorkspace(userId: string, doc: unknown, opts: { dryR
           const t = tx[key] as unknown as { createMany(args: unknown): Promise<unknown> };
           // Uploads one at a time keeps a single statement under Postgres's message size.
           if (model === "Upload") for (const r of rows[model]) await t.createMany({ data: [r] });
+          // Templates aren't under a job, so an empty workspace may already have some; a name it has keeps its own words.
+          else if (model === "MessageTemplate") await t.createMany({ data: rows[model], skipDuplicates: true });
           else for (let i = 0; i < rows[model].length; i += 500) await t.createMany({ data: rows[model].slice(i, i + 500) });
         }
         if (Object.keys(company).length) await tx.user.update({ where: { id: userId }, data: company });

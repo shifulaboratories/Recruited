@@ -20,6 +20,7 @@ import {
   scorecardLinkAction,
   deleteApplicantAction,
   deleteMessageDraft,
+  draftFromTemplateAction,
   deleteReferenceAction,
   offerTimesAction,
   requestReferenceAction,
@@ -41,6 +42,7 @@ import { ArrivalBar, OriginBadge, ProvenanceBar, QualifiedChip, StyleBadge, Tier
 import { Avatar, Icon, SectionHead } from "@/components/ui";
 import { RecordedVideo } from "@/components/video-answer";
 import { getMailbox } from "@/lib/data/mailbox";
+import { listTemplates } from "@/lib/data/templates";
 import { statusPath } from "@/lib/applicant-status";
 
 function minutes(ms: number) {
@@ -61,6 +63,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
   const io = await interviewsAndOffers(userId, id);
   const refs = await listReferences(userId, id);
   const mail = await getMailbox(userId);
+  const saved = full ? await listTemplates(userId) : [];
   const { members } = await listTeam(userId);
   const base = await baseUrl();
   const latestOffer = io.offers.at(-1);
@@ -726,6 +729,21 @@ export default async function ApplicationPage({ params, searchParams }: { params
             </div>
           );
         })}
+        {saved.length > 0 && (
+          <ActionForm action={draftFromTemplateAction} submit="Draft it" className="flex flex-wrap items-center gap-2 space-y-0">
+            <input type="hidden" name="applicationId" value={a.id} />
+            <select name="templateId" className="field w-auto" aria-label="Draft from a template" defaultValue="">
+              <option value="" disabled>
+                Draft from a template…
+              </option>
+              {saved.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {KIND_LABEL[t.kind]}: {t.name}
+                </option>
+              ))}
+            </select>
+          </ActionForm>
+        )}
         <details className="text-sm">
           <summary className="btn btn-quiet text-xs cursor-pointer">Write a message yourself</summary>
           <ActionForm action={saveMessageDraft} submit="Save draft" className="pt-3">

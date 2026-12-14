@@ -6,6 +6,7 @@ export const SETTINGS_TABS = [
   { key: "claude", label: "Claude" },
   { key: "company", label: "Company" },
   { key: "mailbox", label: "Mailbox" },
+  { key: "templates", label: "Templates" },
   { key: "team", label: "Team" },
   { key: "account", label: "Account" },
   { key: "advanced", label: "Advanced" },
@@ -13,9 +14,9 @@ export const SETTINGS_TABS = [
 ] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number]["key"];
 
-/** Owners see every tab (Health only on the instance owner's own workspace), recruiters three, everyone else two. */
+/** Owners see every tab (Health only on the instance owner's own workspace), recruiters four, everyone else two. */
 export function visibleSettingsTabs(role: string, instanceOwner: boolean): SettingsTab[] {
-  if (role === "OWNER") return ["claude", "company", "mailbox", "team", "account", "advanced", ...(instanceOwner ? (["health"] as const) : [])];
-  if (role === "RECRUITER") return ["claude", "team", "account"];
+  if (role === "OWNER") return ["claude", "company", "mailbox", "templates", "team", "account", "advanced", ...(instanceOwner ? (["health"] as const) : [])];
+  if (role === "RECRUITER") return ["claude", "templates", "team", "account"];
   return ["claude", "account"];
 }

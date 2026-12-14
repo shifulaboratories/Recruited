@@ -7,6 +7,11 @@ says so.
 
 ## Unreleased
 
+- Message templates: save the wording you send again and again (a rejection, a
+  screening invite) under Settings, Templates, or by telling Claude "save this as my
+  rejection". Draft from one on an applicant's page, from the bar on Applicants, or
+  through Claude (`save_message_template`, `draft_messages` with `template_id`). Four
+  plain starters are one press away. A template only makes drafts; nothing is sent.
 - Applicants filters by role, stage, tier, must-haves and order, comes back to your last
   filters in this browser, and saves a filter as a named view ("A tier, not yet
   screened"). J and K on an applicant's page walk the filtered list. A migration adds

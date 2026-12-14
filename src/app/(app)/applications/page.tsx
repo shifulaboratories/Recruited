@@ -8,6 +8,7 @@ import { ProvenanceBar, QualifiedChip, STAGE_LABEL, StageChip, TierChip, tierTon
 import { Avatar, Empty, Icon, PageHeader } from "@/components/ui";
 import { BulkBar } from "@/components/bulk-bar";
 import { getMailbox } from "@/lib/data/mailbox";
+import { listTemplates } from "@/lib/data/templates";
 import { seesEverything } from "@/lib/team";
 import { listJobs } from "@/lib/data/jobs";
 import { listViews, readFilters } from "@/lib/data/views";
@@ -35,6 +36,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
   ]);
   const full = seesEverything(seat.role);
   const canSend = full && !!(await getMailbox(userId)).connected;
+  const templates = full ? (await listTemplates(userId)).map(({ id, name, kind, subject, body }) => ({ id, name, kind, subject, body })) : [];
   return (
     <div className="space-y-6">
       <PageHeader eyebrow={`Applicants · ${total}`} title="Everyone who applied" sub="Across every role, A tier first. Proposed tiers are striped until you decide." />
@@ -48,7 +50,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
         <Empty icon="people" title="Nobody yet" ask="Import the applicants from this LinkedIn export." connected={connected} />
       ) : (
         <>
-        <BulkBar canMessage={full} canSend={canSend} />
+        <BulkBar canMessage={full} canSend={canSend} templates={templates} />
         <ul className="card divide-y divide-rt-border overflow-hidden">
           {applications.map((a, i) => (
             <li key={a.id} className="rise flex items-center" style={{ ["--i" as string]: Math.min(i, 12) }}>

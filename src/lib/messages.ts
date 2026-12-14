@@ -100,3 +100,62 @@ export function unknownPlaceholders(text: string): string[] {
   const known = BULK_PLACEHOLDERS as readonly string[];
   return Array.from(new Set([...text.matchAll(/\{(\w+)\}/g)].map(([, k]) => k).filter((k) => !known.includes(k))));
 }
+
+/** The kinds a template may be: the ones one message can be written to several people as. An offer states one person's terms, so it has none. */
+export const TEMPLATE_KINDS = BULK_KINDS;
+
+/**
+ * Wording a new workspace can start from, one per common kind. Plain and
+ * short, with no promise the person hasn't made: no deadline, no "we'll keep
+ * you on file". They're added only when someone asks for them.
+ */
+export const STARTER_TEMPLATES: { name: string; kind: MessageKindName; subject: string; body: string }[] = [
+  {
+    name: "Screening invite",
+    kind: "SCREENING_INVITE",
+    subject: "Next step for {job}",
+    body: `Hi {first_name},
+
+Thanks for applying for {job} at {company}. We'd like to learn a bit more before we talk. Please fill in this short form; the link is yours alone:
+
+{screening_link}
+
+{sender}`,
+  },
+  {
+    name: "Interview invite (pick a time)",
+    kind: "INTERVIEW_INVITE",
+    subject: "Let's talk about {job}",
+    body: `Hi {first_name},
+
+Thanks for your answers. We'd like to meet you for {job}. Your page has the times we can do and where to pick one:
+
+{status_link}
+
+{sender}`,
+  },
+  {
+    name: "Rejection",
+    kind: "REJECTION",
+    subject: "Your application for {job}",
+    body: `Hi {first_name},
+
+Thank you for applying for {job} at {company} and for the time you put into it. We've decided not to move forward with your application.
+
+We wish you well with your search.
+
+{sender}`,
+  },
+  {
+    name: "Rejection after an interview",
+    kind: "REJECTION",
+    subject: "Your application for {job}",
+    body: `Hi {first_name},
+
+Thank you for the time you spent talking with us about {job}. It was a hard decision, and we've decided not to move forward.
+
+We're grateful you considered {company}, and we wish you well.
+
+{sender}`,
+  },
+];
