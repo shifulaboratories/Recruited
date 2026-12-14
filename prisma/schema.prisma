@@ -41,6 +41,9 @@ model User {
   /// When this person hid the getting-started checklist on Jobs. A display
   /// preference, so it has no tool.
   checklistDismissedAt DateTime?
+  /// This person's saved filters on Applicants: [{ id, name, query }]. A display
+  /// preference, so it has no tool; see src/lib/data/views.ts.
+  savedViews           Json      @default("[]")
   /// Two-factor sign-in (src/lib/data/two-factor.ts). The authenticator secret, in
   /// base32; set while setting up and kept once confirmed. A shared secret can't be
   /// hashed, so it's stored as it is, like the mailbox password.

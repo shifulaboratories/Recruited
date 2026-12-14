@@ -9,6 +9,10 @@ import { Avatar, Empty, Icon, PageHeader } from "@/components/ui";
 import { BulkBar } from "@/components/bulk-bar";
 import { getMailbox } from "@/lib/data/mailbox";
 import { seesEverything } from "@/lib/team";
+import { listJobs } from "@/lib/data/jobs";
+import { listViews, readFilters } from "@/lib/data/views";
+import { ApplicantFilters, SavedViews } from "@/components/applicant-filters";
+
 
 export const metadata = { title: "Applicants" };
 
@@ -18,28 +22,28 @@ function sourceLabel(source: string) {
   return b ? `${b.name}${variant ? ` · ${variant}` : ""}` : source;
 }
 
-export default async function ApplicationsPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const q = ((await searchParams).q ?? "").trim().slice(0, 100);
+export default async function ApplicationsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const { filters: f, query, options } = readFilters(await searchParams);
+  const q = f.q;
   const { person, seat, userId } = await requireSeat();
   const connected = await isConnected(person.id);
   if (seat.panelId) redirect("/interviews");
-  const { applications, total } = await listApplications(userId, { limit: 200, sort: "tier", jobIds: seat.jobIds, search: q || undefined });
+  const [{ applications, total }, jobs, views] = await Promise.all([
+    listApplications(userId, { ...options, limit: 200, jobIds: seat.jobIds }),
+    listJobs(userId, { jobIds: seat.jobIds }),
+    listViews(person.id),
+  ]);
   const full = seesEverything(seat.role);
   const canSend = full && !!(await getMailbox(userId)).connected;
   return (
     <div className="space-y-6">
       <PageHeader eyebrow={`Applicants · ${total}`} title="Everyone who applied" sub="Across every role, A tier first. Proposed tiers are striped until you decide." />
-      <form role="search" className="flex gap-2 max-w-md" action="/applications">
-        <input className="field flex-1" type="search" name="q" defaultValue={q} placeholder="Find by name, email or role" aria-label="Find an applicant" />
-        <button className="btn">Find</button>
-        {q && (
-          <Link href="/applications" className="btn btn-quiet">
-            Clear
-          </Link>
-        )}
-      </form>
-      {applications.length === 0 && q ? (
-        <p className="text-rt-muted text-[13.5px]">Nobody matches "{q}".</p>
+      <div className="space-y-3">
+        <ApplicantFilters key={query} filters={f} jobs={jobs.map((j) => ({ id: j.id, title: j.title }))} query={query} />
+        <SavedViews views={views} query={query} />
+      </div>
+      {applications.length === 0 && query ? (
+        <p className="text-rt-muted text-[13.5px]">{q ? `Nobody matches "${q}" with these filters.` : "Nobody matches these filters."}</p>
       ) : applications.length === 0 ? (
         <Empty icon="people" title="Nobody yet" ask="Import the applicants from this LinkedIn export." connected={connected} />
       ) : (
@@ -51,7 +55,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
               <label className="pl-4 py-3.5 self-stretch flex items-center cursor-pointer">
                 <input type="checkbox" data-bulk value={a.id} aria-label={`Tick ${a.candidate}`} />
               </label>
-              <Link href={q ? `/applications/${a.id}?q=${encodeURIComponent(q)}` : `/applications/${a.id}`} className="flex-1 min-w-0 group grid grid-cols-[auto_1fr_auto] md:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,1fr)_170px_110px_auto] items-center gap-x-4 gap-y-2 px-4 py-3.5 hover:bg-rt-subtle/60 transition-colors">
+              <Link href={query ? `/applications/${a.id}?${query}` : `/applications/${a.id}`} className="flex-1 min-w-0 group grid grid-cols-[auto_1fr_auto] md:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,1fr)_170px_110px_auto] items-center gap-x-4 gap-y-2 px-4 py-3.5 hover:bg-rt-subtle/60 transition-colors">
                 <Avatar name={a.candidate} tone={tierTone(a.effectiveTier)} size={32} />
                 <div className="min-w-0">
                   <div className="font-medium truncate">{a.candidate}</div>
