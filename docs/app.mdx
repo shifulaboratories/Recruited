@@ -66,3 +66,23 @@ Tick two or three applicants on Applicants and press **Compare** in the bar. The
 ## Printing an applicant
 
 **Print packet** at the top of an applicant's page opens everything on one page: their details, every answer with how it arrived, the scorecards and the notes. Press **Print or save as PDF**, and pick Save as PDF in the print dialog for a file to send ahead of a debrief. It needs a sign-in, and it shows what the applicant's page shows you, nothing more.
+
+## Sending later
+
+A draft can wait for a better hour. **Send at 9am their time** on a draft in an applicant's messages schedules it for nine the next morning where the applicant is (their browser gives the time zone when they apply or book; without one it's 9:00 UTC). It still needs your connected mailbox, and it's still you pressing send: the draft just waits. **Don't send later** takes it off. Claude does the same with `send_message` and `send_at`, as "morning" or an exact time up to 30 days ahead. A scheduled draft that can't go at its time stays a draft with the reason.
+
+## Marking a listing posted
+
+When you've pasted a listing onto a board, **I posted it** on the job's page marks it live and keeps the board's address, so the listing card links to it. Claude does the same with `update_listing`.
+
+## When an applicant withdraws
+
+Each applicant's status page has **Withdraw my application**. It moves them to Rejected, cancels interviews still to come, and shows **Withdrew** on their page and in their history. The daily brief lists who withdrew, and webhooks that take stage moves hear about it. Nothing is sent to them; their status page says it's done.
+
+## Ready for screening
+
+When someone passes every must-have question on a job that has a screening form, the daily brief suggests them for screening until an invite is drafted. It's a suggestion: Claude drafts the invites when you say so, and nothing goes out until you send it.
+
+## The offer page
+
+Each offer version has its own page for the applicant, linked under the offer on their page and returned by `record_offer`. Claude puts the link in the offer email. The page shows the terms once you mark that version extended; a draft shows "not ready yet", and an older version's link says it was replaced. The applicant accepts by typing their full name, or declines. Their answer becomes the offer's status, marked as theirs, and shows on the applicant's page and in the daily brief. Accepting doesn't move them to Hired: that stays your step. Nothing is emailed when they answer.

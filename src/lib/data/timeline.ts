@@ -39,6 +39,7 @@ export async function applicantTimeline(userId: string, applicationId: string, o
     where: { id: a.id, userId },
     select: {
       createdAt: true,
+      withdrawnAt: true,
       source: true,
       tier: true,
       tierAt: true,
@@ -72,6 +73,7 @@ export async function applicantTimeline(userId: string, applicationId: string, o
   out.push({ at: row.createdAt, kind: "applied", text: `Applied via ${where}` });
   for (const s of row.submissions)
     if (s.form.kind === "SCREENING") out.push({ at: s.createdAt, kind: "form", text: `Filled in ${s.form.name || "the screening form"}` });
+  if (row.withdrawnAt) out.push({ at: row.withdrawnAt, kind: "stage", text: "Withdrew from their status page" });
   for (const c of row.stageChanges) out.push({ at: c.at, kind: "stage", text: `Moved from ${STAGE[c.from]} to ${STAGE[c.to]}` });
   if (row.proposedTier && row.proposedAt) out.push({ at: row.proposedAt, kind: "tier", text: `Claude proposed ${row.proposedTier} tier` });
   if (row.tier && row.tierAt) out.push({ at: row.tierAt, kind: "tier", text: `Decided ${row.tier} tier`, detail: row.tierReason || undefined, by: by(row.tierBy) || undefined });

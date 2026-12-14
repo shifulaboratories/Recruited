@@ -316,6 +316,18 @@ export async function setListingStatus(listingId: string, status: ListingStatus)
   revalidatePath(`/jobs/${l.jobId}`);
 }
 
+/** "I posted it": mark a listing live, with its address on the board when the person pastes it. */
+export async function markListingPosted(listingId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ full: true });
+  const url = String(form.get("url") ?? "").trim();
+  let jobId = "";
+  const r = await attempt(async () => {
+    jobId = (await listings.updateListing(userId, listingId, { status: "LIVE", ...(url ? { externalUrl: url } : {}) })).jobId;
+  }, "Marked live.");
+  if (jobId) revalidatePath(`/jobs/${jobId}`);
+  return r;
+}
+
 /** Move to a stage, or to one of the job's own steps by id (the board and the applicant page pass the step). */
 export async function moveStage(applicationId: string, stage: Stage | undefined, step?: string) {
   const { userId } = await seated({ tool: "move_stage", applicationId });
@@ -596,6 +608,16 @@ export async function sendMessageAction(_: ActionState, form: FormData): Promise
   const { userId } = await seated({ full: true });
   const id = String(form.get("messageId") ?? "");
   const r = await attempt(() => mailbox.sendMessage(userId, id).then(() => {}), "Sent.");
+  revalidatePath(`/applications/${String(form.get("applicationId") ?? "")}`);
+  return r;
+}
+
+/** Send a draft at 9:00 the applicant's time, or take it off the schedule. The person pressed it after reading the draft. */
+export async function scheduleMessageAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ full: true });
+  const id = String(form.get("messageId") ?? "");
+  const cancel = form.get("cancel") === "1";
+  const r = await attempt(() => mailbox.scheduleSend(userId, id, cancel ? null : "morning").then(() => {}), cancel ? "It won't go by itself now." : "Scheduled.");
   revalidatePath(`/applications/${String(form.get("applicationId") ?? "")}`);
   return r;
 }

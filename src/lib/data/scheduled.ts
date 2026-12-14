@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { errorAlert, recordError } from "@/lib/data/system";
 import { retentionSweep } from "@/lib/data/privacy";
-import { retryReceipts, sendReminders } from "@/lib/data/mailbox";
+import { retryReceipts, sendReminders, sendScheduled } from "@/lib/data/mailbox";
 import { runDueOffsiteBackups } from "@/lib/data/offsite";
 import { sendBriefs } from "@/lib/data/brief-mail";
 import { checkReplies } from "@/lib/data/replies";
@@ -29,6 +29,7 @@ export const JOBS = {
   offsite: { every: 60 * MINUTE, run: (now: Date) => runDueOffsiteBackups(now) },
   briefs: { every: 15 * MINUTE, run: (now: Date) => sendBriefs(now) },
   replies: { every: 15 * MINUTE, run: (now: Date) => checkReplies(now) },
+  later: { every: 5 * MINUTE, run: (now: Date) => sendScheduled(now) },
   prune: {
     every: 24 * 60 * MINUTE,
     // The rate-limit table grows a row per public post; an hour's window is useless after a day.

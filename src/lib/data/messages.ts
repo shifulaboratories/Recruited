@@ -5,7 +5,7 @@ import { requireApplication, screeningPath } from "@/lib/data/applications";
 import { readQuestions } from "@/lib/forms";
 import { BULK_KINDS, BULK_LIMIT, KIND_GUIDANCE, MESSAGE_KINDS, mailtoLink, renderReceipt, unknownPlaceholders, type MessageKindName } from "@/lib/messages";
 import { formatOfferPay } from "@/lib/scorecards";
-import { bookingPath } from "@/lib/data/interviews";
+import { bookingPath, offerLink } from "@/lib/data/interviews";
 import { statusPath } from "@/lib/applicant-status";
 import { listTemplates, requireTemplate } from "@/lib/data/templates";
 
@@ -77,7 +77,12 @@ export async function prepMessage(userId: string, applicationId: string, kind: s
     })),
     /** The latest offer version: the only terms an offer message may state. Null when none is recorded. */
     offer: full.offers[0]
-      ? (({ userId: _u, applicationId: _a, ...o }) => ({ ...o, pay: formatOfferPay(o) }))(full.offers[0])
+      ? await (async ({ userId: _u, applicationId: _a, token: _t, ...o }) => ({
+          ...o,
+          pay: formatOfferPay(o),
+          /** Their page to read and accept it. It shows the terms once this version is EXTENDED. */
+          link: `${baseUrl}${await offerLink(userId, o.id)}`,
+        }))(full.offers[0])
       : null,
     kind: k,
     guidance: KIND_GUIDANCE[k],

@@ -10,7 +10,7 @@ import { applyPath, listingReport } from "@/lib/data/listings";
 import { listApplications } from "@/lib/data/applications";
 import { BOARDS, boardByKey, renderListing, toHtml } from "@/lib/boards";
 import { readQuestions } from "@/lib/forms";
-import { closeOutAction, createListingAction, duplicateJobAction, setJobStatus, setListingStatus } from "@/server/actions";
+import { closeOutAction, createListingAction, duplicateJobAction, markListingPosted, setJobStatus, setListingStatus } from "@/server/actions";
 import { closeOutJob, DEFAULT_CLOSEOUT } from "@/lib/data/closeout";
 import { ActionForm, AskClaude, CopyButton } from "@/components/forms";
 import { EditableForm } from "@/components/form-editor";
@@ -275,10 +275,21 @@ export default async function JobPage({ params, searchParams }: { params: Promis
                     <CopyButton text={paste.title} label="Copy title" />
                     <CopyButton text={paste.body} label={`Copy ${paste.format === "html" ? "HTML" : "text"} to paste`} />
                     <div className="flex-1" />
+                    {l.status === "LIVE" && l.externalUrl && (
+                      <a className="link text-xs" href={l.externalUrl} target="_blank" rel="noreferrer">
+                        On the board
+                      </a>
+                    )}
                     {!full ? null : l.status !== "LIVE" ? (
-                      <form action={setListingStatus.bind(null, l.id, "LIVE")}>
-                        <button className="btn text-xs">Mark live</button>
-                      </form>
+                      <details className="text-sm">
+                        <summary className="btn text-xs cursor-pointer">I posted it</summary>
+                        <ActionForm action={markListingPosted.bind(null, l.id)} submit="Mark live" className="pt-2 min-w-[260px]">
+                          <label className="block space-y-1">
+                            <span className="text-rt-muted text-xs">Its address on the board (optional)</span>
+                            <input className="field" name="url" type="url" placeholder="https://" defaultValue={l.externalUrl} />
+                          </label>
+                        </ActionForm>
+                      </details>
                     ) : (
                       <form action={setListingStatus.bind(null, l.id, "PAUSED")}>
                         <button className="btn btn-quiet text-xs">Pause</button>

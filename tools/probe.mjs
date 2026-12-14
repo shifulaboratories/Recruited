@@ -687,7 +687,7 @@ try {
     ok("retention" in first && "receipts" in first && "reminders" in first && "prune" in first, `the first tick ran ${Object.keys(first)}`);
     ok(Object.keys(await scheduledData.runDue(new Date(now.getTime() + 60_000))).length === 0, "a tick a minute later ran something again");
     const later = await scheduledData.runDue(new Date(now.getTime() + 16 * 60_000));
-    ok(Object.keys(later).join() === "receipts,alerts,reminders,briefs,replies", `sixteen minutes later it ran ${Object.keys(later)}`);
+    ok(Object.keys(later).join() === "receipts,alerts,reminders,briefs,replies,later", `sixteen minutes later it ran ${Object.keys(later)}`);
     await db.setting.deleteMany({ where: { key: { startsWith: "loop." } } });
     ok(systemData.newerThan("0.10.0", "0.9.9") && !systemData.newerThan("0.2.0", "0.2.0") && !systemData.newerThan("junk", "0.1.0"), "release versions compare wrong");
   });
@@ -1284,6 +1284,99 @@ try {
     } finally {
       await call("set_mailbox", a, { disconnect: true });
     }
+  });
+
+  await check("an applicant withdraws from their status page: out of the running, interviews cancelled, the team told", async () => {
+    const wJob = await call("create_job", a, { title: "Withdraw Probe Role", status: "OPEN" });
+    const wid = (await call("add_applicant", a, { job_id: wJob.id, name: "Wes Withdraw", email: `wes-${stamp}@probe.invalid` })).applicationId;
+    await call("schedule_interview", a, { application_id: wid, title: "First call", scheduled_at: new Date(Date.now() + 3 * 86_400_000).toISOString() });
+    const token = (await db.application.findUnique({ where: { id: wid } })).screenToken;
+    ok((await publicData.publicApplicantStatus(token)).canWithdraw, "the status page doesn't offer to withdraw");
+    await publicData.withdrawApplication(token);
+    await publicData.withdrawApplication(token);
+    const got = await call("get_application", a, { application_id: wid, timeline: true });
+    ok(got.stage === "REJECTED" && got.withdrawnAt, `after withdrawing: ${got.stage}`);
+    ok(got.timeline.some((e) => /Withdrew/.test(e.text)), "the history doesn't say they withdrew");
+    ok((await db.interview.findFirst({ where: { applicationId: wid } })).status === "CANCELLED", "their interview wasn't cancelled");
+    ok((await db.stageChange.count({ where: { applicationId: wid, to: "REJECTED" } })) === 1, "withdrawing twice moved them twice");
+    const page = await publicData.publicApplicantStatus(token);
+    ok(page.status === "closed" && page.withdrawnAt && !page.canWithdraw, "the status page doesn't show the withdrawal");
+    ok((await call("daily_brief", a, {})).withdrew.items.some((x) => x.applicationId === wid), "the brief doesn't say who withdrew");
+    await refuses(publicData.withdrawApplication("not-a-token"), /isn't valid/);
+    const hired = (await call("add_applicant", a, { job_id: wJob.id, name: "Hal Hired", email: `hal-${stamp}@probe.invalid` })).applicationId;
+    await call("move_stage", a, { application_id: hired, stage: "HIRED" });
+    await refuses(publicData.withdrawApplication((await db.application.findUnique({ where: { id: hired } })).screenToken), /hired/);
+  });
+
+  await check("a draft sent later goes at 9am the applicant's time, once, and not before it's due", async () => {
+    await call("set_mailbox", a, { host: "127.0.0.1", port: smtp.port, security: "none", username: "a@probe.invalid", password: "right-password", from_email: `hiring-${stamp}@probe.invalid` });
+    try {
+      const lJob = await call("create_job", a, { title: "Later Probe Role", status: "OPEN" });
+      const lid = (await call("add_applicant", a, { job_id: lJob.id, name: "Lou Later", email: `lou-${stamp}@probe.invalid` })).applicationId;
+      await db.candidate.updateMany({ where: { email: `lou-${stamp}@probe.invalid` }, data: { timeZone: "Asia/Manila" } });
+      const draft = await call("save_message", a, { application_id: lid, kind: "OTHER", subject: "Hello", body: "A note for the morning." });
+      const later = await call("send_message", a, { message_id: draft.id, send_at: "morning" });
+      ok(later.status === "DRAFT" && new Date(later.sendAt).getUTCHours() === 1, `morning in Manila is ${later.sendAt}`);
+      await refuses(call("send_message", a, { message_id: draft.id, send_at: "2020-01-01T00:00:00Z" }), /passed/);
+      await refuses(call("send_message", b, { message_id: draft.id, send_at: "morning" }), /No message/);
+      const before = smtp.received.length;
+      await mailboxData.sendScheduled(new Date());
+      ok(smtp.received.length === before, "it went before its time");
+      const due = new Date(new Date(later.sendAt).getTime() + 60_000);
+      await mailboxData.sendScheduled(due);
+      await mailboxData.sendScheduled(due);
+      ok(smtp.received.length === before + 1, `it went ${smtp.received.length - before} times`);
+      const sent = await db.message.findUnique({ where: { id: draft.id } });
+      ok(sent.status === "SENT" && sent.sendAt === null, "it wasn't marked sent");
+      await refuses(call("send_message", a, { message_id: draft.id, send_at: "morning" }), /Only a draft/);
+      const second = await call("save_message", a, { application_id: lid, kind: "OTHER", body: "Never mind." });
+      await call("send_message", a, { message_id: second.id, send_at: "morning" });
+      ok((await call("send_message", a, { message_id: second.id, send_at: "" })).sendAt === null, "'' didn't take it off the schedule");
+    } finally {
+      await call("set_mailbox", a, { disconnect: true });
+    }
+  });
+
+  await check("someone who passed every must-have on a job with a screening form is suggested for screening until an invite is drafted", async () => {
+    const sJob = await call("create_job", a, { title: "Screen Probe Role", status: "OPEN" });
+    const sid = (await call("add_applicant", a, { job_id: sJob.id, name: "Sam Screen", email: `sam-${stamp}@probe.invalid` })).applicationId;
+    await db.application.update({ where: { id: sid }, data: { qualified: true } });
+    const listed = async () => (await call("daily_brief", a, {})).readyForScreening.items.some((x) => x.applicationId === sid);
+    ok(!(await listed()), "suggested for screening on a job with no screening form");
+    await call("create_screening_form", a, { job_id: sJob.id, name: "A few questions", questions: [{ id: "q", label: "Why this role?", type: "short_text" }] });
+    ok(await listed(), "not suggested once the job has a screening form");
+    await call("save_message", a, { application_id: sid, kind: "SCREENING_INVITE", body: "Here's the form." });
+    ok(!(await listed()), "still suggested after the invite was drafted");
+  });
+
+  await check("an applicant reads and answers an extended offer on their own page; drafts, old versions and other workspaces can't be", async () => {
+    const oJob = await call("create_job", a, { title: "Offer Page Probe Role", status: "OPEN" });
+    const oid = (await call("add_applicant", a, { job_id: oJob.id, name: "Ola Offer", email: `ola-${stamp}@probe.invalid` })).applicationId;
+    const v1 = await call("record_offer", a, { application_id: oid, pay_amount: 40000, pay_currency: "PHP", pay_period: "month", hours: "40 a week" });
+    ok(v1.link && /\/offer\//.test(v1.link) && !("token" in v1), `record_offer's link: ${v1.link}`);
+    const t1 = v1.link.split("/offer/")[1];
+    const draft = await publicData.publicOffer(t1);
+    ok(draft.state === "not_ready" && draft.terms === null, "a DRAFT offer shows its terms");
+    await refuses(publicData.answerOffer(t1, { accept: true, name: "Ola Offer" }), /can't be answered/);
+    const v2 = await call("record_offer", a, { application_id: oid, pay_amount: 45000 });
+    await call("record_offer", a, { offer_id: v2.id, status: "EXTENDED" });
+    const t2 = v2.link.split("/offer/")[1];
+    ok((await publicData.publicOffer(t1)).state === "replaced", "the old version's link still offers it");
+    await refuses(publicData.answerOffer(t1, { accept: true, name: "Ola Offer" }), /replaced/);
+    const page = await publicData.publicOffer(t2);
+    ok(page.state === "extended" && /45,000/.test(page.terms.pay) && page.terms.hours === "40 a week", `the page: ${JSON.stringify(page)}`);
+    ok(!JSON.stringify(page).includes(`ola-${stamp}`), "the offer page shows the applicant's email");
+    await refuses(publicData.answerOffer(t2, { accept: true, name: " " }), /full name/);
+    await publicData.answerOffer(t2, { accept: true, name: "Ola  Offer" });
+    await publicData.answerOffer(t2, { accept: false });
+    const row = await db.offer.findUnique({ where: { id: v2.id } });
+    ok(row.status === "ACCEPTED" && row.answeredBy === "applicant" && row.acceptedName === "Ola Offer", `after accepting then declining: ${row.status} ${row.acceptedName}`);
+    ok((await db.application.findUnique({ where: { id: oid } })).stage !== "HIRED", "accepting hired them");
+    ok((await call("daily_brief", a, {})).offersAnswered.items.some((x) => x.applicationId === oid && x.answer === "ACCEPTED"), "the brief doesn't show the answer");
+    const prep = await call("prep_message", a, { application_id: oid, kind: "OFFER" });
+    ok(prep.offer.link === v2.link, "prep_message doesn't give the latest version's link");
+    await refuses(call("prep_message", b, { application_id: oid, kind: "OFFER" }));
+    ok((await publicData.publicOffer("nope")) === null, "a made-up token found an offer");
   });
 
   await check("the owner changes a role, withdraws an invite and removes a teammate, whose connection then stops", async () => {

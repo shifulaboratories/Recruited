@@ -112,6 +112,7 @@ const PUBLIC: Partial<Record<Model, Record<string, () => string>>> = {
   Interview: { bookToken: () => secret("book") },
   Reference: { token: () => secret("ref") },
   ScorecardLink: { token: () => secret("score") },
+  Offer: { token: () => secret("ofr") },
 };
 
 const COMPANY = ["companyName", "companyAbout", "companyWebsite", "careersSlug", "retentionMonths", "privacyEmail"] as const;

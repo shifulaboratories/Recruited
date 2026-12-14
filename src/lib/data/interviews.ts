@@ -306,6 +306,7 @@ export async function recordOffer(userId: string, applicationId: string, input: 
       ...data,
       status: status ?? "DRAFT",
       statusAt: status && status !== "DRAFT" ? new Date() : null,
+      token: secret("ofr"),
     },
   });
   return { ...offer, pay: formatOfferPay(offer), changedFromPrevious: changed };
@@ -315,7 +316,20 @@ export async function setOfferStatus(userId: string, offerId: string, status: st
   const o = await db.offer.findFirst({ where: { id: offerId, userId, application: LIVE } });
   if (!o) notFound("offer");
   const s = oneOf(status, OFFER_STATUSES, "status") as OfferStatus;
-  return db.offer.update({ where: { id: o.id }, data: { status: s, statusAt: s === "DRAFT" ? null : new Date() } });
+  // The team setting it clears what the applicant pressed, so the page and the record agree.
+  return db.offer.update({ where: { id: o.id }, data: { status: s, statusAt: s === "DRAFT" ? null : new Date(), answeredBy: "", acceptedName: "", token: o.token ?? secret("ofr") } });
+}
+
+/** The applicant's page for an offer version, made on first use for versions recorded before the page existed. */
+export async function offerLink(userId: string, offerId: string) {
+  const o = await db.offer.findFirst({ where: { id: offerId, userId }, select: { id: true, token: true } });
+  if (!o) notFound("offer");
+  const token = o.token ?? (await db.offer.update({ where: { id: o.id }, data: { token: secret("ofr") } })).token!;
+  return offerPath(token);
+}
+
+export function offerPath(token: string) {
+  return `/offer/${encodeURIComponent(token)}`;
 }
 
 // ---------------------------------------------------------------------------

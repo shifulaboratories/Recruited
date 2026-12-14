@@ -13,12 +13,21 @@ const STEPS: PublicStatus[] = ["received", "in_review", "closed"];
  * One applicant's own page, by the personal token in their links. Unlisted,
  * never indexed, and it shows only what they have already been told.
  */
-export default async function StatusPage({ params }: { params: Promise<{ token: string }> }) {
+const ERRORS: Record<string, string> = {
+  busy: "That was tried too many times in the last hour. Try again later.",
+  invalid: "That didn't go through. This link may no longer be valid.",
+  server: "Something went wrong on our side. Try again in a moment.",
+};
+
+export default async function StatusPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ e?: string; withdrawn?: string }> }) {
   const { token } = await params;
+  const query = await searchParams;
   const s = await publicApplicantStatus(token);
   if (!s) notFound();
   const at = STEPS.indexOf(s.status);
-  const copy = STATUS_COPY[s.status];
+  const copy = s.withdrawnAt
+    ? { title: "Withdrawn", text: "You withdrew this application. The team can see that, and nothing more is needed from you. Thank you for your time." }
+    : STATUS_COPY[s.status];
   const applied = s.appliedAt.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
   const waiting = s.forms.length + s.toBook.length;
   return (
@@ -39,7 +48,7 @@ export default async function StatusPage({ params }: { params: Promise<{ token: 
           {STEPS.map((step, i) => (
             <li key={step} className="space-y-1.5" aria-current={i === at ? "step" : undefined}>
               <span className={`block h-1.5 rounded-full ${i <= at ? "bg-rt-primary" : "bg-rt-border"}`} />
-              <span className={`block text-[12.5px] ${i === at ? "font-semibold text-rt-foreground" : "text-rt-faint"}`}>{STATUS_COPY[step].title}</span>
+              <span className={`block text-[12.5px] ${i === at ? "font-semibold text-rt-foreground" : "text-rt-faint"}`}>{step === "closed" && s.withdrawnAt ? "Withdrawn" : STATUS_COPY[step].title}</span>
             </li>
           ))}
         </ol>
@@ -71,6 +80,24 @@ export default async function StatusPage({ params }: { params: Promise<{ token: 
             </Link>
           ))}
         </section>
+      )}
+
+      {query.e && ERRORS[query.e] && (
+        <p className="text-[13px] text-rt-destructive text-center" role="alert">
+          {ERRORS[query.e]}
+        </p>
+      )}
+      {s.canWithdraw && (
+        <details className="text-center text-[13px]">
+          <summary className="cursor-pointer text-rt-muted hover:text-rt-foreground">Withdraw my application</summary>
+          <form method="post" action={`/api/status/${encodeURIComponent(token)}/withdraw`} className="card p-4 mt-3 space-y-3 text-left">
+            <p className="text-rt-muted">
+              This tells the team you&apos;re no longer interested in this role, and cancels any interview still to come. It can&apos;t be undone from here; to
+              change your mind, reply to the team&apos;s email.
+            </p>
+            <button className="btn">Yes, withdraw</button>
+          </form>
+        </details>
       )}
 
       <p className="text-xs text-rt-faint text-center">This page is only for you. Anyone with its address can see it, so keep the link to yourself.</p>

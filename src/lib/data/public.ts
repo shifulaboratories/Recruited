@@ -1,14 +1,15 @@
 import { db } from "@/lib/db";
 import { UserError } from "@/lib/data/errors";
-import { screeningPath, upsertCandidate } from "@/lib/data/applications";
+import { screeningPath, stageChanges, upsertCandidate } from "@/lib/data/applications";
 import { failedKnockouts, FILE_TYPES, readQuestions, validateAnswer, WRITTEN_TYPES, type FormQuestion } from "@/lib/forms";
 import { classifyOrigin, readTelemetry, styleSignals } from "@/lib/provenance";
 import { secret } from "@/lib/ids";
 import { publicStatusOf } from "@/lib/applicant-status";
 import { privacyNotice } from "@/lib/privacy";
 import { addScorecard, bookingCalendar } from "@/lib/data/interviews";
-import { notify } from "@/lib/data/notify";
+import { notify, notifyMoves } from "@/lib/data/notify";
 import { checkReferenceAnswers, REFERENCE_QUESTIONS } from "@/lib/references";
+import { formatOfferPay } from "@/lib/scorecards";
 import { accepts, acceptLabel, cleanFilename, isVideo, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_VIDEO_BYTES, sniffMime } from "@/lib/files";
 
 /**
@@ -300,7 +301,7 @@ export async function publicApplicantStatus(token: string) {
     },
   });
   if (!app) return null;
-  const status = publicStatusOf({ stage: app.stage, jobStatus: app.job.status, rejectionSent: app.messages.some((m) => m.kind === "REJECTION") });
+  const status = app.withdrawnAt ? "closed" : publicStatusOf({ stage: app.stage, jobStatus: app.job.status, rejectionSent: app.messages.some((m) => m.kind === "REJECTION") });
   const done = new Set(app.submissions.map((s) => s.formId));
   // A screening form appears only once the team has sent one: having a
   // screening form on the job isn't the same as asking this person to fill it.
@@ -313,10 +314,35 @@ export async function publicApplicantStatus(token: string) {
     firstName: app.candidate.name.trim().split(/\s+/)[0] || "",
     appliedAt: app.createdAt,
     status,
+    withdrawnAt: app.withdrawnAt,
+    /** They can withdraw while the application is open and they weren't hired. */
+    canWithdraw: open && !app.withdrawnAt && app.stage !== "HIRED",
     afterApply: app.job.afterApply,
     forms: open && invited ? app.job.forms.filter((f) => !done.has(f.id)).map((f) => ({ name: f.name, path: screeningPath(app.screenToken, f.slug) })) : [],
     toBook: open ? app.interviews.filter((i) => i.slots.length).map((i) => ({ title: i.title, path: `/book/${encodeURIComponent(i.bookToken!)}` })) : [],
   };
+}
+
+/**
+ * The applicant withdraws, from their own status page. Moves them to REJECTED
+ * (so every list treats them as out), records when, and cancels interviews
+ * still to come. Sends nothing to anyone; the team sees it on the applicant's
+ * page, in the brief and in their webhooks. Saying it twice is fine.
+ */
+export async function withdrawApplication(token: string) {
+  if (!token || token.length > 200) throw new UserError("This link isn't valid.");
+  const app = await db.application.findFirst({ where: { screenToken: token, archivedAt: null, job: { archivedAt: null } }, select: { id: true, userId: true, stage: true, withdrawnAt: true } });
+  if (!app) throw new UserError("This link isn't valid.");
+  if (app.withdrawnAt) return { ok: true };
+  if (app.stage === "HIRED") throw new UserError("You've been hired for this role, so there's nothing to withdraw here. Reply to the team's email instead.");
+  const now = new Date();
+  await db.$transaction([
+    db.application.update({ where: { id: app.id }, data: { withdrawnAt: now, stage: "REJECTED", step: null } }),
+    ...stageChanges(app.userId, [{ id: app.id, from: app.stage, to: "REJECTED" }]),
+    db.interview.updateMany({ where: { applicationId: app.id, userId: app.userId, status: "SCHEDULED" }, data: { status: "CANCELLED", slots: [] } }),
+  ]);
+  notifyMoves(app.userId, [{ id: app.id, from: app.stage, to: "REJECTED" }]);
+  return { ok: true };
 }
 
 export async function publicScreening(formSlug: string, token: string) {
@@ -572,4 +598,67 @@ export async function publicShared(shareSlug: string) {
     })),
     interviews: a.interviews.map((i) => ({ title: i.title, at: i.scheduledAt, status: i.status, scorecards: i.scorecards })),
   };
+}
+
+// ---------------------------------------------------------------------------
+// The offer page: /offer/<token>
+// ---------------------------------------------------------------------------
+
+/**
+ * One offer version, for the applicant it was made for. Shows terms only once
+ * the team marked it EXTENDED (a DRAFT is still being worked out), and only
+ * the latest version can be answered: an older link says it was replaced.
+ * Never shows notes, scorecards or anything else about the application.
+ */
+export async function publicOffer(token: string) {
+  if (!token || token.length > 200) return null;
+  const o = await db.offer.findUnique({
+    where: { token },
+    include: {
+      application: {
+        select: {
+          archivedAt: true,
+          job: { select: { archivedAt: true } },
+          candidate: { select: { name: true } },
+          user: { select: { companyName: true } },
+          offers: { orderBy: { version: "desc" }, take: 1, select: { id: true } },
+        },
+      },
+    },
+  });
+  if (!o || o.application.archivedAt || o.application.job.archivedAt) return null;
+  const replaced = o.application.offers[0]?.id !== o.id;
+  const visible = o.status !== "DRAFT";
+  return {
+    company: o.application.user.companyName,
+    firstName: o.application.candidate.name.trim().split(/\s+/)[0] || "",
+    state: replaced ? ("replaced" as const) : !visible ? ("not_ready" as const) : (o.status.toLowerCase() as "extended" | "accepted" | "declined" | "withdrawn"),
+    terms:
+      visible && !replaced
+        ? { title: o.title, pay: formatOfferPay(o), startDate: o.startDate, hours: o.hours, terms: o.terms, respondBy: o.respondBy }
+        : null,
+    answeredAt: o.answeredBy === "applicant" ? o.statusAt : null,
+    acceptedName: o.status === "ACCEPTED" ? o.acceptedName : "",
+  };
+}
+
+/**
+ * The applicant accepts (typing their full name) or declines the latest
+ * extended version. It records their answer and tells nobody by email; the
+ * team sees it on the applicant's page and in the brief. It doesn't move the
+ * stage: hiring is the team's step. Answering twice keeps the first answer.
+ */
+export async function answerOffer(token: string, input: { accept: boolean; name?: string }) {
+  if (!token || token.length > 200) throw new UserError("This link isn't valid.");
+  const o = await db.offer.findUnique({ where: { token }, include: { application: { select: { id: true, archivedAt: true, job: { select: { archivedAt: true } }, candidate: { select: { name: true } }, offers: { orderBy: { version: "desc" }, take: 1, select: { id: true } } } } } });
+  if (!o || o.application.archivedAt || o.application.job.archivedAt) throw new UserError("This link isn't valid.");
+  if (o.application.offers[0]?.id !== o.id) throw new UserError("This offer was replaced by a newer one. Use the link in the most recent email.");
+  if (o.status === "ACCEPTED" || o.status === "DECLINED") return { status: o.status };
+  if (o.status !== "EXTENDED") throw new UserError("This offer can't be answered here. Reply to the team's email.");
+  const name = (input.name ?? "").trim().replace(/\s+/g, " ").slice(0, 200);
+  if (input.accept && name.length < 2) throw new UserError("Type your full name to accept.");
+  const status = input.accept ? "ACCEPTED" : "DECLINED";
+  const won = await db.offer.updateMany({ where: { id: o.id, status: "EXTENDED" }, data: { status, statusAt: new Date(), answeredBy: "applicant", acceptedName: input.accept ? name : "" } });
+  if (!won.count) return { status: (await db.offer.findUnique({ where: { id: o.id }, select: { status: true } }))!.status };
+  return { status };
 }
