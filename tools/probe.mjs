@@ -66,6 +66,7 @@ const connectionsData = await load("data/connections.ts");
 const settingsData = await load("data/settings.ts");
 const scheduledData = await load("data/scheduled.ts");
 const transferData = await load("data/transfer.ts");
+const sampleData = await load("data/sample.ts");
 const reportsData = await load("data/reports.ts");
 const twoFactorData = await load("data/two-factor.ts");
 const totp = await load("totp.ts");
@@ -573,9 +574,32 @@ try {
     ok("retention" in first && "receipts" in first && "prune" in first, `the first tick ran ${Object.keys(first)}`);
     ok(Object.keys(await scheduledData.runDue(new Date(now.getTime() + 60_000))).length === 0, "a tick a minute later ran something again");
     const later = await scheduledData.runDue(new Date(now.getTime() + 16 * 60_000));
-    ok(Object.keys(later).join() === "receipts", `sixteen minutes later it ran ${Object.keys(later)}`);
+    ok(Object.keys(later).join() === "receipts,alerts", `sixteen minutes later it ran ${Object.keys(later)}`);
     await db.setting.deleteMany({ where: { key: { startsWith: "loop." } } });
     ok(systemData.newerThan("0.10.0", "0.9.9") && !systemData.newerThan("0.2.0", "0.2.0") && !systemData.newerThan("junk", "0.1.0"), "release versions compare wrong");
+  });
+
+  await check("a spike of server errors emails the owner once a day, from their own mailbox to their own address", async () => {
+    await db.user.update({ where: { id: a.id }, data: { role: "OWNER" } });
+    await db.setting.deleteMany({ where: { key: "alert.errors.lastSent" } });
+    try {
+      const now = new Date();
+      await db.errorEvent.createMany({ data: Array.from({ length: systemData.ALERT_AT }, (_, i) => ({ where: `probe-${stamp}`, message: `spike ${i}`, createdAt: now })) });
+      const before = smtp.received.length;
+      const first = await systemData.errorAlert(new Date(now.getTime() + 1000));
+      ok(first.sent, `no alert went out: ${JSON.stringify(first)}`);
+      ok(smtp.received.length === before + 1, "the alert didn't reach the mail server");
+      const mail = smtp.received.at(-1);
+      ok(mail.rcpt.some((r) => r.includes(a.email)) && /server errors in the last hour/.test(mail.data), "the alert went somewhere other than the owner, or says something else");
+      const again = await systemData.errorAlert(new Date(now.getTime() + 2000));
+      ok(!again.sent && smtp.received.length === before + 1, "a second alert went out the same day");
+      const h = await call("instance_health", a, {});
+      ok(h.errors.lastAlertSent, "health doesn't say when the last alert went out");
+    } finally {
+      await db.errorEvent.deleteMany({ where: { where: `probe-${stamp}`, message: { startsWith: "spike " } } });
+      await db.setting.deleteMany({ where: { key: "alert.errors.lastSent" } });
+      await db.user.update({ where: { id: a.id }, data: { role: "MEMBER" } });
+    }
   });
 
   await check("with receipts off, someone who applies gets nothing", async () => {
@@ -1030,6 +1054,33 @@ try {
     ok((await db.user.findUnique({ where: { id: c.id } })).companyName === (await db.user.findUnique({ where: { id: a.id } })).companyName, "the company name didn't come across");
     await refuses(call("import_workspace", c, { document: full }), /already has/);
     await refuses(call("import_workspace", b, { document: { format: "something-else" } }), /isn't a Recruited/);
+  });
+
+  await check("restore drill: the sample workspace survives a backup, a restore and a second backup unchanged", async () => {
+    // What a self-hoster does when a host dies: download, restore somewhere empty. Every
+    // kind of record in the sample goes through the same JSON a download carries, and the
+    // restored workspace's own backup must say the same thing, ids and addresses aside.
+    const src = await person("drill-src");
+    const dst = await person("drill-dst");
+    await db.user.update({ where: { id: dst.id }, data: { companyName: "" } }); // a blank company takes the backup's
+    await sampleData.loadSampleWorkspace(src.id);
+    const first = JSON.parse(JSON.stringify(await transferData.exportWorkspace(src.id, { withFiles: true })));
+    const kinds = Object.entries(first.counts).filter(([, n]) => n > 0).map(([m]) => m);
+    ok(kinds.length >= 6, `the sample only carries ${kinds.join(", ")}`);
+    await transferData.importWorkspace(dst.id, first);
+    const second = JSON.parse(JSON.stringify(await transferData.exportWorkspace(dst.id, { withFiles: true })));
+    ok(JSON.stringify(second.counts) === JSON.stringify(first.counts), `counts differ: ${JSON.stringify(first.counts)} then ${JSON.stringify(second.counts)}`);
+    // Ids are new and a taken public address gets a new one; everything else must match.
+    const strip = (v) =>
+      Array.isArray(v) ? v.map(strip) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k]) => !/^id$|Ids?$|slug|token/i.test(k)).map(([k, x]) => [k, strip(x)])) : v;
+    const rows = (doc, model) => doc.data[model].map((r) => JSON.stringify(strip(r))).sort();
+    for (const model of Object.keys(first.data)) {
+      const a1 = rows(first, model);
+      const a2 = rows(second, model);
+      const diff = a1.find((r, i) => r !== a2[i]);
+      ok(!diff, `${model} changed in the round trip: ${diff?.slice(0, 160)}`);
+    }
+    ok(JSON.stringify(strip(second.company)) === JSON.stringify(strip(first.company)), "the company settings changed");
   });
 
   await check("every tool has a case in this probe", async () => {

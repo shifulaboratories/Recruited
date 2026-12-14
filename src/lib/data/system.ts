@@ -39,7 +39,7 @@ export async function instanceHealth(userId: string) {
     SELECT migration_name, finished_at FROM "_prisma_migrations" ORDER BY started_at DESC LIMIT 1`;
   const week = new Date(Date.now() - 7 * 86400_000);
   const { lastRuns } = await import("@/lib/data/scheduled");
-  const [users, jobs, applications, errorsThisWeek, recentErrors, spam, address, loop] = await Promise.all([
+  const [users, jobs, applications, errorsThisWeek, recentErrors, spam, address, loop, alerted] = await Promise.all([
     db.user.count(),
     db.job.count({ where: { archivedAt: null } }),
     db.application.count({ where: { archivedAt: null, job: { archivedAt: null } } }),
@@ -48,13 +48,14 @@ export async function instanceHealth(userId: string) {
     spamCheckStatus(),
     publicAddress(),
     lastRuns(),
+    lastErrorAlert(),
   ]);
   return {
     database: { ok: true, roundTripMs: dbMs, latestMigration: migrations[0]?.migration_name ?? null, migrationFinished: !!migrations[0]?.finished_at },
     totals: { accounts: users, jobs, applications },
     spamCheck: spam.on ? "on" : "off",
     publicAddress: { address, warning: address ? addressWarning(address) : "Not set: links use whatever address each request came in on." },
-    errors: { lastSevenDays: errorsThisWeek, recent: recentErrors },
+    errors: { lastSevenDays: errorsThisWeek, recent: recentErrors, alertAt: `${ALERT_AT} in an hour, mailed to the owner at most once a day`, lastAlertSent: alerted },
     backgroundJobs: loop,
   };
 }
@@ -102,4 +103,57 @@ export async function latestRelease(current: string, now = new Date()): Promise<
   }
   if (!cached?.version) return { latest: null, url: null, newer: false };
   return { latest: cached.version, url: cached.url || null, newer: newerThan(cached.version, current) };
+}
+
+// ---------------------------------------------------------------------------
+// A spike of server errors, mailed to the instance's owner. The background loop
+// calls errorAlert every fifteen minutes; it writes only when the last hour
+// caught ALERT_AT errors or more, and at most once a day, so a broken mail
+// server or a bad deploy is one email, not a flood. It goes out through the
+// owner's own connected mailbox, from their address to their address; with no
+// mailbox connected there is nothing to send with, and Settings, Health still
+// shows the count. It says where and what failed, never whose data.
+// ---------------------------------------------------------------------------
+
+export const ALERT_AT = 20;
+const ALERT_KEY = "alert.errors.lastSent";
+
+export async function errorAlert(now = new Date()): Promise<{ errorsLastHour: number; sent: boolean; reason?: string }> {
+  const hourAgo = new Date(now.getTime() - 3600_000);
+  const errorsLastHour = await db.errorEvent.count({ where: { createdAt: { gte: hourAgo } } });
+  if (errorsLastHour < ALERT_AT) return { errorsLastHour, sent: false };
+  const last = await db.setting.findUnique({ where: { key: ALERT_KEY } });
+  if (last && now.getTime() - Number(last.value) < 86400_000) return { errorsLastHour, sent: false, reason: "already sent one in the last day" };
+  const owner = await db.user.findFirst({ where: { role: "OWNER" }, orderBy: { createdAt: "asc" }, select: { id: true, email: true, name: true } });
+  const mailbox = owner ? await db.mailbox.findUnique({ where: { userId: owner.id } }) : null;
+  if (!owner || !mailbox) return { errorsLastHour, sent: false, reason: "the owner has no mailbox connected" };
+  const recent = await db.errorEvent.findMany({ where: { createdAt: { gte: hourAgo } }, orderBy: { createdAt: "desc" }, take: 10, select: { where: true, message: true, createdAt: true } });
+  const address = await publicAddress();
+  const { sendSmtp } = await import("@/lib/smtp");
+  const text = [
+    `Your Recruited server caught ${errorsLastHour} errors in the last hour.`,
+    "",
+    "The newest:",
+    ...recent.map((e) => `  ${e.createdAt.toISOString().slice(11, 16)} UTC  ${e.where}: ${e.message}`),
+    "",
+    `The full list is in Settings, Health${address ? ` (${address}/settings?tab=health)` : ""}, and your assistant can read it with instance_health.`,
+    "You'll get at most one of these a day.",
+  ].join("\n");
+  // Claim the day before sending: two replicas mustn't both write.
+  const value = String(now.getTime());
+  const claimed = last
+    ? (await db.setting.updateMany({ where: { key: ALERT_KEY, value: last.value }, data: { value } })).count === 1
+    : await db.setting.create({ data: { key: ALERT_KEY, value } }).then(() => true, () => false);
+  if (!claimed) return { errorsLastHour, sent: false, reason: "another server sent it" };
+  await sendSmtp(
+    { host: mailbox.host, port: mailbox.port, security: mailbox.security, username: mailbox.username, password: mailbox.password },
+    { fromEmail: mailbox.fromEmail, fromName: mailbox.fromName, to: owner.email, toName: owner.name, subject: `Recruited: ${errorsLastHour} server errors in the last hour`, text },
+  );
+  return { errorsLastHour, sent: true };
+}
+
+/** When the last error alert went out, for the health tab. */
+export async function lastErrorAlert(): Promise<Date | null> {
+  const row = await db.setting.findUnique({ where: { key: ALERT_KEY } });
+  return row ? new Date(Number(row.value)) : null;
 }
