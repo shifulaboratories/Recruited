@@ -866,3 +866,34 @@ and the probe checks no note uses cheat, fraud, fake or lying. The eval wasn't r
   email local part), and store person ids on `Note.mentions`. No notification is sent; they
   show on Today. A backup restore clears authors and mentions, since person ids don't
   travel between instances.
+## 2026-12-14: Daily brief by email, and webhooks out (Slack or signed JSON)
+
+The brief email is each person's own setting (`User.briefEmail`, `briefHour`,
+`timeZone`), set from Settings, Account or `set_brief_email`, which every role gets: it
+only ever changes the connected person's own row. It goes from the workspace's mailbox
+to the person's own address, so it never reaches an applicant and the "nothing to an
+applicant without a yes" rule isn't touched. It doesn't count against the mailbox's 150
+a day, which is about applicants. Owners and recruiters get daily_brief in words; a
+narrow seat gets only interviews in its scope (its jobs, or the panels it's on) and the
+ones with no scorecard, so the email can't widen what a role sees. Due from the chosen
+hour to two hours after, so turning it on at night doesn't send one that night; once a
+local day via `briefSentOn`, claimed with an updateMany. An empty day sends nothing.
+
+Webhooks are the owner's (`set_webhooks` is in OWNER_TOOLS): they're workspace settings
+and a URL into someone's Slack. Five events: applied (apply link only, not imports or
+add_applicant), a_tier (decided, or newly proposed by Claude on an undecided applicant),
+stage, hired, booked. A move to HIRED is "hired" to hooks that take it and "stage" only
+to hooks that don't, so one channel doesn't get two lines. The call sites are in the
+data layer (moveStage, moveMany, setTier, proposeTiers, submitApplication, bookSlot),
+after the write, so the app and every tool fire the same events.
+
+What leaves: name, job, stage or tier, a link into the app. No email, phone, answer,
+note or file, the same line the share link draws; a probe case looks for the email and
+phone in every body. Delivery is fire-and-forget after the change (five-second timeout,
+no retries, last status kept on the hook) so a slow endpoint never slows a move. SSRF:
+https only, no credentials in the URL, no localhost or private literal at save, and the
+host's DNS answers are checked against private ranges at every delivery; redirects
+aren't followed. A gap: a DNS answer can change between the check and fetch's own
+lookup. Pinning the address would need a custom agent; for a hook the owner typed, the
+check is a guard against mistakes and the obvious misuse on a shared instance, not a
+wall. Webhooks are left out of the backup (COVERAGE says why).

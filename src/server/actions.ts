@@ -30,6 +30,8 @@ import * as starters from "@/lib/data/starters";
 import * as templates from "@/lib/data/templates";
 import * as find from "@/lib/data/find";
 import * as views from "@/lib/data/views";
+import * as briefMail from "@/lib/data/brief-mail";
+import * as notifyData from "@/lib/data/notify";
 import { updateAccount, userByLogin } from "@/lib/data/users";
 import { loginFailed, loginLocked, overLimit, TOO_MANY_LOGINS } from "@/lib/data/ratelimit";
 import { UserError } from "@/lib/data/errors";
@@ -691,6 +693,50 @@ export async function saveReceiptAction(_: ActionState, form: FormData): Promise
   );
   revalidatePath("/settings");
   return r;
+}
+
+/** Your own daily brief email: on or off, the hour, your time zone (sent by the browser). */
+export async function saveBriefEmailAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const { person } = await seated();
+  const r = await attempt(
+    () =>
+      briefMail
+        .setBriefEmail(person.id, { on: form.get("on") === "on", hour: Number(form.get("hour") ?? 8), timeZone: String(form.get("timeZone") ?? "") })
+        .then(() => {}),
+    "Saved.",
+  );
+  revalidatePath("/settings");
+  return r;
+}
+
+export async function addWebhookAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ owner: true });
+  const r = await attempt(
+    () => notifyData.addWebhook(userId, { url: String(form.get("url") ?? ""), events: form.getAll("events").map(String) }).then(() => {}),
+    "Added. Send a test to check it.",
+  );
+  revalidatePath("/settings");
+  return r;
+}
+
+export async function updateWebhookAction(id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ owner: true });
+  const r = await attempt(() => notifyData.updateWebhook(userId, id, { events: form.getAll("events").map(String) }).then(() => {}), "Saved.");
+  revalidatePath("/settings");
+  return r;
+}
+
+export async function removeWebhookAction(id: string) {
+  const { userId } = await seated({ owner: true });
+  await notifyData.removeWebhook(userId, id);
+  revalidatePath("/settings");
+}
+
+export async function testWebhookAction(id: string, _: ActionState): Promise<ActionState> {
+  const { userId } = await seated({ owner: true });
+  const r = await notifyData.testWebhook(userId, id);
+  revalidatePath("/settings");
+  return r.ok ? { ok: `Sent. It answered ${r.status}.` } : { error: r.error || `It answered ${r.status}.` };
 }
 
 export async function deleteMessageDraft(applicationId: string, messageId: string) {

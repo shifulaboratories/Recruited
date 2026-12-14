@@ -7,6 +7,14 @@ says so.
 
 ## Unreleased
 
+- The daily brief can come by email. Under Settings, Account, or with `set_brief_email`,
+  each person picks the hour in their own time zone, and gets what needs them that day
+  from the workspace's mailbox. Hiring managers and interviewers get their own
+  interviews and scorecards. A quiet day sends nothing.
+- Slack and webhooks. The owner can post to a Slack channel, or send signed JSON to any
+  https address, when someone applies, lands in A tier, moves stage, is hired or picks
+  an interview time (`set_webhooks`, or Settings, Mailbox). Only names, the job, the
+  stage or tier and a link leave; never contact details or answers.
 - On a phone, a role's pipeline stacks its stages into one list, and the header gains
   Find and the theme switch. The stage and snooze menus on an applicant's page no longer
   clip their text. Undo stays up while you hover or tab to it, and the keys list hands

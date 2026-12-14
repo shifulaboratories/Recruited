@@ -7,6 +7,7 @@ import { secret } from "@/lib/ids";
 import { publicStatusOf } from "@/lib/applicant-status";
 import { privacyNotice } from "@/lib/privacy";
 import { addScorecard, bookingCalendar } from "@/lib/data/interviews";
+import { notify } from "@/lib/data/notify";
 import { checkReferenceAnswers, REFERENCE_QUESTIONS } from "@/lib/references";
 import { accepts, acceptLabel, cleanFilename, isVideo, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_VIDEO_BYTES, sniffMime } from "@/lib/files";
 
@@ -191,6 +192,13 @@ export class FormErrors extends UserError {
 }
 
 export async function submitApplication(listingSlug: string, p: PublicPayload) {
+  const r = await saveApplication(listingSlug, p);
+  // Tell the workspace's hooks after the application is saved; a repeat of a send that landed is not news.
+  if (!r.repeat) notify(r.userId, { event: "applied", applicationIds: [r.applicationId] });
+  return r;
+}
+
+async function saveApplication(listingSlug: string, p: PublicPayload) {
   const l = await db.listing.findUnique({
     where: { slug: listingSlug },
     include: { job: { include: { forms: { where: { kind: "APPLICATION" } } } } },
@@ -448,6 +456,7 @@ export async function bookSlot(token: string, slot: string, timeZone = "") {
   const r = await db.interview.updateMany({ where: { id: i.id, scheduledAt: null }, data: { scheduledAt: pick, slots: [] } });
   if (!r.count) throw new UserError("You've already picked a time.");
   if (timeZone) await db.candidate.update({ where: { id: i.application.candidateId }, data: { timeZone } });
+  notify(i.userId, { event: "booked", applicationIds: [i.applicationId] });
   return { scheduledAt: pick.toISOString(), userId: i.userId, interviewId: i.id };
 }
 

@@ -38,7 +38,8 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import net from "node:net";
 import http from "node:http";
-import { createHash } from "node:crypto";
+import dns from "node:dns";
+import { createHash, createHmac } from "node:crypto";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dbName = new URL(process.env.DATABASE_URL ?? "postgresql://x/none").pathname.slice(1);
@@ -74,6 +75,8 @@ const s3 = await load("s3.ts");
 const reportsData = await load("data/reports.ts");
 const interviewsData = await load("data/interviews.ts");
 const timelineData = await load("data/timeline.ts");
+const notifyData = await load("data/notify.ts");
+const briefMailData = await load("data/brief-mail.ts");
 const twoFactorData = await load("data/two-factor.ts");
 const totp = await load("totp.ts");
 const authLib = await load("auth.ts");
@@ -682,7 +685,7 @@ try {
     ok("retention" in first && "receipts" in first && "reminders" in first && "prune" in first, `the first tick ran ${Object.keys(first)}`);
     ok(Object.keys(await scheduledData.runDue(new Date(now.getTime() + 60_000))).length === 0, "a tick a minute later ran something again");
     const later = await scheduledData.runDue(new Date(now.getTime() + 16 * 60_000));
-    ok(Object.keys(later).join() === "receipts,alerts,reminders", `sixteen minutes later it ran ${Object.keys(later)}`);
+    ok(Object.keys(later).join() === "receipts,alerts,reminders,briefs", `sixteen minutes later it ran ${Object.keys(later)}`);
     await db.setting.deleteMany({ where: { key: { startsWith: "loop." } } });
     ok(systemData.newerThan("0.10.0", "0.9.9") && !systemData.newerThan("0.2.0", "0.2.0") && !systemData.newerThan("junk", "0.1.0"), "release versions compare wrong");
   });
@@ -1123,6 +1126,98 @@ try {
     ok(!card.error, `their own card was refused: ${card.error}`);
     ok((await db.scorecard.findUnique({ where: { id: card.data.id } })).interviewer === "Probe INTERVIEWER", "the card went in under another name");
     ok((await rpcCall(iv, "list_jobs")).error, "an interviewer reached list_jobs");
+  });
+
+  await check("webhooks tell Slack or a JSON endpoint what happened, with no contact details, only over https to a public address", async () => {
+    const posts = [];
+    const realFetch = globalThis.fetch;
+    const realLookup = dns.promises.lookup;
+    let address = "93.184.216.34";
+    globalThis.fetch = async (url, init) => {
+      posts.push({ url: String(url), headers: init.headers, body: init.body });
+      return new Response("ok", { status: 200 });
+    };
+    dns.promises.lookup = async () => [{ address, family: 4 }];
+    try {
+      await refuses(call("set_webhooks", a, { url: "http://hooks.example.com/x" }), /https/);
+      await refuses(call("set_webhooks", a, { url: "https://localhost/x" }), /public address/);
+      await refuses(call("set_webhooks", a, { url: "https://10.1.2.3/x" }), /public address/);
+      await refuses(call("set_webhooks", a, { url: "https://example.com/x", events: ["nope"] }), /isn't an event/);
+      const slack = await call("set_webhooks", a, { url: "https://hooks.slack.com/services/T0/B0/probe" });
+      ok(slack.kind === "slack" && slack.events.join() === "applied,a_tier,hired" && !slack.secret, `the Slack hook: ${JSON.stringify(slack)}`);
+      const json = await call("set_webhooks", a, { url: "https://example.com/recruited", events: ["stage", "hired"] });
+      ok(json.kind === "json" && json.secret, "a JSON hook has no secret");
+      ok(/isn't available/.test((await rpcCall(iv, "set_webhooks")).error ?? ""), "an interviewer reached set_webhooks");
+      await refuses(call("set_webhooks", b, { webhook_id: json.id, test: true }), /No webhook/);
+      await refuses(call("set_webhooks", b, { webhook_id: json.id, remove: true }), /No webhook/);
+
+      const hookJob = await call("create_job", a, { title: "Hook Probe Role", status: "OPEN" });
+      const who = (await call("add_applicant", a, { job_id: hookJob.id, name: "Hana Hook", email: `hana-${stamp}@probe.invalid`, phone: "+1 555 0100" })).applicationId;
+      await call("set_tier", a, { application_id: who, tier: "A" });
+      await call("set_tier", a, { application_id: who, tier: "A" });
+      await call("move_stage", a, { application_id: who, stage: "HIRED" });
+      await notifyData.flushNotifications();
+      const toSlack = posts.filter((p) => p.url.includes("hooks.slack.com"));
+      const toJson = posts.filter((p) => p.url.includes("example.com"));
+      ok(toSlack.length === 2 && /Hana Hook is A tier/.test(toSlack[0].body) && /was hired/.test(toSlack[1].body), `Slack got: ${toSlack.map((p) => p.body).join(" | ")}`);
+      ok(toJson.length === 1 && JSON.parse(toJson[0].body).event === "hired", `the JSON hook got ${toJson.length}: a hire is one post, not a stage move as well`);
+      const sig = createHmac("sha256", json.secret).update(toJson[0].body).digest("hex");
+      ok(toJson[0].headers["x-recruited-signature"] === `sha256=${sig}`, "the JSON body isn't signed with the hook's secret");
+      ok(!posts.some((p) => /hana-|555 0100|@probe\.invalid/.test(p.body)), "an email or phone number left in a webhook");
+
+      // A new application through an apply link.
+      posts.length = 0;
+      const hookSlug = (await call("create_listing", a, { job_id: hookJob.id, board: "careers", title: "Hook Probe Role", body: "Apply below." })).applyUrl.split("/").pop();
+      const applied = await publicData.submitApplication(hookSlug, { name: "Ari Apply", email: `ari-${stamp}@probe.invalid`, answers: {} });
+      await notifyData.flushNotifications();
+      ok(posts.length === 1 && /Ari Apply applied/.test(posts[0].body), `applying sent ${posts.length}`);
+      ok(applied.applicationId, "no application");
+
+      // Test, then a host that resolves to a private address.
+      ok((await call("set_webhooks", a, { webhook_id: slack.id, test: true })).ok, "the test didn't go");
+      address = "10.0.0.5";
+      const blocked = await call("set_webhooks", a, { webhook_id: slack.id, test: true });
+      ok(!blocked.ok && /private address/.test(blocked.error), `a private address got a post: ${JSON.stringify(blocked)}`);
+      ok((await call("set_webhooks", a, {})).find((h) => h.id === slack.id).lastError, "the hook doesn't show its last failure");
+      ok((await call("set_webhooks", a, { webhook_id: json.id, events: ["applied"] })).events.join() === "applied", "events weren't replaced");
+      await call("set_webhooks", a, { webhook_id: slack.id, remove: true });
+      await call("set_webhooks", a, { webhook_id: json.id, remove: true });
+      ok((await call("set_webhooks", a, {})).length === 0, "a removed hook is still listed");
+    } finally {
+      globalThis.fetch = realFetch;
+      dns.promises.lookup = realLookup;
+      await db.webhook.deleteMany({ where: { userId: a.id } });
+    }
+  });
+
+  await check("the daily brief by email goes once a local day, to the person who chose it, at their hour", async () => {
+    await refuses(call("set_brief_email", a, { time_zone: "Mars/Olympus" }), /isn't a time zone/);
+    await refuses(call("set_brief_email", a, { hour: 25 }), /0 to 23/);
+    const mine = await call("set_brief_email", a, { on: true, hour: 8, time_zone: "Asia/Manila" });
+    ok(mine.on && mine.hour === 8 && mine.timeZone === "Asia/Manila", `the setting: ${JSON.stringify(mine)}`);
+    const theirs = await rpcCall(iv, "set_brief_email", { on: true, hour: 9, time_zone: "UTC" });
+    ok(!theirs.error && theirs.data.to === iv.email, `an interviewer can't set their own: ${theirs.error}`);
+    ok((await call("set_brief_email", a, {})).hour === 8, "a teammate's setting changed the owner's");
+    ok(!briefMailData.briefDue(new Date("2026-06-01T15:00:00Z"), { briefHour: 8, timeZone: "Asia/Manila", briefSentOn: "" }).due, "due at 11pm Manila");
+    ok(briefMailData.briefDue(new Date("2026-06-01T00:30:00Z"), { briefHour: 8, timeZone: "Asia/Manila", briefSentOn: "" }).due, "not due at 8:30am Manila");
+    await call("set_mailbox", a, { host: "127.0.0.1", port: smtp.port, security: "none", username: "a@probe.invalid", password: "right-password", from_email: `hiring-${stamp}@probe.invalid` });
+    try {
+      const today = new Date();
+      const at = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate(), 0, 30));
+      const before = smtp.received.length;
+      await briefMailData.sendBriefs(at);
+      await briefMailData.sendBriefs(new Date(at.getTime() + 15 * 60_000));
+      const toA = smtp.received.slice(before).filter((m) => m.rcpt.some((r) => r.includes(a.email)));
+      ok(toA.length === 1 && /Subject: Recruited:/.test(toA[0].data), `the owner got ${toA.length} briefs`);
+      ok(!smtp.received.slice(before).some((m) => m.rcpt.some((r) => r.includes(iv.email))), "the interviewer got one at 12:30am their time");
+      const ivSeat = await teamData.seatFor(iv);
+      const ivBrief = await briefMailData.briefText(ivSeat, "UTC", new Date(), BASE);
+      ok(!ivBrief || !/Hana Hook|Ari Apply|eve-/.test(ivBrief.text), "an interviewer's brief names someone they don't interview");
+    } finally {
+      await call("set_brief_email", a, { on: false });
+      await rpcCall(iv, "set_brief_email", { on: false });
+      await call("set_mailbox", a, { disconnect: true });
+    }
   });
 
   await check("an @mention in a note reaches a teammate who can open the applicant, shows on their Today, and no one else", async () => {

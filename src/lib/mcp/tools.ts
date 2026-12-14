@@ -25,6 +25,8 @@ import * as reports from "@/lib/data/reports";
 import * as starters from "@/lib/data/starters";
 import * as templates from "@/lib/data/templates";
 import * as timeline from "@/lib/data/timeline";
+import * as briefMail from "@/lib/data/brief-mail";
+import * as notifyData from "@/lib/data/notify";
 import { STARTERS } from "@/lib/starters";
 import { UserError } from "@/lib/data/errors";
 import { careersPath } from "@/lib/data/public";
@@ -1202,6 +1204,49 @@ export const TOOLS: McpTool[] = [
       if (on !== undefined || reminders !== undefined || s(args, "receipt_subject") !== undefined || s(args, "receipt_body") !== undefined)
         out = await mailbox.setReceipt(ctx.userId, { on, reminders, subject: s(args, "receipt_subject"), body: s(args, "receipt_body"), siteUrl: ctx.baseUrl });
       return out ?? mailbox.getMailbox(ctx.userId);
+    },
+  },
+  {
+    name: "set_brief_email",
+    title: "Email me the daily brief",
+    description:
+      "The connected person's own daily email, sent to their own address from the workspace's mailbox, once a day at the hour they pick in their time zone. Anyone on the team can set their own; it never changes anyone else's. " +
+      "An owner or recruiter gets what daily_brief returns; a hiring manager or interviewer gets their interviews in the next two days and the ones still waiting for a scorecard. A day with nothing in it sends nothing, and it never goes to an applicant. " +
+      "With no arguments it shows the current setting. Ask for the hour and time zone rather than guessing; a time zone is an IANA name such as America/New_York or Asia/Manila. It needs a mailbox connected to the workspace (set_mailbox, the owner's).",
+    inputSchema: object({
+      on: bool("true to start the email, false to stop it."),
+      hour: num("The hour to send it, 0 to 23, in time_zone. Defaults to 8."),
+      time_zone: str("The person's IANA time zone, e.g. Europe/London."),
+    }),
+    annotations: SET,
+    handler: (args, ctx) =>
+      briefMail.setBriefEmail(ctx.person.id, { on: typeof args.on === "boolean" ? args.on : undefined, hour: n(args, "hour"), timeZone: s(args, "time_zone") }),
+  },
+  {
+    name: "set_webhooks",
+    title: "Tell Slack or another system what happens",
+    description:
+      "Post to a Slack channel (an incoming webhook URL from their Slack workspace) or send JSON to any https address when something happens in hiring. Events: applied (someone applies through an apply link), a_tier (someone is put in A tier, or Claude proposes A), stage (someone moves stage), hired, booked (an applicant picks an interview time). " +
+      "With no arguments it lists the hooks, their events and how the last delivery went. url adds one (events default to applied, a_tier and hired; a hooks.slack.com URL is sent as Slack text, anything else as signed JSON with an X-Recruited-Signature header). webhook_id with events replaces that hook's events; with remove true it deletes it; with test true it sends a test line now and says what the other end answered. " +
+      "What leaves is the applicant's name, the job, the stage or tier and a link into Recruited, never an email, phone, answer or note. Only https to a public address. Ask the person for the URL; never make one up.",
+    inputSchema: object({
+      url: str("To add a hook: the https URL, e.g. a Slack incoming webhook."),
+      events: { type: "array", items: { type: "string", enum: [...notifyData.EVENTS] }, description: "Which events it gets." },
+      webhook_id: str("An existing hook, to change, test or remove."),
+      test: bool("true sends a test line to webhook_id now."),
+      remove: bool("true deletes webhook_id."),
+    }),
+    annotations: SET,
+    handler: async (args, ctx) => {
+      const id = s(args, "webhook_id");
+      if (s(args, "url")) return notifyData.addWebhook(ctx.userId, { url: need(args, "url"), events: list(args, "events") });
+      if (id && args.remove === true) {
+        await notifyData.removeWebhook(ctx.userId, id);
+        return { removed: id };
+      }
+      if (id && args.test === true) return notifyData.testWebhook(ctx.userId, id);
+      if (id) return notifyData.updateWebhook(ctx.userId, id, { events: list(args, "events") });
+      return notifyData.listWebhooks(ctx.userId);
     },
   },
   {

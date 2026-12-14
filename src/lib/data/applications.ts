@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { jobScope } from "@/lib/team";
 import { notFound, UserError } from "@/lib/data/errors";
 import { requireJob } from "@/lib/data/jobs";
+import { notify, notifyMoves } from "@/lib/data/notify";
 import { secret } from "@/lib/ids";
 import { styleLabel, timeOnAnswer } from "@/lib/provenance";
 import { readQuestions } from "@/lib/forms";
@@ -110,6 +111,7 @@ export async function moveStage(userId: string, applicationId: string, stage: St
       db.application.update({ where: { id: a.id }, data: { stage, step: null } }),
       ...stageChanges(userId, [{ id: a.id, from: a.stage, to: stage }]),
     ]);
+    notifyMoves(userId, [{ id: a.id, from: a.stage, to: stage }]);
     return { ...moved, stepLabel: await stepLabel(userId, moved) };
   }
   const job = await db.job.findFirst({ where: { id: a.jobId, userId }, select: { steps: true } });
@@ -121,6 +123,7 @@ export async function moveStage(userId: string, applicationId: string, stage: St
     db.application.update({ where: { id: a.id }, data: { stage: target.stage, step: stepToSave(target) } }),
     ...stageChanges(userId, [{ id: a.id, from: a.stage, to: target.stage }]),
   ]);
+  notifyMoves(userId, [{ id: a.id, from: a.stage, to: target.stage }]);
   return { ...moved, stepLabel: target.label };
 }
 
@@ -153,6 +156,7 @@ export async function moveMany(userId: string, applicationIds: string[], stage: 
     ...plan.map((p) => db.application.update({ where: { id: p.a.id }, data: { stage: p.stage, step: p.step } })),
     ...stageChanges(userId, plan.map((p) => ({ id: p.a.id, from: p.a.stage, to: p.stage }))),
   ]);
+  notifyMoves(userId, plan.map((p) => ({ id: p.a.id, from: p.a.stage, to: p.stage })));
   return plan.map((p) => ({ id: p.a.id, name: p.a.candidate.name, jobId: p.a.jobId, stage: p.stage, step: p.label, was: { stage: p.a.stage, step: p.a.step } }));
 }
 
@@ -650,7 +654,7 @@ export async function proposeTiers(
     if (!TIERS.includes(r.tier)) throw new UserError(`tier is A, B or C (got ${r.tier}).`);
     if ((r.reason ?? "").trim().length < 15) throw new UserError(`Give a real reason for ${r.applicationId}: what in their application puts them in tier ${r.tier}.`);
   }
-  const found = await db.application.findMany({ where: { userId, jobId: job.id, archivedAt: null, id: { in: ids } }, select: { id: true } });
+  const found = await db.application.findMany({ where: { userId, jobId: job.id, archivedAt: null, id: { in: ids } }, select: { id: true, tier: true, proposedTier: true } });
   const missing = ids.filter((id) => !found.some((f) => f.id === id));
   if (missing.length) throw new UserError(`Not applicants of this job: ${missing.join(", ")}.`);
   const now = new Date();
@@ -663,6 +667,9 @@ export async function proposeTiers(
       }),
     ),
   ]);
+  // Newly proposed A, on someone nobody has decided yet.
+  const newA = rankings.filter((r) => r.tier === "A" && found.some((f) => f.id === r.applicationId && f.tier === null && f.proposedTier !== "A"));
+  if (newA.length) notify(userId, { event: "a_tier", applicationIds: newA.map((r) => r.applicationId) });
   const decided = await db.application.findMany({ where: { id: { in: ids }, tier: { not: null } }, select: { id: true, tier: true } });
   return { ranked: rankings.length, alreadyDecided: decided.map((d) => ({ applicationId: d.id, tier: d.tier })) };
 }
@@ -694,10 +701,12 @@ export async function restoreTier(
 export async function setTier(userId: string, applicationId: string, tier: Tier | null, reason: string, by: "app" | "mcp") {
   const a = await requireApplication(userId, applicationId);
   if (tier !== null && !TIERS.includes(tier)) throw new UserError("tier is A, B or C.");
-  return db.application.update({
+  const saved = await db.application.update({
     where: { id: a.id },
     data: tier === null ? { tier: null, tierReason: "", tierBy: "", tierAt: null } : { tier, tierReason: reason.trim(), tierBy: by, tierAt: new Date() },
   });
+  if (tier === "A" && a.tier !== "A") notify(userId, { event: "a_tier", applicationIds: [a.id] });
+  return saved;
 }
 
 /**
