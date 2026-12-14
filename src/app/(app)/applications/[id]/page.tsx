@@ -43,6 +43,7 @@ import { Avatar, Icon, SectionHead } from "@/components/ui";
 import { RecordedVideo } from "@/components/video-answer";
 import { getMailbox } from "@/lib/data/mailbox";
 import { listTemplates } from "@/lib/data/templates";
+import { applicantTimeline, type TimelineEvent } from "@/lib/data/timeline";
 import { statusPath } from "@/lib/applicant-status";
 
 function minutes(ms: number) {
@@ -64,6 +65,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
   const refs = await listReferences(userId, id);
   const mail = await getMailbox(userId);
   const saved = full ? await listTemplates(userId) : [];
+  const history = (await applicantTimeline(userId, id, { full })).reverse();
   const { members } = await listTeam(userId);
   const base = await baseUrl();
   const latestOffer = io.offers.at(-1);
@@ -788,6 +790,20 @@ export default async function ApplicationPage({ params, searchParams }: { params
         </ActionForm>
       </section>
 
+      <section id="history" className="space-y-3 scroll-mt-16">
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <h2 className="h-section">History</h2>
+          <span className="text-xs text-rt-faint">Everything that happened with {a.candidate.name.split(/\s+/)[0]}, newest first.</span>
+        </div>
+        <ol className="card p-5 space-y-3">{history.slice(0, 8).map((e, i) => <HistoryItem key={i} e={e} />)}</ol>
+        {history.length > 8 && (
+          <details className="text-sm">
+            <summary className="btn btn-quiet text-xs cursor-pointer">Show the {history.length - 8} before that</summary>
+            <ol className="card p-5 space-y-3 mt-3">{history.slice(8).map((e, i) => <HistoryItem key={i} e={e} />)}</ol>
+          </details>
+        )}
+      </section>
+
       {full && (
       <section className="space-y-2">
         <h2 className="h-section">Their data</h2>
@@ -818,5 +834,43 @@ export default async function ApplicationPage({ params, searchParams }: { params
       </div>
       </div>
     </div>
+  );
+}
+
+const HISTORY_TONE: Record<TimelineEvent["kind"], string> = {
+  applied: "var(--rt-primary)",
+  form: "var(--rt-primary)",
+  stage: "var(--rt-foreground)",
+  tier: "var(--rt-ai)",
+  message: "var(--rt-muted)",
+  note: "var(--rt-muted)",
+  interview: "var(--rt-success)",
+  scorecard: "var(--rt-success)",
+  offer: "var(--rt-pasted)",
+  reference: "var(--rt-muted)",
+};
+
+function HistoryItem({ e }: { e: TimelineEvent }) {
+  return (
+    <li className="flex gap-3" style={{ ["--tone" as string]: HISTORY_TONE[e.kind] }}>
+      <span className="dot mt-[7px] shrink-0" aria-hidden="true" />
+      <div className="min-w-0 space-y-0.5">
+        <p className={`text-[13.5px] leading-snug ${e.pending ? "text-rt-muted" : ""}`}>
+          {e.anchor ? (
+            <a href={`#${e.anchor}`} className="hover:underline">
+              {e.text}
+            </a>
+          ) : (
+            e.text
+          )}
+          {e.pending && <span className="text-rt-faint"> · waiting</span>}
+        </p>
+        {e.detail && <p className="text-[12.5px] text-rt-muted line-clamp-2 whitespace-pre-wrap">{e.detail}</p>}
+        <p className="text-[11.5px] text-rt-faint">
+          <LocalTime iso={e.at.toISOString()} />
+          {e.by ? ` · ${e.by === "Claude" ? "through Claude" : e.by}` : ""}
+        </p>
+      </div>
+    </li>
   );
 }
