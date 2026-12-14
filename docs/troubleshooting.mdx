@@ -36,6 +36,16 @@ The receipt to each new applicant goes from your own mailbox, so it needs one co
 - Settings, Health: a receipt that failed to send shows under recent errors, with the mail server's reason.
 - The daily limit: 150 sends a day per workspace, receipts included.
 
+## Replies aren't showing up
+
+Replies are read from the same account's inbox over IMAP, every fifteen minutes, once you give the IMAP server under Settings, Mailbox, Replies (or ask Claude: `set_mailbox` with `imap_host`). Then check, in order:
+
+- Replies says when it last checked, or why the last check failed. Gmail needs IMAP turned on in its settings; Microsoft 365 needs IMAP allowed for the mailbox by its admin.
+- The reply came from the address the applicant applied with. Recruited files mail only from an applicant's own address; a reply from another address stays in your inbox.
+- It's in the inbox. Recruited reads the inbox only, not other folders, and the first check looks back 14 days.
+
+Recruited opens the inbox read-only: it never marks anything read, moves or deletes it, and it keeps only the text of applicants' emails, not attachments.
+
 ## "This connection URL isn't valid"
 
 The URL was replaced, mistyped or cut short. Copy it again from Settings, Claude and paste it into the client in place of the old one. If you pressed **Make a new URL**, every client still on the old one gets this until you update it.

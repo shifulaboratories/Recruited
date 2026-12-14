@@ -923,3 +923,27 @@ aren't followed. A gap: a DNS answer can change between the check and fetch's ow
 lookup. Pinning the address would need a custom agent; for a hook the owner typed, the
 check is a guard against mistakes and the obvious misuse on a shared instance, not a
 wall. Webhooks are left out of the backup (COVERAGE says why).
+
+## 2026-12-14: Replies from applicants, read over IMAP
+
+The mailbox's own inbox, with its SMTP username and password: the owner adds only the
+IMAP host (`Mailbox.imapHost`, empty = off). imapflow and mailparser, the pair Hired
+uses, loaded with a dynamic import only when a check runs, and listed in
+serverExternalPackages. A reply is a Message with kind REPLY and a new status RECEIVED,
+so the log shows both sides in one list; it can't be edited, sent or deleted (sent
+messages can't be deleted either), and save_message refuses RECEIVED, so an assistant
+can't invent one. `Message.externalId` (the Message-ID, unique per workspace) makes a
+second read a no-op.
+
+Privacy line: envelopes are read for the sender only; a body is downloaded only when the
+sender's address is an applicant in this workspace, and everything else is never
+stored. The inbox is opened read-only. Attachments are left in the inbox; the text is
+kept with the quoted history cut (`src/lib/reply-text.ts`, tested). A reply goes under
+the applicant's live application they were last written to, else the newest.
+
+The loop checks every fifteen minutes from the last UID; a new UIDVALIDITY, or the first
+check, looks back 14 days. A failure is kept on the mailbox (Settings shows it) rather
+than recorded as a server error, so a changed password doesn't trip the error-alert
+email four times an hour. The fetch from a live IMAP server isn't in the probe (it
+would need a fake IMAP server); the probe covers filing, dedupe, the cross-workspace
+line, the refusals and a sign-in that can't connect.

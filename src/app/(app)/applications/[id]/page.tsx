@@ -723,12 +723,17 @@ export default async function ApplicationPage({ params, searchParams }: { params
         {a.messages.map((m) => {
           const mailto = mailtoLink(a.candidate.email, m.subject, m.body);
           const draft = m.status === "DRAFT";
+          const received = m.status === "RECEIVED";
           return (
-            <div key={m.id} className={`card p-5 space-y-2 ${draft ? "outline-dashed outline-1 outline-rt-border" : ""}`}>
+            <div key={m.id} className={`card p-5 space-y-2 ${draft ? "outline-dashed outline-1 outline-rt-border" : ""} ${received ? "sm:ml-8" : ""}`}>
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="font-mono uppercase tracking-wide text-rt-muted">{KIND_LABEL[m.kind]}</span>
                 <span className={draft ? "text-rt-muted" : "text-rt-foreground"}>
-                  {draft ? (
+                  {received ? (
+                    <>
+                      From {a.candidate.name.split(" ")[0] || "them"} · <When date={m.sentAt ?? m.createdAt} time />, read from your inbox
+                    </>
+                  ) : draft ? (
                     <>
                       Draft{m.writtenBy === "mcp" ? " from Claude" : ""} · <When date={m.createdAt} time />
                     </>

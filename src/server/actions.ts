@@ -32,6 +32,7 @@ import * as find from "@/lib/data/find";
 import * as views from "@/lib/data/views";
 import * as briefMail from "@/lib/data/brief-mail";
 import * as notifyData from "@/lib/data/notify";
+import * as replies from "@/lib/data/replies";
 import { updateAccount, userByLogin } from "@/lib/data/users";
 import { loginFailed, loginLocked, overLimit, TOO_MANY_LOGINS } from "@/lib/data/ratelimit";
 import { UserError } from "@/lib/data/errors";
@@ -690,6 +691,19 @@ export async function saveReceiptAction(_: ActionState, form: FormData): Promise
         })
         .then(() => {}),
     "Saved.",
+  );
+  revalidatePath("/settings");
+  return r;
+}
+
+/** Read applicants' replies from the mailbox's inbox, or stop. Owner-only, like the mailbox. */
+export async function saveRepliesAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ owner: true });
+  const host = String(form.get("host") ?? "").trim();
+  const port = Number(form.get("port") || 993);
+  const r = await attempt(
+    () => (host ? replies.setReplies(userId, { host, port }) : replies.setReplies(userId, { on: false })),
+    host ? "Signed in to the inbox. Replies are checked every fifteen minutes." : "Stopped.",
   );
   revalidatePath("/settings");
   return r;

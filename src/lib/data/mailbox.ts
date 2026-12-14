@@ -57,6 +57,8 @@ function view(m: Awaited<ReturnType<typeof db.mailbox.findUnique>>, sentLast24h:
     receipt: { on: m.receiptOn, subject: m.receiptSubject, body: m.receiptBody },
     /** A reminder to each applicant the day before an interview with a time. Off until turned on. */
     remindersOn: m.reminderOn,
+    /** Replies read from the inbox over IMAP: off when host is empty. */
+    replies: { on: !!m.imapHost, host: m.imapHost, port: m.imapPort, checkedAt: m.imapCheckedAt, error: m.imapError },
     ...base,
   };
 }
@@ -201,6 +203,7 @@ export async function sendMessage(userId: string, messageId: string) {
   const m = await db.message.findFirst({ where: { id: messageId, userId, application: { archivedAt: null, job: { archivedAt: null } } } });
   if (!m) notFound("message");
   if (m.status === "SENT") throw new UserError("That message was already sent.");
+  if (m.status === "RECEIVED") throw new UserError("That's a reply from the applicant, not something to send.");
   if (!m.body.trim()) throw new UserError("The message is empty.");
   const mailbox = await db.mailbox.findUnique({ where: { userId } });
   if (!mailbox) throw new UserError("No mailbox is connected, so nothing can be sent from here. Connect one in Settings, or send from your own email and mark the message sent.");
@@ -228,6 +231,7 @@ export async function sendMany(userId: string, messageIds: string[]) {
     try {
       const m = await db.message.findFirst({ where: { id, userId }, select: { status: true, body: true } });
       if (m?.status === "SENT") throw new UserError("Already sent.");
+      if (m?.status === "RECEIVED") throw new UserError("That's a reply from the applicant, not something to send.");
       if (!m?.body.trim()) throw new UserError("The message is empty.");
       await deliver(userId, mailbox, id);
       results.push({ id, sent: true });
