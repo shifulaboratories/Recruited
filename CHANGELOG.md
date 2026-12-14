@@ -17,6 +17,31 @@ says so.
   to open, so Claude can link you straight there.
 - Instructions for a Claude Project for hiring, with a copy button, in Settings,
   Claude and in the manual.
+- A hiring plan on Jobs (`hiring_plan`): roles you mean to hire, with quarter, budget and
+  headcount, and where each stands. A job made from a line links to it.
+- Owner sign-off, off by default (`update_company` approvals, `decide_approval`): while
+  it's on, a teammate's new job, extended offer or plan line waits for the owner, and a yes
+  applies it.
+- A pay-range reminder on jobs whose location requires one by law, and a warning on an
+  offer outside the job's range.
+- Points per answer on yes/no, choice and number questions, totalled on the applicant and
+  in the list. Points sort; they never decide.
+- A talent-pool box on the apply page; someone who leaves it unticked is never offered
+  again. Earlier applicants show as "not asked".
+- Form drop-off: anonymous daily counts of who opened, started, reached each question and
+  sent, on the job page and in `get_form`. The apply page's notice says so.
+- Interview kits per round (`update_job` interview_kits), shown to interviewers on their
+  scorecard link.
+- Blind debrief: on an interview with a panel, verdicts stay hidden until everyone has
+  filed; `debrief` then shows them side by side and records the team's call.
+  `record_scorecard` no longer needs interviewer when the card is your own.
+- No-shows: `schedule_interview` with status NO_SHOW and offer_times opens the next round
+  on a fresh booking link.
+- WhatsApp and SMS drafts through the owner's own Twilio account (`set_text_messaging`),
+  off unless connected, sent only when you press Send.
+- 30, 60 and 90-day check-ins after a hire (`record_check_in`), in the daily brief, with
+  retention per listing in `listing_report`.
+- New tables: PlanLine, Approval, CheckIn, FormFunnel, Texting. New columns have defaults.
 
 ## 0.3.0 — 14 December 2026
 

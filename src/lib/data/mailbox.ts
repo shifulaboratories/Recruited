@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { sendText } from "@/lib/data/texting";
 import { notFound, UserError } from "@/lib/data/errors";
 import { recordError } from "@/lib/data/system";
 import { SECURITY, sendSmtp, smtpReason, verifySmtp, type SmtpConfig } from "@/lib/smtp";
@@ -205,6 +206,8 @@ export async function sendMessage(userId: string, messageId: string) {
   if (m.status === "SENT") throw new UserError("That message was already sent.");
   if (m.status === "RECEIVED") throw new UserError("That's a reply from the applicant, not something to send.");
   if (!m.body.trim()) throw new UserError("The message is empty.");
+  // WhatsApp and SMS go through the workspace's Twilio account instead (texting.ts).
+  if (m.channel !== "email") return sendText(userId, m.id);
   const mailbox = await db.mailbox.findUnique({ where: { userId } });
   if (!mailbox) throw new UserError("No mailbox is connected, so nothing can be sent from here. Connect one in Settings, or send from your own email and mark the message sent.");
   if ((await sentLast24h(userId)) >= DAILY_LIMIT) throw new UserError(`That's ${DAILY_LIMIT} sent in the last 24 hours, the most this workspace sends in a day. The draft is kept; send it later.`);
@@ -221,13 +224,15 @@ export async function sendMessage(userId: string, messageId: string) {
 export async function scheduleSend(userId: string, messageId: string, when: Date | "morning" | null, now = new Date()) {
   const m = await db.message.findFirst({
     where: { id: messageId, userId, application: { archivedAt: null, job: { archivedAt: null } } },
-    select: { id: true, status: true, body: true, application: { select: { candidate: { select: { timeZone: true } } } } },
+    select: { id: true, status: true, body: true, channel: true, application: { select: { candidate: { select: { timeZone: true } } } } },
   });
   if (!m) notFound("message");
   if (m.status !== "DRAFT") throw new UserError("Only a draft can be scheduled.");
   if (when === null) return db.message.update({ where: { id: m.id }, data: { sendAt: null } });
   if (!m.body.trim()) throw new UserError("The message is empty.");
-  if (!(await db.mailbox.findUnique({ where: { userId }, select: { id: true } })))
+  if (m.channel !== "email" && !(await db.texting.findUnique({ where: { userId }, select: { id: true } })))
+    throw new UserError("No Twilio account is connected, so this can't be sent later from here. The owner adds one in Settings.");
+  if (m.channel === "email" && !(await db.mailbox.findUnique({ where: { userId }, select: { id: true } })))
     throw new UserError("No mailbox is connected, so nothing can be sent later from here. Connect one in Settings first.");
   const at = when === "morning" ? nextMorning(m.application.candidate.timeZone, now) : when;
   if (Number.isNaN(at.getTime())) throw new UserError("send_at isn't a time. Use ISO 8601 with an offset, e.g. 2026-12-15T09:00:00-05:00.");
@@ -268,10 +273,11 @@ export async function sendMany(userId: string, messageIds: string[]) {
   const ids = Array.from(new Set(messageIds.filter(Boolean)));
   if (!ids.length) throw new UserError("Name at least one draft.");
   if (ids.length > BULK_LIMIT) throw new UserError(`Send at most ${BULK_LIMIT} at a time.`);
-  const found = await db.message.count({ where: { id: { in: ids }, userId, application: { archivedAt: null, job: { archivedAt: null } } } });
-  if (found !== ids.length) notFound("message");
+  const found = await db.message.findMany({ where: { id: { in: ids }, userId, application: { archivedAt: null, job: { archivedAt: null } } }, select: { id: true, channel: true } });
+  if (found.length !== ids.length) notFound("message");
+  const texts = new Set(found.filter((m) => m.channel !== "email").map((m) => m.id));
   const mailbox = await db.mailbox.findUnique({ where: { userId } });
-  if (!mailbox) throw new UserError("No mailbox is connected, so nothing can be sent from here. Connect one in Settings, or send from your own email and mark the messages sent.");
+  if (!mailbox && texts.size < ids.length) throw new UserError("No mailbox is connected, so nothing can be sent from here. Connect one in Settings, or send from your own email and mark the messages sent.");
   const left = DAILY_LIMIT - (await sentLast24h(userId));
   if (ids.length > left) throw new UserError(`That's ${ids.length} to send and ${Math.max(left, 0)} left of today's ${DAILY_LIMIT}. Nothing was sent; send fewer, or the rest tomorrow.`);
   const results: { id: string; sent: boolean; error?: string }[] = [];
@@ -281,7 +287,8 @@ export async function sendMany(userId: string, messageIds: string[]) {
       if (m?.status === "SENT") throw new UserError("Already sent.");
       if (m?.status === "RECEIVED") throw new UserError("That's a reply from the applicant, not something to send.");
       if (!m?.body.trim()) throw new UserError("The message is empty.");
-      await deliver(userId, mailbox, id);
+      if (texts.has(id)) await sendText(userId, id);
+      else await deliver(userId, mailbox!, id);
       results.push({ id, sent: true });
     } catch (e) {
       if (!(e instanceof UserError)) throw e;

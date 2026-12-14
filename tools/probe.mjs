@@ -1769,6 +1769,228 @@ try {
     ok(JSON.stringify(strip(second.company)) === JSON.stringify(strip(first.company)), "the company settings changed");
   });
 
+  // --- The hiring workflow -------------------------------------------------------
+  let aApproval = null;
+  await check("a pay range missing where the law asks for one is flagged, and an offer outside the job's band warns", async () => {
+    const denver = await call("create_job", a, { title: "Pay Lint Probe", location: "Denver, CO", workplace: "onsite" });
+    ok(/Colorado/.test((await call("get_job", a, { job_id: denver.id })).payWarning ?? ""), "no warning for a Denver job with no pay");
+    const manila = await call("create_job", a, { title: "Pay Lint Probe PH", location: "Manila, Philippines", workplace: "onsite" });
+    ok(!(await call("get_job", a, { job_id: manila.id })).payWarning, "a Manila job was warned");
+    await call("update_job", a, { job_id: denver.id, salary_min: 4000, salary_max: 5000, salary_currency: "USD", salary_period: "month" });
+    ok(!(await call("get_job", a, { job_id: denver.id })).payWarning, "a job with a range is still warned");
+    const who = (await call("add_applicant", a, { job_id: denver.id, name: "Bea Band", email: `bea-${stamp}@probe.invalid` })).applicationId;
+    const over = await call("record_offer", a, { application_id: who, pay_amount: 6000 });
+    ok(over.warnings?.some((w) => /over the top/.test(w)), `no band warning: ${JSON.stringify(over.warnings)}`);
+    const inside = await call("record_offer", a, { application_id: who, pay_amount: 4500 });
+    ok(!inside.warnings?.length, "an offer inside the band warned");
+    await jobsData.archiveJob(a.id, denver.id);
+    await jobsData.archiveJob(a.id, manila.id);
+  });
+
+  await check("points add up from the answers, the talent-pool box is kept, and drop-off counts carry no one's identity", async () => {
+    const pJob = await call("create_job", a, { title: "Points Probe Role", status: "OPEN" });
+    await refuses(call("set_application_form", a, { job_id: pJob.id, questions: [{ id: "x", label: "Why?", type: "long_text", points: [{ answer: "Yes", points: 2 }] }] }), /points/);
+    await call("set_application_form", a, {
+      job_id: pJob.id,
+      questions: [
+        { id: "shopify", label: "Have you used Shopify?", type: "yes_no", points: [{ answer: "Yes", points: 3 }] },
+        { id: "years", label: "Years in support", type: "number", points: [{ min: 2, points: 2 }, { min: 5, points: 3 }] },
+        { id: "why", label: "Why this role?", type: "long_text" },
+      ],
+    });
+    const pListing = await call("create_listing", a, { job_id: pJob.id, board: "careers", title: "Points Probe Role", body: "x" });
+    await call("update_listing", a, { listing_id: pListing.id, status: "LIVE" });
+    const pSlug = pListing.applyUrl.split("/").pop();
+    const sendOne = (name, email, answers, poolConsent) => publicData.submitApplication(pSlug, { name, email, answers, telemetry: {}, recorded: false, durationMs: 0, poolConsent });
+    const { recordFunnel } = await load("data/funnel.ts");
+    await recordFunnel("apply", pSlug, ["open", "start", "q:shopify", "q:years", "q:nope"]);
+    await recordFunnel("apply", pSlug, ["open", "start", "q:shopify"]);
+    await recordFunnel("apply", pSlug, ["open"]);
+    const yes = await sendOne("Pat Points", `pat-${stamp}@probe.invalid`, { shopify: "Yes", years: "6", why: "I like it." }, true);
+    const no = await sendOne("Nia Nopool", `nia-${stamp}@probe.invalid`, { shopify: "No", years: "1", why: "Sure." }, false);
+    const got = await call("get_application", a, { application_id: yes.applicationId });
+    ok(got.points?.score === 3 + 3 && got.points?.max === 6, `points: ${JSON.stringify(got.points)}`);
+    ok(got.poolConsent === true, "the box wasn't kept");
+    ok((await call("get_application", a, { application_id: no.applicationId })).points?.score === 0, "no-points answers scored");
+    const row = (await call("list_applications", a, { job_id: pJob.id })).applications.find((r) => r.id === yes.applicationId);
+    ok(row?.points?.score === 6, `list row points: ${JSON.stringify(row?.points)}`);
+    const formId = (await call("get_job", a, { job_id: pJob.id })).forms.find((f) => f.kind === "APPLICATION").id;
+    const drop = (await call("get_form", a, { form_id: formId })).dropOff;
+    ok(drop.opened === 3 && drop.started === 2 && drop.sent === 2, `drop-off: ${JSON.stringify(drop)}`);
+    ok(drop.questions[0].reached === 2 && drop.questions[1].reached === 1 && drop.questions[1].lostBefore === 1, `per question: ${JSON.stringify(drop.questions)}`);
+    ok(!(await db.formFunnel.findMany({ where: { formId } })).some((r) => r.event === "q:nope"), "an unknown question was counted");
+    ok(Object.keys(await db.formFunnel.findFirst({ where: { formId } })).every((k) => ["id", "userId", "formId", "day", "event", "count"].includes(k)), "a funnel row holds more than a count");
+    // Unticked: never offered from the pool again.
+    for (const id of [yes.applicationId, no.applicationId]) {
+      await call("set_tier", a, { application_id: id, tier: "A", reason: "probe" });
+      await call("move_stage", a, { application_id: id, stage: "REJECTED" });
+    }
+    const later = await call("create_job", a, { title: "Points Probe Later", status: "OPEN" });
+    const pool = (await call("talent_pool", a, { job_id: later.id })).people.map((p) => p.name);
+    ok(pool.includes("Pat Points") && !pool.includes("Nia Nopool"), `pool: ${pool.join(", ")}`);
+    await jobsData.archiveJob(a.id, pJob.id);
+    await jobsData.archiveJob(a.id, later.id);
+  });
+
+  await check("a panel's verdicts stay hidden until everyone has filed, then debrief shows them side by side and records the call", async () => {
+    await call("update_job", a, { job_id: job2.id, interview_kits: [{ round: 3, title: "Panel", questions: [{ question: "Tell us about a hard customer.", listen_for: "Specifics" }] }] });
+    ok((await call("get_job", a, { job_id: job2.id })).kits[0].questions[0].listenFor === "Specifics", "the kit didn't save");
+    // Everything already on app2 from the interviewer check gets its panel done first.
+    for (const r of await db.interview.findMany({ where: { applicationId: app2 } })) await db.interview.update({ where: { id: r.id }, data: { status: "CANCELLED" } });
+    // Fresh teammates: the ones above may have been changed or removed since.
+    const iv = (await join("INTERVIEWER", { email: `iv2-${stamp}@probe.invalid` })).person;
+    const hm = (await join("HIRING_MANAGER", { email: `hm2-${stamp}@probe.invalid`, job_ids: [job2.id] })).person;
+    const round = await call("schedule_interview", a, { application_id: app2, title: "Blind panel", member_ids: [iv.id, hm.id] });
+    ok(!(await rpcCall(iv, "record_scorecard", { interview_id: round.id, recommendation: "STRONG_NO", summary: "sealed-verdict-probe" })).error, "the interviewer's card was refused");
+    const early = await rpcCall(hm, "debrief", { application_id: app2 });
+    ok(!early.error && !early.data.ready && !/sealed-verdict-probe/.test(early.text), `the verdict showed early: ${early.text.slice(0, 200)}`);
+    ok(early.data.waitingOn[0].waitingOn.includes("Probe HIRING_MANAGER"), `waiting on: ${JSON.stringify(early.data.waitingOn)}`);
+    ok(!/sealed-verdict-probe/.test(JSON.stringify(await call("get_application", a, { application_id: app2 }))), "the owner saw a verdict before the panel filed");
+    ok(!/sealed-verdict-probe/.test(JSON.stringify(await call("list_interviews", a, { job_id: job2.id }))), "list_interviews shows a sealed verdict");
+    await refuses(call("debrief", a, { application_id: app2, call: "HIRE", reason: "Strong." }), /hasn't all filed/);
+    const hmCard = await rpcCall(hm, "record_scorecard", { interview_id: round.id, recommendation: "YES", summary: "Warm and clear." });
+    ok(!hmCard.error, `the hiring manager's card was refused: ${hmCard.error}`);
+    ok((await rpcCall(hm, "record_scorecard", { interview_id: round.id, recommendation: "NO" })).error, "a second card from the same person went in");
+    const open = await call("debrief", a, { application_id: app2 });
+    const verdicts = open.rounds.find((r) => r.interviewId === round.id).verdicts.map((v) => v.recommendation).sort();
+    ok(open.ready && verdicts.join() === "STRONG_NO,YES", `after filing: ${JSON.stringify(open.rounds)}`);
+    await refuses(call("debrief", a, { application_id: app2, call: "HIRE" }), /reason/);
+    const decided = await call("debrief", a, { application_id: app2, call: "NO_HIRE", reason: "The strong no on customer handling." });
+    ok(decided.call?.call === "NO_HIRE", "the call wasn't recorded");
+    ok((await call("get_application", a, { application_id: app2 })).debriefCall?.call === "NO_HIRE", "get_application doesn't show the call");
+    ok((await rpcCall(iv, "debrief", { application_id: app2 })).error, "an interviewer reached debrief");
+  });
+
+  await check("a no-show is marked and the next round opens on a fresh booking link, sending nothing", async () => {
+    const days = (n) => new Date(Date.now() + n * 86400_000).toISOString();
+    const nJob = await call("create_job", a, { title: "No Show Probe", status: "OPEN" });
+    const who = (await call("add_applicant", a, { job_id: nJob.id, name: "Ned Noshow", email: `ned-${stamp}@probe.invalid` })).applicationId;
+    const first = await call("schedule_interview", a, { application_id: who, title: "Screen", format: "video", scheduled_at: days(1) });
+    const sentBefore = smtp.received.length;
+    const next = await call("schedule_interview", a, { interview_id: first.id, status: "NO_SHOW", offer_times: [days(3), days(4)] });
+    ok(JSON.stringify(next).includes("/book/"), `no booking link: ${JSON.stringify(next).slice(0, 200)}`);
+    const rows = await db.interview.findMany({ where: { applicationId: who }, orderBy: { round: "asc" } });
+    ok(rows.length === 2 && rows[0].status === "NO_SHOW" && rows[1].title === "Screen" && rows[1].format === "video", `rounds: ${JSON.stringify(rows.map((r) => [r.round, r.status, r.title]))}`);
+    await refuses(call("schedule_interview", a, { interview_id: rows[1].id, status: "NO_SHOW", offer_times: ["2020-01-01T10:00:00Z"] }));
+    ok((await db.interview.count({ where: { applicationId: who } })) === 2, "a failed rebook left a round behind");
+    ok(smtp.received.length === sentBefore, "a no-show sent mail");
+    await jobsData.archiveJob(a.id, nJob.id);
+  });
+
+  await check("30, 60 and 90-day check-ins: only for hires, due from the start date, and counted by listing", async () => {
+    const cJob = await call("create_job", a, { title: "Check In Probe", status: "OPEN" });
+    const cListing = await call("create_listing", a, { job_id: cJob.id, board: "careers", title: "Check In Probe", body: "x" });
+    await call("update_listing", a, { listing_id: cListing.id, status: "LIVE" });
+    const cSlug = cListing.applyUrl.split("/").pop();
+    const hire = (await publicData.submitApplication(cSlug, { name: "Cy Checkin", email: `cy-${stamp}@probe.invalid`, answers: {}, telemetry: {}, recorded: false, durationMs: 0 })).applicationId;
+    await refuses(call("record_check_in", a, { application_id: hire, day: 30, outcome: "STAYING" }), /HIRED/);
+    await call("move_stage", a, { application_id: hire, stage: "HIRED" });
+    const start = new Date(Date.now() - 95 * 86400_000).toISOString().slice(0, 10);
+    const o = await call("record_offer", a, { application_id: hire, pay_amount: 900, start_date: start });
+    await call("record_offer", a, { offer_id: o.id, status: "ACCEPTED" });
+    const brief = await call("daily_brief", a, {});
+    const due = brief.checkInsDue?.items?.filter((x) => x.applicationId === hire) ?? [];
+    ok(due.length === 1 && due[0].day === 90, `the brief's check-ins: ${JSON.stringify(due)}`);
+    await refuses(call("record_check_in", a, { application_id: hire, day: 45, outcome: "STAYING" }), /30, 60 or 90/);
+    await call("record_check_in", a, { application_id: hire, day: 90, outcome: "AT_RISK", note: "Unsure about hours." });
+    const fixed = await call("record_check_in", a, { application_id: hire, day: 90, outcome: "STAYING", note: "Sorted." });
+    ok(fixed.find((c) => c.day === 90).outcome === "STAYING" && (await db.checkIn.count({ where: { applicationId: hire } })) === 1, "the same day again didn't replace it");
+    ok((await call("get_application", a, { application_id: hire })).checkIns.length === 3, "get_application doesn't list the three");
+    const row = (await call("listing_report", a, { job_id: cJob.id })).listings.find((l) => l.listingId === cListing.id);
+    ok(row?.retention?.hires === 1 && row.retention.stayed90 === 1, `retention: ${JSON.stringify(row?.retention)}`);
+    const hm3 = (await join("HIRING_MANAGER", { email: `hm3-${stamp}@probe.invalid`, job_ids: [job2.id] })).person;
+    const theirs = await rpcCall(hm3, "record_check_in", { application_id: hire, day: 30, outcome: "LEFT" });
+    ok(theirs.error && !(await db.checkIn.findFirst({ where: { applicationId: hire, day: 30 } })), `a hiring manager recorded one on another job: ${theirs.text.slice(0, 120)}`);
+    await jobsData.archiveJob(a.id, cJob.id);
+  });
+
+  await check("with sign-off on, a teammate's job, offer and plan line wait for the owner, and a yes applies them", async () => {
+    ok((await rpc(rec, { jsonrpc: "2.0", id: 1, method: "tools/list" })).result.tools.every((t) => t.name !== "decide_approval"), "a recruiter sees decide_approval");
+    const before = await rpcCall(rec, "create_job", { title: "Before Sign-off Probe", status: "OPEN" });
+    ok(before.data.status === "OPEN" && !before.data.pendingApproval, "a job waited with sign-off off");
+    await call("update_company", a, { approvals: true });
+    const asked = await rpcCall(rec, "create_job", { title: "Sign-off Probe", status: "OPEN" });
+    ok(!asked.error && asked.data.status === "DRAFT" && asked.data.pendingApproval?.id, `create_job: ${asked.text.slice(0, 200)}`);
+    const again = await rpcCall(rec, "update_job", { job_id: asked.data.id, status: "OPEN" });
+    ok(again.data.pendingApproval?.id === asked.data.pendingApproval.id, "asking twice made a second request");
+    const mine = await call("create_job", a, { title: "Owner Needs No Sign-off", status: "OPEN" });
+    ok(mine.status === "OPEN", "the owner's own job waited");
+    const who = (await call("add_applicant", a, { job_id: mine.id, name: "Olu Offer", email: `olu-${stamp}@probe.invalid` })).applicationId;
+    const offer = await rpcCall(rec, "record_offer", { application_id: who, pay_amount: 900, status: "EXTENDED" });
+    ok(!offer.error && offer.data.pendingApproval, `the offer didn't wait: ${offer.text.slice(0, 200)}`);
+    ok((await db.offer.findFirst({ where: { applicationId: who } })).status === "DRAFT", "the offer went out before sign-off");
+    const planned = await rpcCall(rec, "hiring_plan", { lines: [{ title: "Support lead", quarter: "2027-Q2", budget: 2000, currency: "USD", period: "month" }] });
+    ok(!planned.error && planned.data.waitingForApproval.length >= 3, `plan: ${planned.text.slice(0, 200)}`);
+    const pending = await call("decide_approval", a, {});
+    ok(pending.pending.length === 3, `pending: ${pending.pending.length}`);
+    aApproval = asked.data.pendingApproval.id;
+    ok((await rpcCall(rec, "decide_approval", { approval_id: aApproval, approve: true })).error, "a recruiter approved their own request");
+    await call("decide_approval", a, { approval_id: aApproval, approve: true, reason: "Budget is there." });
+    ok((await call("get_job", a, { job_id: asked.data.id })).status === "OPEN", "approving didn't open the job");
+    await refuses(call("decide_approval", a, { approval_id: aApproval, approve: false }), /already/);
+    const offerReq = pending.pending.find((p) => p.kind === "OFFER");
+    await call("decide_approval", a, { approval_id: offerReq.id, approve: true });
+    ok((await db.offer.findFirst({ where: { applicationId: who } })).status === "EXTENDED", "approving didn't extend the offer");
+    const planReq = pending.pending.find((p) => p.kind === "PLAN");
+    await call("decide_approval", a, { approval_id: planReq.id, approve: false, reason: "Next year." });
+    const plan = await call("hiring_plan", a, {});
+    const line = plan.lines.find((l) => l.title === "Support lead");
+    ok(line.state === "DECLINED" && line.approval.reason === "Next year.", `the declined line: ${JSON.stringify(line)}`);
+    // A planned line the owner signed off opens its job without asking again.
+    const ownLine = (await call("hiring_plan", a, { lines: [{ title: "Ops analyst", quarter: "2027-Q1" }] })).lines.find((l) => l.title === "Ops analyst");
+    ok(ownLine.state === "PLANNED", `the owner's line: ${ownLine.state}`);
+    const fromPlan = await rpcCall(rec, "create_job", { title: "Ops analyst", status: "OPEN", plan_line_id: ownLine.id });
+    ok(fromPlan.data.status === "OPEN" && !fromPlan.data.pendingApproval, "a signed-off plan line still waited");
+    ok((await call("hiring_plan", a, {})).lines.find((l) => l.id === ownLine.id).state === "OPEN", "the line doesn't say its job is open");
+    await refuses(call("create_job", b, { title: "x", plan_line_id: ownLine.id }));
+    await call("hiring_plan", a, { lines: [{ id: ownLine.id, delete: true }] });
+    ok((await call("get_job", a, { job_id: fromPlan.data.id })).id, "deleting a plan line took its job");
+    await call("update_company", a, { approvals: false });
+    for (const id of [before.data.id, asked.data.id, mine.id, fromPlan.data.id]) await jobsData.archiveJob(a.id, id);
+  });
+
+  await check("WhatsApp and SMS go only through the owner's own Twilio, only when sent, and the token never comes back", async () => {
+    ok((await rpc(rec, { jsonrpc: "2.0", id: 1, method: "tools/list" })).result.tools.every((t) => t.name !== "set_text_messaging"), "a recruiter sees set_text_messaging");
+    ok((await call("set_text_messaging", a, {})).connected === false, "texting is on by default");
+    await refuses(call("set_text_messaging", a, { account_sid: "nope", auth_token: "x", whatsapp_from: "+14155550100" }), /account SID/);
+    const sid = `AC${"0".repeat(32)}`;
+    await refuses(call("set_text_messaging", a, { account_sid: sid, auth_token: "secret-token-probe" }), /at least one sender/);
+    const tJob = await call("create_job", a, { title: "Texting Probe", status: "OPEN" });
+    const who = (await call("add_applicant", a, { job_id: tJob.id, name: "Tia Text", email: `tia-${stamp}@probe.invalid`, phone: "+63 917 555 0100" })).applicationId;
+    const draft = await call("save_message", a, { application_id: who, kind: "OTHER", channel: "whatsapp", body: "Hi Tia, are you free Thursday?" });
+    await refuses(call("send_message", a, { message_id: draft.id }), /No Twilio account/);
+    // Twilio itself, stood in for: the account check, then one message.
+    const realFetch = globalThis.fetch;
+    const posted = [];
+    globalThis.fetch = async (url, init = {}) => {
+      if (!String(url).startsWith("https://api.twilio.com/")) return realFetch(url, init);
+      if (init.method === "POST") {
+        posted.push(Object.fromEntries(new URLSearchParams(String(init.body))));
+        return new Response(JSON.stringify({ sid: "SM1" }), { status: 201 });
+      }
+      return new Response(JSON.stringify({ sid }), { status: init.headers?.authorization?.includes(Buffer.from(`${sid}:secret-token-probe`).toString("base64")) ? 200 : 401 });
+    };
+    try {
+      await refuses(call("set_text_messaging", a, { account_sid: sid, auth_token: "wrong", whatsapp_from: "+14155550100" }), /didn't accept/);
+      const on = await call("set_text_messaging", a, { account_sid: sid, auth_token: "secret-token-probe", whatsapp_from: "+1 415 555 0100" });
+      ok(on.connected && on.whatsappFrom === "+14155550100", `status: ${JSON.stringify(on)}`);
+      ok(!JSON.stringify(on).includes("secret-token-probe") && !JSON.stringify(await call("set_text_messaging", a, {})).includes("secret-token-probe"), "the auth token came back");
+      ok(!JSON.stringify(await transferData.exportWorkspace(a.id)).includes("secret-token-probe"), "the backup holds the auth token");
+      ok(posted.length === 0, "connecting sent a message");
+      await call("send_message", a, { message_id: draft.id });
+      ok(posted.length === 1 && posted[0].To === "whatsapp:+639175550100" && posted[0].From === "whatsapp:+14155550100", `posted: ${JSON.stringify(posted)}`);
+      ok((await db.message.findUnique({ where: { id: draft.id } })).status === "SENT", "the text isn't marked sent");
+      await refuses(call("send_message", a, { message_id: draft.id }), /already sent/);
+      const sms = await call("save_message", a, { application_id: who, kind: "OTHER", channel: "sms", body: "Hi" });
+      await refuses(call("send_message", a, { message_id: sms.id }), /no SMS sender/);
+      await refuses(call("save_message", a, { application_id: who, kind: "OTHER", channel: "sms", body: "x".repeat(1601) }), /1,600/);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    ok((await call("set_text_messaging", a, { account_sid: "" })).connected === false, "disconnecting left it on");
+    await jobsData.archiveJob(a.id, tJob.id);
+  });
+
   await check("every tool has a case in this probe", async () => {
     const missing = TOOLS.map((t) => t.name).filter((n) => !called.has(n));
     ok(!missing.length, `no case for ${missing.join(", ")}`);
@@ -1818,6 +2040,12 @@ try {
     ["save_message_template", { template_id: templateId, delete: true }],
     ["add_note", { application_id: ids.application_id, body: "x" }],
     ["snooze_applicants", { application_id: ids.application_id, until: null }],
+    ["debrief", { application_id: ids.application_id }],
+    ["debrief", { application_id: ids.application_id, call: "HIRE", reason: "Taken" }],
+    ["record_check_in", { application_id: ids.application_id, day: 30, outcome: "LEFT" }],
+    ["decide_approval", { approval_id: aApproval ?? "none", approve: false }],
+    ["hiring_plan", { lines: [{ id: (await db.planLine.findFirst({ where: { userId: a.id } }))?.id ?? "none", status: "DROPPED" }] }],
+    ["update_job", { job_id: ids.job_id, interview_kits: [] }],
     ["prep_message", { application_id: ids.application_id, kind: "REJECTION" }],
     ["save_message", { application_id: ids.application_id, kind: "OTHER", body: "x" }],
     ["save_message", { message_id: message.id, status: "SENT" }],

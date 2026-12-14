@@ -66,10 +66,16 @@ export const COVERAGE: Record<Prisma.ModelName, Coverage> = {
   Webhook: "skipped: a webhook URL is a credential for another system; add it again in Settings",
   DemographicAnswer: "skipped: voluntary survey answers are kept apart from applicants, and a backup can be handed to an assistant row by row; demographics_report keeps the counts readable",
   ToolCall: "skipped: what one instance's Claude connections did; it names ids that a restore replaces",
+  CheckIn: "content",
+  FormFunnel: "content",
+  PlanLine: "content",
+  Approval: "content",
+  Texting: "skipped: it holds the Twilio auth token; connect it again in Settings",
 };
 
 /** In the order they're written back: each row's parents come before it. */
 const ORDER = [
+  "PlanLine",
   "Job",
   "Listing",
   "Form",
@@ -87,11 +93,15 @@ const ORDER = [
   "Reference",
   "StageChange",
   "MessageTemplate",
+  "CheckIn",
+  "FormFunnel",
+  "Approval",
 ] as const satisfies readonly Prisma.ModelName[];
 type Model = (typeof ORDER)[number];
 
 /** Which fields point at which model, for remapping ids on import. */
 const REFS: Partial<Record<Model, Record<string, Model>>> = {
+  Job: { planLineId: "PlanLine" },
   Listing: { jobId: "Job" },
   Form: { jobId: "Job" },
   Application: { jobId: "Job", candidateId: "Candidate", listingId: "Listing" },
@@ -106,6 +116,9 @@ const REFS: Partial<Record<Model, Record<string, Model>>> = {
   Offer: { applicationId: "Application" },
   Reference: { applicationId: "Application" },
   StageChange: { applicationId: "Application" },
+  CheckIn: { applicationId: "Application" },
+  FormFunnel: { formId: "Form" },
+  Approval: { jobId: "Job", offerId: "Offer", planLineId: "PlanLine" },
 };
 
 /** Public addresses kept when free on this instance, and how to make a new one when not. */
@@ -149,6 +162,10 @@ function live(model: Model, userId: string): Record<string, unknown> {
       return { userId, job };
     case "Candidate":
     case "MessageTemplate":
+    case "PlanLine":
+      return { userId };
+    case "FormFunnel":
+      // Counts for an archived job's forms are left behind on import: their form isn't in the file.
       return { userId };
     case "Application":
       return { userId, ...application };
@@ -159,7 +176,11 @@ function live(model: Model, userId: string): Record<string, unknown> {
     case "Offer":
     case "Reference":
     case "StageChange":
+    case "CheckIn":
       return { userId, application };
+    case "Approval":
+      // A request about an archived job or applicant went with it.
+      return { userId, AND: [{ OR: [{ jobId: null }, { job }] }, { OR: [{ offerId: null }, { offer: { application } }] }] };
     case "Answer":
       return { userId, submission: { application } };
     case "Upload":
@@ -289,11 +310,13 @@ export async function importWorkspace(userId: string, doc: unknown, opts: { dryR
         if (old === null || old === undefined) continue;
         const mapped = ids[target].get(String(old));
         if (mapped) row[field] = mapped;
-        else if (field === "listingId" || field === "scorecardId" || field === "interviewId") row[field] = null;
+        else if (field === "listingId" || field === "scorecardId" || field === "interviewId" || field === "planLineId") row[field] = null;
         else orphan = true;
       }
       if (orphan) continue;
       if (model === "Interview") row.memberIds = [];
+      // Which teammate filed a scorecard is an account, which doesn't travel; the name on it stays.
+      if (model === "Scorecard") row.memberId = null;
       // A note's author and mentions are teammates' accounts, which don't travel.
       if (model === "Note") {
         row.authorId = null;

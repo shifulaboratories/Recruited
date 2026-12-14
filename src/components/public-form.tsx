@@ -216,6 +216,43 @@ function wordCount(s: string) {
 }
 
 
+/**
+ * Drop-off counts for this page view: "open" once, "start" at the first
+ * input, "q:<id>" the first time each question gets focus. Sent with
+ * sendBeacon when the page is hidden or left, so nothing waits on it.
+ * Anonymous: the post carries the page's slug and the event names, nothing else.
+ */
+function useFunnel(funnel: { kind: "apply" | "screen"; target: string } | undefined) {
+  const seen = useRef(new Set<string>());
+  const queue = useRef<string[]>([]);
+  useEffect(() => {
+    if (!funnel) return;
+    const flush = () => {
+      if (!queue.current.length || typeof navigator.sendBeacon !== "function") return;
+      const body = JSON.stringify({ kind: funnel.kind, target: funnel.target, events: queue.current });
+      queue.current = [];
+      navigator.sendBeacon("/api/funnel", new Blob([body], { type: "text/plain" }));
+    };
+    const hidden = () => document.visibilityState === "hidden" && flush();
+    if (!seen.current.has("open")) {
+      seen.current.add("open");
+      queue.current.push("open");
+    }
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [funnel?.kind, funnel?.target]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (event: string) => {
+    if (!funnel || seen.current.has(event)) return;
+    seen.current.add(event);
+    queue.current.push(event);
+  };
+}
+
 export function PublicForm({
   questions,
   endpoint,
@@ -228,6 +265,8 @@ export function PublicForm({
   turnstileSiteKey,
   privacyNotice,
   lang = "en",
+  funnel,
+  askPoolConsent = false,
 }: {
   questions: FormQuestion[];
   endpoint: string;
@@ -244,9 +283,14 @@ export function PublicForm({
   privacyNotice?: string;
   /** The language of the page's own wording. Questions are shown as written. */
   lang?: Lang;
+  /** Where to count drop-off: the apply page's listing slug or the screening form's slug. Anonymous counts only. */
+  funnel?: { kind: "apply" | "screen"; target: string };
+  /** The apply form's talent-pool box: may the company consider them for later roles. Unticked by default. */
+  askPoolConsent?: boolean;
 }) {
   const t = applyStrings(lang);
   const { bind, snapshot, peek, restore } = useRecorder();
+  const track = useFunnel(funnel);
   const startedAt = useRef(Date.now());
   // One id for every try of this send, so a double tap or a retry after a lost
   // response finds the first post on the server instead of failing.
@@ -358,6 +402,7 @@ export function PublicForm({
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
       // A teammate's referral code, when the apply link carried one.
       ref: new URLSearchParams(window.location.search).get("ref") ?? "",
+      ...(askPoolConsent ? { poolConsent: fd.get("poolConsent") === "yes" } : {}),
       name: String(fd.get("name") ?? ""),
       email: String(fd.get("email") ?? ""),
       trap: String(fd.get("trap") ?? ""),
@@ -455,6 +500,11 @@ export function PublicForm({
       onInput={() => {
         recount();
         saveDraft();
+        track("start");
+      }}
+      onFocus={(e) => {
+        const id = (e.target as HTMLElement).closest("[id^='q-']")?.id.slice(2);
+        if (id && questions.some((q) => q.id === id)) track(`q:${id}`);
       }}
       onChange={() => {
         recount();
@@ -595,6 +645,13 @@ export function PublicForm({
           <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js" strategy="afterInteractive" />
           <div className="cf-turnstile" data-sitekey={turnstileSiteKey} data-size="flexible" />
         </>
+      )}
+
+      {askPoolConsent && (
+        <label className="flex gap-2.5 items-start text-[13.5px] text-rt-muted">
+          <input type="checkbox" name="poolConsent" value="yes" className="mt-1" />
+          <span>{t.poolConsent(company ?? "")}</span>
+        </label>
       )}
 
       <div className="flex flex-wrap items-center gap-3 pt-2">

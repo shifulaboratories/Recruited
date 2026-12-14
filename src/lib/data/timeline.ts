@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { requireApplication } from "@/lib/data/applications";
 import { boardByKey } from "@/lib/boards";
 import { KIND_LABEL } from "@/lib/messages";
-import { RECOMMENDATION_LABEL } from "@/lib/scorecards";
+import { panelState, RECOMMENDATION_LABEL } from "@/lib/scorecards";
 
 /**
  * One applicant's history as a single feed: when they applied, each form,
@@ -59,7 +59,9 @@ export async function applicantTimeline(userId: string, applicationId: string, o
           title: true,
           status: true,
           scheduledAt: true,
-          scorecards: { select: { createdAt: true, interviewer: true, recommendation: true, summary: true, writtenBy: true } },
+          memberIds: true,
+          links: { select: { interviewer: true, scorecardId: true } },
+          scorecards: { select: { createdAt: true, interviewer: true, recommendation: true, summary: true, writtenBy: true, memberId: true } },
         },
       },
       offers: full ? { select: { createdAt: true, version: true, status: true, statusAt: true } } : false,
@@ -89,12 +91,14 @@ export async function applicantTimeline(userId: string, applicationId: string, o
     out.push({ at: i.createdAt, kind: "interview", text: `Round ${i.round} set up: ${i.title}`, anchor: "interviews" });
     if (i.scheduledAt && i.scheduledAt.getTime() <= Date.now() && i.status !== "CANCELLED")
       out.push({ at: i.scheduledAt, kind: "interview", text: `Round ${i.round} ${i.status === "NO_SHOW" ? "missed: no-show" : "held"}: ${i.title}`, anchor: "interviews" });
+    // Blind debrief: while the panel is still filing, the timeline says who filed, not what they said.
+    const sealed = !panelState(i.memberIds, i.scorecards, i.links.map((l) => ({ interviewer: l.interviewer, used: !!l.scorecardId }))).complete;
     for (const c of i.scorecards)
       out.push({
         at: c.createdAt,
         kind: "scorecard",
-        text: `${c.interviewer} scored round ${i.round}: ${RECOMMENDATION_LABEL[c.recommendation]}`,
-        detail: c.summary || undefined,
+        text: sealed ? `${c.interviewer} filed a scorecard for round ${i.round}` : `${c.interviewer} scored round ${i.round}: ${RECOMMENDATION_LABEL[c.recommendation]}`,
+        detail: sealed ? undefined : c.summary || undefined,
         by: by(c.writtenBy) || undefined,
         anchor: "interviews",
       });

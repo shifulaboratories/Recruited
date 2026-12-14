@@ -1186,3 +1186,40 @@ identity provider. Decisions worth keeping:
   took. One place, so new tools get it free and no handler changed.
 - The flow is exercised end to end in tools/browser.mjs (sign in, Allow, exchange,
   bearer, refresh rotation, spent tokens, Disconnect).
+
+## 2026-12-15 — The hiring workflow lane: plan, sign-off, kits, blind debrief, check-ins, texting
+
+Ten items from the 14 December list, built as one change. The calls worth remembering:
+
+- **Sign-off gates two transitions and one row, nothing else.** A job going OPEN, an offer
+  going EXTENDED, and a plan line. Only while User.approvals is on, only for non-owners, and
+  approving applies the change rather than asking the teammate to try again. A job made from a
+  plan line the owner approved skips the gate: the owner already said yes to that hire. One
+  pending request per target; asking twice returns the same one.
+- **The blind seal is per interview, and only where there is a panel** (memberIds or scorecard
+  links). A one-person interview with a card typed in by the owner has nothing to be blind to.
+  The seal applies everywhere a verdict shows: the app, get_application, list_interviews, the
+  timeline and the /s/ share page. A card counts toward the panel through Scorecard.memberId,
+  set only when the connected person files their own card, so the owner typing in someone's
+  verdict doesn't fill that person's slot.
+- **Check-ins are computed, not created at hire.** Due dates come from the accepted offer's
+  start date, else the HIRED stage change; a CheckIn row exists only once one is recorded. The
+  brief lists only the latest one due, so a hire nobody checked on for 90 days is one line.
+- **Drop-off is counts only, by sendBeacon,** keyed (form, day, event), with no FK to Form so a
+  burst of beacons can't hold locks on it. Unknown question ids are dropped. "Sent" is counted
+  where the submission is saved, so a repeated send isn't counted twice.
+- **Pool consent null means "not asked"** and is still offered, flagged; only an explicit false
+  is left out. Prisma's `not: false` drops NULLs too, which the probe caught; it's spelled as an OR.
+- **Points: the best matching number range counts, whatever the order.** First-match made
+  "2 or more: 2, 5 or more: 3" score a ten-year veteran 2.
+- **Texting is the owner's own Twilio, no provider of ours.** No account was signed up. Off
+  until connected; the token is checked with Twilio before saving, never returned, and left out
+  of the workspace backup (Texting is skipped in COVERAGE, like the mailbox password). WhatsApp's
+  24-hour rule (error 63016) is explained on the draft rather than worked around with templates.
+- **No-shows are folded into schedule_interview** (status NO_SHOW plus offer_times) rather than
+  a new tool, which keeps the count at 67.
+- **The pay-range list is a reminder, not legal advice,** checked December 2026. State codes match
+  case-sensitively so "Acme Co." and "Hi there" don't read as Colorado and Hawaii.
+
+The es and fil strings added to the apply page (the pool box, the counting sentence) have had
+no native review.

@@ -1,6 +1,6 @@
 ---
 title: "Messages"
-description: "8 tools. Everything sent to an applicant starts as a draft a person reads."
+description: "9 tools. Everything sent to an applicant starts as a draft a person reads."
 icon: "envelope"
 ---
 
@@ -34,6 +34,7 @@ Save a message to an applicant as a draft, or record that it was sent by hand. S
 | `body` | string |  | The whole message, plain text, as the applicant will read it. Replaces the draft's body when message_id is given. |
 | `status` | `DRAFT`, `SENT` |  | DRAFT (default) or SENT once it has actually gone out. |
 | `interview_id` | string |  | The interview this message is about, from prep_message's interviews, when adding. Its calendar invite goes with it from the mailbox. |
+| `channel` | `email`, `whatsapp`, `sms` |  | email (default), or whatsapp or sms when the workspace has a Twilio account (set_text_messaging) and the applicant asked to be reached there or doesn't read email. Text messages have no subject, stay under 1,600 characters, and go to the phone on their record. |
 
 ### `draft_messages`
 
@@ -70,7 +71,7 @@ Save wording the person wants to reuse for a kind of message: their rejection, t
 
 **Send a draft from the person's mailbox.** Deletes or overwrites. The owner and recruiters can call it.
 
-SENDS A REAL EMAIL to an applicant from the person's own connected mailbox, and it can't be recalled. Call it ONLY after the person has seen this exact draft, subject and body, in this conversation and said send. Approval of a plan, a template or a different draft is not approval of this one; when sending to several applicants, show each draft (or one in full and the rest as a list) and get a yes for the batch first. It sends a draft saved with save_message, to the address on the applicant's record (there is no way to give another address), and marks it SENT. It refuses when no mailbox is connected (then send through the person's mail connector or their app, and mark it with save_message status SENT), when the draft was already sent, and past 150 sends in 24 hours. If their mail server refuses, nothing is marked sent and the server's reason comes back: tell the person in plain words. message_ids sends a batch the person approved (from draft_messages), up to 50: the daily limit is checked for the whole batch first, then each is sent; one that fails is reported and the rest still go. send_at sends message_id later instead, the same approval needed: 'morning' is 9:00 the next morning where the applicant is (their time zone comes from their browser; UTC when unknown), or an ISO 8601 time with an offset, up to 30 days ahead. It goes within a few minutes of that time; send_at '' takes it off the schedule. A draft that couldn't go at its time stays a draft with the reason.
+SENDS A REAL EMAIL to an applicant from the person's own connected mailbox, and it can't be recalled. Call it ONLY after the person has seen this exact draft, subject and body, in this conversation and said send. Approval of a plan, a template or a different draft is not approval of this one; when sending to several applicants, show each draft (or one in full and the rest as a list) and get a yes for the batch first. It sends a draft saved with save_message, to the address on the applicant's record (there is no way to give another address), and marks it SENT. A WhatsApp or SMS draft goes the same way through the workspace's Twilio account to the phone on their record, under the same rule: only after the person said send. It refuses when no mailbox is connected (then send through the person's mail connector or their app, and mark it with save_message status SENT), when the draft was already sent, and past 150 sends in 24 hours. If their mail server refuses, nothing is marked sent and the server's reason comes back: tell the person in plain words. message_ids sends a batch the person approved (from draft_messages), up to 50: the daily limit is checked for the whole batch first, then each is sent; one that fails is reported and the rest still go. send_at sends message_id later instead, the same approval needed: 'morning' is 9:00 the next morning where the applicant is (their time zone comes from their browser; UTC when unknown), or an ISO 8601 time with an offset, up to 30 days ahead. It goes within a few minutes of that time; send_at '' takes it off the schedule. A draft that couldn't go at its time stays a draft with the reason.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -101,6 +102,19 @@ The person's own email account, over SMTP, which is how Recruited sends: send_me
 | `imap_host` | string |  | To read applicants' replies: the account's IMAP server, e.g. imap.gmail.com or outlook.office365.com. |
 | `imap_port` | number |  | The IMAP port, usually 993. |
 | `replies` | boolean |  | false stops reading replies. To turn it on, give imap_host. |
+
+### `set_text_messaging`
+
+**Connect WhatsApp and SMS (Twilio).** Saves; the same call twice changes nothing more. The owner can call it.
+
+The workspace's own Twilio account, so drafts can go to applicants by WhatsApp or SMS: for people who don't read email, which is common for OnlineJobs.ph applicants. Off until the owner connects one; Recruited signs up for nothing and pays for nothing. With no arguments it shows what's connected (never the token) and today's sends against the limit of 150. To connect: account_sid and auth_token from the Twilio console, and the sender numbers they set up there (whatsapp_from for an approved WhatsApp sender, sms_from for a Twilio number). It checks them with Twilio before saving. account_sid '' disconnects. Only the owner, and only with their own credentials: never suggest a provider plan or sign them up. WhatsApp allows free-form messages only within 24 hours of the applicant writing to that number; outside it Twilio refuses and the reason comes back. Receipts stay email.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `account_sid` | string |  | The Twilio account SID, starting AC. Empty string disconnects. |
+| `auth_token` | string |  | The account's auth token. Leave out to keep the saved one. |
+| `whatsapp_from` | string |  | The WhatsApp sender, international form, e.g. +14155550100. Empty string removes it. |
+| `sms_from` | string |  | The SMS sender number, international form. Empty string removes it. |
 
 ### `set_brief_email`
 

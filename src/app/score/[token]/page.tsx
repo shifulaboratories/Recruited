@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { publicScorecard } from "@/lib/data/public";
 import { ScorecardForm } from "@/components/public-extras";
 import { Lockup } from "@/components/brand";
+import { KitCard } from "@/components/kit";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Scorecard", robots: { index: false } };
@@ -35,6 +36,11 @@ export default async function ScorecardPage({ params }: { params: Promise<{ toke
         <section className="card p-5 space-y-1">
           <p className="eyebrow">What makes a strong hire for this role</p>
           <p className="text-rt-muted whitespace-pre-wrap">{s.rubric}</p>
+        </section>
+      )}
+      {s.kit && (
+        <section className="card p-5">
+          <KitCard kit={s.kit} open />
         </section>
       )}
       <section className="card p-5 md:p-7" style={{ boxShadow: "var(--rt-shadow-raised)" }}>

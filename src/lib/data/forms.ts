@@ -2,7 +2,7 @@ import type { FormKind } from "@prisma/client";
 import { db } from "@/lib/db";
 import { notFound, UserError } from "@/lib/data/errors";
 import { requireJob } from "@/lib/data/jobs";
-import { QuestionsSchema, readQuestions, type FormQuestion } from "@/lib/forms";
+import { formPoints, QuestionsSchema, readQuestions, type FormQuestion } from "@/lib/forms";
 import { slug } from "@/lib/ids";
 
 /**
@@ -28,7 +28,11 @@ export async function setApplicationForm(userId: string, jobId: string, question
   const job = await requireJob(userId, jobId);
   const qs = parse(questions);
   const existing = await db.form.findFirst({ where: { userId, jobId: job.id, kind: "APPLICATION" } });
-  if (existing) return db.form.update({ where: { id: existing.id }, data: { questions: qs, ...(name ? { name } : {}) } });
+  if (existing) {
+    const f = await db.form.update({ where: { id: existing.id }, data: { questions: qs, ...(name ? { name } : {}) } });
+    await rescore(userId, f.id, qs);
+    return f;
+  }
   return db.form.create({ data: { userId, jobId: job.id, kind: "APPLICATION", name: name || "Application", questions: qs, slug: slug() } });
 }
 
@@ -50,7 +54,9 @@ export async function replaceFormQuestions(userId: string, formId: string, quest
   const f = await requireForm(userId, formId);
   const qs = parse(questions);
   if (f.kind === "SCREENING" && !qs.length) throw new UserError("A screening form needs at least one question.");
-  return db.form.update({ where: { id: f.id }, data: { questions: qs, ...(name ? { name } : {}) } });
+  const updated = await db.form.update({ where: { id: f.id }, data: { questions: qs, ...(name ? { name } : {}) } });
+  await rescore(userId, f.id, qs);
+  return updated;
 }
 
 export async function getForm(userId: string, formId: string) {
@@ -103,4 +109,22 @@ export async function questionBank(userId: string, opts: { search?: string; excl
       on: [...r.kinds].map((k) => (k === "APPLICATION" ? "application" : "screening")),
     })),
   };
+}
+
+/**
+ * Work out every submission's points again after a form's questions change,
+ * so a change to the points per answer reaches people who already applied.
+ * Only rows whose number changed are written.
+ */
+async function rescore(userId: string, formId: string, questions: FormQuestion[]) {
+  const subs = await db.submission.findMany({
+    where: { userId, formId },
+    select: { id: true, points: true, pointsMax: true, answers: { select: { questionId: true, value: true } } },
+    take: 5000,
+  });
+  for (const sub of subs) {
+    const p = formPoints(questions, Object.fromEntries(sub.answers.map((a) => [a.questionId, a.value])));
+    const next = { points: p?.points ?? null, pointsMax: p?.max ?? null };
+    if (next.points !== sub.points || next.pointsMax !== sub.pointsMax) await db.submission.update({ where: { id: sub.id }, data: next });
+  }
 }

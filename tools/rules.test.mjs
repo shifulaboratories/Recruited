@@ -3,10 +3,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { classifyOrigin, readTelemetry, styleSignals, styleLabel, timeOnAnswer, EMPTY_TELEMETRY } from "../src/lib/provenance.ts";
 import { renderListing, toPlain, toHtml, lintListing, boardByKey, BOARDS } from "../src/lib/boards.ts";
-import { QuestionsSchema, failedKnockouts, validateAnswer, readQuestions } from "../src/lib/forms.ts";
+import { QuestionsSchema, failedKnockouts, validateAnswer, readQuestions, answerPoints, formPoints } from "../src/lib/forms.ts";
 import { mailtoLink, KIND_GUIDANCE, MESSAGE_KINDS, renderReceipt, DEFAULT_RECEIPT_BODY, DEFAULT_RECEIPT_SUBJECT } from "../src/lib/messages.ts";
 import { parseCsv, mapColumns, guessBoard, rowsToApplicants } from "../src/lib/csv.ts";
-import { panelView, offerChanges, readRatings, formatOfferPay } from "../src/lib/scorecards.ts";
+import { panelView, offerChanges, readRatings, formatOfferPay, panelState, canSeeVerdict, ratingGrid } from "../src/lib/scorecards.ts";
+import { payTransparencyWarning, offerBandWarning } from "../src/lib/pay.ts";
+import { KitsSchema, parseKitText, kitText, kitFor } from "../src/lib/kits.ts";
 import { readProbes, ProbesSchema } from "../src/lib/probes.ts";
 import { checkReferenceAnswers, REFERENCE_QUESTIONS } from "../src/lib/references.ts";
 import { bestListing, nextListingTest } from "../src/lib/listing-score.ts";
@@ -617,3 +619,70 @@ test("the voluntary survey keeps only known answers, lets every question be decl
   assert.ok(OWNER_TOOLS.includes("demographics_report") && !toolAllowed("RECRUITER", "demographics_report"), "a recruiter can read the survey counts");
 });
 
+
+test("pay transparency: a place whose law asks for a range is flagged without one, and nowhere else", () => {
+  const w = (location, workplace = "onsite", salaryMin = null, salaryMax = null) => payTransparencyWarning({ location, workplace, salaryMin, salaryMax });
+  for (const place of ["Denver, CO", "Seattle", "Berlin", "Toronto, ON", "Washington, DC", "New York, NY"]) assert.ok(w(place), `${place} wasn't flagged`);
+  assert.ok(w("Remote", "remote"), "a remote job open to anywhere wasn't flagged");
+  assert.ok(w("Remote, US", "remote"));
+  for (const place of ["Manila, Philippines", "Acme Co. office, Manila", "Hi there", ""]) assert.equal(w(place), null, `${place} was flagged`);
+  assert.equal(w("Remote (Philippines)", "remote"), null);
+  assert.equal(w("Denver, CO", "onsite", 4000, 5000), null, "a full range was flagged");
+  assert.ok(w("Denver, CO", "onsite", 4000, null), "half a range passed");
+});
+
+test("an offer outside the job's band warns, and only in the same currency and period", () => {
+  const job = { salaryMin: 800, salaryMax: 1100, salaryCurrency: "USD", salaryPeriod: "month" };
+  assert.match(offerBandWarning({ payAmount: 1200, payCurrency: "USD", payPeriod: "month" }, job), /over the top/);
+  assert.match(offerBandWarning({ payAmount: 700, payCurrency: "USD", payPeriod: "month" }, job), /under/);
+  assert.equal(offerBandWarning({ payAmount: 900, payCurrency: "USD", payPeriod: "month" }, job), null);
+  assert.equal(offerBandWarning({ payAmount: 90000, payCurrency: "PHP", payPeriod: "month" }, job), null);
+  assert.equal(offerBandWarning({ payAmount: 12000, payCurrency: "USD", payPeriod: "year" }, job), null);
+});
+
+test("interview kits: one per round, written and read back as plain text", () => {
+  const text = "Round 1: Phone screen\n- Walk me through a project | Specifics\n- Why us?\n\nRound 2: Work sample\n- Talk us through it";
+  const kits = parseKitText(text);
+  assert.equal(kits.length, 2);
+  assert.deepEqual(kits[0].questions[0], { question: "Walk me through a project", listenFor: "Specifics" });
+  assert.equal(kitText(kits), text);
+  assert.equal(kitFor(kits, 2).title, "Work sample");
+  assert.equal(kitFor(kits, 3), null);
+  assert.ok(!KitsSchema.safeParse([{ round: 1, title: "a", questions: [] }, { round: 1, title: "b", questions: [] }]).success, "two kits for one round were allowed");
+});
+
+test("points per answer: only on closed questions, the best matching range counts, and a form sums them", () => {
+  const bad = QuestionsSchema.safeParse([{ id: "x", label: "Why?", type: "long_text", points: [{ answer: "Yes", points: 1 }] }]);
+  assert.ok(!bad.success, "points on a free-text question were allowed");
+  assert.ok(!QuestionsSchema.safeParse([{ id: "x", label: "Pick", type: "choice", options: ["A", "B"], points: [{ answer: "C", points: 1 }] }]).success, "points on an answer that isn't an option");
+  const [yes, years, tools] = QuestionsSchema.parse([
+    { id: "yes", label: "Used Shopify?", type: "yes_no", points: [{ answer: "Yes", points: 3 }] },
+    { id: "years", label: "Years", type: "number", points: [{ min: 2, points: 2 }, { min: 5, points: 3 }] },
+    { id: "tools", label: "Tools", type: "multi_choice", options: ["Zendesk", "Gorgias", "Excel"], points: [{ answer: "Zendesk", points: 2 }, { answer: "Gorgias", points: 2 }] },
+  ]);
+  assert.deepEqual(answerPoints(yes, "Yes"), { points: 3, max: 3 });
+  assert.deepEqual(answerPoints(years, "6"), { points: 3, max: 3 });
+  assert.deepEqual(answerPoints(years, "3"), { points: 2, max: 3 });
+  assert.deepEqual(answerPoints(years, "lots"), { points: 0, max: 3 });
+  assert.deepEqual(answerPoints(tools, "Zendesk\nGorgias"), { points: 4, max: 4 });
+  assert.deepEqual(formPoints([yes, years, tools], { yes: "No", years: "5", tools: "Excel" }), { points: 3, max: 10 });
+  assert.equal(formPoints(QuestionsSchema.parse([{ id: "a", label: "Why?", type: "long_text" }]), { a: "x" }), null);
+});
+
+test("a panel's verdicts stay sealed until every member and link has filed, except your own", () => {
+  const cards = [{ memberId: "m1", interviewer: "Ana" }];
+  let s = panelState(["m1", "m2"], cards, [{ interviewer: "Ext", used: false }], { m1: "Ana", m2: "Bo" });
+  assert.ok(s.hasPanel && !s.complete && s.filed === 1 && s.expected === 3);
+  assert.deepEqual(s.waitingOn.sort(), ["Bo", "Ext"]);
+  assert.ok(canSeeVerdict(s, cards[0], "m1"), "you can't see your own card");
+  assert.ok(!canSeeVerdict(s, cards[0], "m2"), "a panel member saw another's verdict early");
+  s = panelState(["m1", "m2"], [...cards, { memberId: "m2", interviewer: "Bo" }], [{ interviewer: "Ext", used: true }]);
+  assert.ok(s.complete && canSeeVerdict(s, cards[0], undefined));
+  assert.ok(!panelState([], [], []).hasPanel, "no panel at all counts as a panel");
+  const grid = ratingGrid([
+    { interviewer: "Ana", ratings: [{ criterion: "Writing", score: 3 }] },
+    { interviewer: "Bo", ratings: [{ criterion: "writing", score: 4 }, { criterion: "Speed", score: 2 }] },
+  ]);
+  assert.deepEqual(grid.map((r) => r.criterion), ["Writing", "Speed"]);
+  assert.deepEqual(grid[1].scores, [{ interviewer: "Ana", score: null }, { interviewer: "Bo", score: 2 }]);
+});

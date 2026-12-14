@@ -34,7 +34,7 @@ const AREAS = [
     icon: "briefcase",
     intro:
       "A job is the role; a listing is one post of it on one board, with its own apply link. Claude reads a board's guide before writing for it, and the listing is checked against that guide when it's saved. The reports compare listings on applicants who met the must-haves, and the whole funnel on how far people get.",
-    tools: ["get_board_guide", "list_jobs", "get_job", "create_job", "update_job", "create_listing", "get_listing", "update_listing", "listing_report", "hiring_report", "demographics_report", "close_out_job"],
+    tools: ["get_board_guide", "list_jobs", "get_job", "create_job", "update_job", "create_listing", "get_listing", "update_listing", "listing_report", "hiring_report", "demographics_report", "close_out_job", "hiring_plan", "decide_approval"],
   },
   {
     slug: "forms",
@@ -58,7 +58,7 @@ const AREAS = [
     icon: "calendar",
     intro:
       "Rounds with times and who the applicant meets, a scorecard per interviewer, the follow-up questions worth asking, references on a link, and offers kept as versions.",
-    tools: ["schedule_interview", "list_interviews", "get_scorecard_link", "record_scorecard", "save_probes", "request_reference", "record_offer"],
+    tools: ["schedule_interview", "list_interviews", "get_scorecard_link", "record_scorecard", "debrief", "save_probes", "request_reference", "record_offer", "record_check_in"],
   },
   {
     slug: "messages",
@@ -66,7 +66,7 @@ const AREAS = [
     icon: "envelope",
     intro:
       "Everything sent to an applicant starts as a draft a person reads. Mail goes from your own mailbox when you connect one, and only when you say send.",
-    tools: ["prep_message", "save_message", "draft_messages", "save_message_template", "send_message", "set_mailbox", "set_brief_email", "set_webhooks"],
+    tools: ["prep_message", "save_message", "draft_messages", "save_message_template", "send_message", "set_mailbox", "set_text_messaging", "set_brief_email", "set_webhooks"],
   },
   {
     slug: "privacy",

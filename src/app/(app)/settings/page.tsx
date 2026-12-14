@@ -39,7 +39,12 @@ import {
   addStarterTemplatesAction,
   setSpamCheck,
   wipeSampleAction,
+  setApprovalsAction,
+  connectTextingAction,
+  disconnectTextingAction,
 } from "@/server/actions";
+import { approvalsOn } from "@/lib/data/approvals";
+import { textingStatus } from "@/lib/data/texting";
 import { getMailbox } from "@/lib/data/mailbox";
 import { getOffsiteBackup } from "@/lib/data/offsite";
 import { listTemplates } from "@/lib/data/templates";
@@ -515,12 +520,48 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               </ActionForm>
             </details>
           </section>
+          <TextingSection />
       </div>
     );
   }
 
+  async function TextingSection() {
+    const t = await textingStatus(userId);
+    return (
+      <section className="card p-5 space-y-4" aria-labelledby="texting">
+        <div>
+          <h2 id="texting" className="h-section mb-1">WhatsApp and SMS</h2>
+          <p className="text-[12.5px] text-rt-muted">
+            Off unless you connect your own Twilio account; Recruited has no texting service of its own, and Twilio bills you for each message.
+            Once connected, a draft can go by WhatsApp or SMS instead of email, still only when you press Send. Receipts stay email.
+            WhatsApp only lets a business start a conversation with an approved template, so a free-text message reaches someone who wrote to
+            you in the last 24 hours.
+            {t.connected ? ` Connected: ${[t.whatsapp ? `WhatsApp from ${t.whatsappFrom}` : "", t.sms ? `SMS from ${t.smsFrom}` : ""].filter(Boolean).join(", ")}; ${t.sentToday} sent in the last 24 hours of ${t.dailyLimit}.` : " Not connected."}
+          </p>
+        </div>
+        <details>
+          <summary className="btn text-xs cursor-pointer">{t.connected ? "Change" : "Connect Twilio"}</summary>
+          <ActionForm action={connectTextingAction} submit="Check and save" className="pt-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <input className="field" name="accountSid" placeholder="Account SID, AC…" defaultValue={t.connected ? t.accountSid : ""} required autoComplete="off" aria-label="Account SID" />
+              <input className="field" name="authToken" type="password" placeholder={t.connected ? "Auth token (leave empty to keep)" : "Auth token"} autoComplete="off" aria-label="Auth token" />
+              <input className="field" name="whatsappFrom" placeholder="WhatsApp sender, +14155550100" defaultValue={t.connected ? t.whatsappFrom : ""} aria-label="WhatsApp sender" />
+              <input className="field" name="smsFrom" placeholder="SMS number, +14155550100" defaultValue={t.connected ? t.smsFrom : ""} aria-label="SMS number" />
+            </div>
+            <p className="text-[12.5px] text-rt-faint">Recruited checks the SID and token with Twilio before saving, and never shows the token again.</p>
+          </ActionForm>
+        </details>
+        {t.connected && (
+          <form action={disconnectTextingAction}>
+            <button className="btn btn-quiet text-xs">Disconnect Twilio</button>
+          </form>
+        )}
+      </section>
+    );
+  }
+
   async function TeamTab() {
-    const [team, jobs] = await Promise.all([listTeam(userId), owner ? listJobs(userId) : Promise.resolve([])]);
+    const [team, jobs, signOff] = await Promise.all([listTeam(userId), owner ? listJobs(userId) : Promise.resolve([]), approvalsOn(userId)]);
     return (
           <section className="card p-5 space-y-4">
             <div>
@@ -600,6 +641,17 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                   <RoleFields jobs={jobs} />
                 </ActionForm>
               </details>
+            )}
+            {owner && (
+              <div className="border-t border-rt-border pt-4 space-y-2" id="approvals">
+                <p className="text-[12.5px] text-rt-muted">
+                  Sign-off is {signOff ? "on" : "off"}. While it&apos;s on, a teammate who opens a job, extends an offer or adds a hire to the plan
+                  sends you a request instead, and it happens when you approve it on Jobs. You never need your own sign-off.
+                </p>
+                <form action={setApprovalsAction.bind(null, !signOff)}>
+                  <button className="btn text-xs">{signOff ? "Turn sign-off off" : "Turn sign-off on"}</button>
+                </form>
+              </div>
             )}
           </section>
     );

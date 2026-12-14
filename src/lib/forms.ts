@@ -23,6 +23,23 @@ export const KnockoutSchema = z
   })
   .strict();
 
+/**
+ * Points for one answer, toward a starting rank: { answer, points } for
+ * yes_no and the choice types, { min, max, points } for number (either end
+ * may be left open). The rubric's numbers, never a decision: rank_applicants
+ * and the person still decide the tier.
+ */
+export const PointsRuleSchema = z
+  .object({
+    answer: z.string().max(200).optional(),
+    min: z.number().optional(),
+    max: z.number().optional(),
+    points: z.number().int().min(-100).max(100),
+  })
+  .strict();
+export type PointsRule = z.infer<typeof PointsRuleSchema>;
+const SCORED_TYPES: readonly QuestionType[] = ["yes_no", "single_choice", "multi_choice", "number"];
+
 export const QuestionSchema = z
   .object({
     id: z
@@ -47,6 +64,8 @@ export const QuestionSchema = z
     minutes: z.number().int().positive().max(480).optional(),
     /** For video: the longest recording, in seconds. */
     maxSeconds: z.number().int().min(15).max(300).default(90),
+    /** For yes_no, the choice types and number: points per answer, for a starting rank. */
+    points: z.array(PointsRuleSchema).max(30).optional(),
   })
   .strict();
 
@@ -67,6 +86,16 @@ export const QuestionsSchema = z
       if (q.knockout?.accept && q.type === "single_choice") {
         const bad = q.knockout.accept.filter((a) => !q.options.includes(a));
         if (bad.length) ctx.addIssue({ code: "custom", path: [i, "knockout"], message: `knockout accepts ${bad.join(", ")}, which is not an option` });
+      }
+      if (q.points?.length) {
+        if (!SCORED_TYPES.includes(q.type)) ctx.addIssue({ code: "custom", path: [i, "points"], message: `points work on yes_no, choice and number questions, not ${q.type}` });
+        const options = q.type === "yes_no" ? ["Yes", "No"] : q.options;
+        for (const r of q.points) {
+          if (q.type === "number" ? r.answer !== undefined || (r.min === undefined && r.max === undefined) : r.answer === undefined)
+            ctx.addIssue({ code: "custom", path: [i, "points"], message: q.type === "number" ? "number points are { min, max, points }" : "choice points are { answer, points }" });
+          else if (r.answer !== undefined && !options.includes(r.answer))
+            ctx.addIssue({ code: "custom", path: [i, "points"], message: `points for "${r.answer}", which is not an option` });
+        }
       }
     });
   });
@@ -134,4 +163,40 @@ export function validateAnswer(q: FormQuestion, value: string): string | null {
     default:
       return v.length > 20000 ? "That's longer than this form accepts." : null;
   }
+}
+
+/** The points one answer earns and the most its question can give. Null when the question doesn't score. */
+export function answerPoints(q: FormQuestion, value: string): { points: number; max: number } | null {
+  const rules = q.points ?? [];
+  if (!rules.length) return null;
+  const v = value.trim();
+  if (q.type === "number") {
+    const max = Math.max(0, ...rules.map((r) => r.points));
+    const n = Number(v.replace(/[, ]/g, ""));
+    if (!v || !Number.isFinite(n)) return { points: 0, max };
+    // Ranges may overlap ("2 or more: 2", "5 or more: 3"); the best one that fits counts, whatever the order.
+    const hits = rules.filter((r) => (r.min === undefined || n >= r.min) && (r.max === undefined || n <= r.max));
+    return { points: hits.length ? Math.max(...hits.map((r) => r.points)) : 0, max };
+  }
+  const by = new Map(rules.map((r) => [r.answer!, r.points]));
+  if (q.type === "multi_choice") {
+    const max = rules.reduce((sum, r) => sum + Math.max(0, r.points), 0);
+    return { points: v.split("\n").filter(Boolean).reduce((sum, x) => sum + (by.get(x) ?? 0), 0), max };
+  }
+  return { points: by.get(v) ?? 0, max: Math.max(0, ...rules.map((r) => r.points)) };
+}
+
+/** Points across a form's answers, or null when no question scores. */
+export function formPoints(questions: FormQuestion[], answers: Record<string, string>): { points: number; max: number } | null {
+  let points = 0;
+  let max = 0;
+  let any = false;
+  for (const q of questions) {
+    const p = answerPoints(q, answers[q.id] ?? "");
+    if (!p) continue;
+    any = true;
+    points += p.points;
+    max += p.max;
+  }
+  return any ? { points, max } : null;
 }
