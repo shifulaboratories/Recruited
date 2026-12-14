@@ -3,34 +3,97 @@
   <img alt="recruited.tools: hire from a conversation, know who wrote the answers" src="brand/github-graphics/banner-light.png">
 </picture>
 
+<p align="center">
+  <a href="https://github.com/shifulaboratories/Recruited/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/shifulaboratories/Recruited?color=0075BA&label=release"></a>
+  <a href="https://github.com/shifulaboratories/Recruited/actions/workflows/gate.yml"><img alt="Gate" src="https://github.com/shifulaboratories/Recruited/actions/workflows/gate.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-17181C"></a>
+  <a href="docs/connect.mdx"><img alt="Works over MCP" src="https://img.shields.io/badge/MCP-any%20assistant-7C54CD"></a>
+</p>
+
+<p align="center">
+  <a href="https://recruited.tools">Website</a> ·
+  <a href="docs/quickstart.mdx">Quickstart</a> ·
+  <a href="docs/hosting.md">Self-host</a> ·
+  <a href="docs/tools/">Tool reference</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
+
 # Recruited
 
-An open-source applicant tracking system for the people hiring, built to run from a conversation over MCP. It's the employer-side sibling of [Hired](https://github.com/shifulaboratories/Hired), the ATS for applicants.
+An open-source applicant tracking system for small teams hiring their first people, built to run from a conversation over MCP. It's the employer-side sibling of [Hired](https://github.com/shifulaboratories/Hired).
 
-You tell Claude what you're hiring for. It writes the job, an application form, and a listing for each board you post on, each in that board's own format with its own apply link. Applicants fill in the form, and every written answer records how it got there: typed, pasted, or filled in some other way, plus a "likely written with AI" label when the writing shows the usual signs. You read the pipeline in the app, or ask Claude who's worth a call.
+You tell Claude what you're hiring for. It writes the job, an application form, and a listing for each board you post on, each in that board's format with its own apply link. Applicants fill in the form, and every written answer records how it got there: typed, pasted, or filled in some other way, plus a "likely written with AI" label when the writing shows the usual signs. You read the pipeline in the app, or ask Claude who's worth a call.
+
+<p align="center">
+  <img alt="An applicant types one answer and pastes another on the apply page; the applicant screen then shows the first as typed and the second as pasted" src=".github/readme/apply-to-provenance.gif" width="860">
+  <br><sub>One answer typed, one pasted, then the same application from the hiring side. Sample data.</sub>
+</p>
+
+## See it
+
+<table>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset=".github/readme/jobs-dark.webp">
+        <img alt="The Jobs screen: what needs you today, open roles and the last 90 days" src=".github/readme/jobs-light.webp">
+      </picture>
+      <p><b>Today.</b> What needs you, each role's funnel, and where applicants come from.</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset=".github/readme/board-dark.webp">
+        <img alt="A job's pipeline board with applicants in stages, each card showing a tier and how their answers arrived" src=".github/readme/board-light.webp">
+      </picture>
+      <p><b>The board.</b> Drag a card to move it. Every card shows its tier and how the answers arrived.</p>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset=".github/readme/marco-dark.webp">
+        <img alt="One applicant: their answers with a pasted passage highlighted in amber, Claude's proposed tier with its reason, and follow-up questions for the call" src=".github/readme/marco-light.webp">
+      </picture>
+      <p><b>One applicant.</b> Pasted text is highlighted in amber and likely AI writing in violet, with what the browser saw written out. Claude proposes a tier with a reason you can check; you decide.</p>
+    </td>
+  </tr>
+</table>
 
 ## What's in it
 
-- **Board guides** for LinkedIn, Indeed, OnlineJobs.ph, Wellfound, Upwork and your own careers page: length limits, how pay is stated, what gets a listing rejected, where the apply link goes. Claude reads the guide before writing each listing, and the listing is checked against it.
-- **One apply link per listing.** Two listings of one job on one board are an A/B test; `listing_report` compares them on applicants who met the must-haves, not on raw volume.
-- **Forms** with must-have (knockout) questions and file questions (a setup photo, a speed-test screenshot, a PDF), and screening forms sent to a shortlisted applicant through a personal link. Files are kept in Postgres, so there's still nothing to configure, and Claude can open them with `read_upload`.
-- **Answer provenance.** The form counts characters by how they arrived, using the browser's own input types, and notes a paste that comes right after the applicant left the page. It stores counts and timings, never keystrokes, and the form says so. Style signals are a separate, weaker hint and always say "likely".
-- **Tiers and ranking.** `rank_applicants` proposes an A, B or C tier and a rank for each applicant, with a reason you can check, following the job's own rubric. You accept or change it in the app; a tier you decided is never overwritten. `listing_report` counts A-tier applicants and their cost per listing.
-- **Messages to applicants.** Claude drafts the screening invite, interview invite or rejection from `prep_message`, which hands it the applicant's own screening link and what they've been sent before. Mail goes from your own address, never from Recruited's: connect your mailbox over SMTP in Settings (or with `set_mailbox`) and a draft goes out when you press Send or tell Claude to send it, or send from your own email and mark it sent. Either way the applicant's page shows what they were told and when. The messages that go by themselves only confirm what the applicant just did: a short receipt when they apply and a confirmation with a calendar invite when they pick an interview time. Both can be turned off, and a reminder the day before an interview goes only if you turn it on.
-- **Importing from boards.** Paste or upload an Indeed, LinkedIn or spreadsheet export of applicants and everyone lands in the job at once, counted against the listing they came through. `import_applicants` previews first and never adds anyone twice.
-- **Interviews and offers.** Rounds with times, formats and who they'll meet; a scorecard per interviewer with a yes or no and evidence; offers kept as versions, so a counter-offer never overwrites what was offered before. Nothing here moves an applicant or decides for you.
-- **Work samples and short videos.** A screening form can hold a task (a brief, a time estimate, a written answer recorded like any other) and a video answer recorded in the browser, up to five minutes.
-- **Around the call.** `save_probes` keeps the follow-up questions to ask, aimed at the answers worth a second look; `request_reference` sends a referee four fixed questions on a link; `schedule_interview` can offer times that the applicant picks on a booking page in their own time zone, with no calendar connected.
-- **Every day and at the end.** `daily_brief` says what needs you today, and the jobs screen shows the same list. `close_out_job` drafts a kind note to everyone still waiting when a role is filled. `share_applicant` makes a read-only link for someone without an account.
-- **A sample workspace** to look around before posting a real role, removed in one step without touching real data.
-- **Your team.** Invite the people you hire with as recruiter, hiring manager (only the jobs you give them) or interviewer (only the interviews they're on, and their own scorecard). Each signs in with their own password and connects their own Claude, which reaches only what their role does.
-- **62 MCP tools and 5 prompts** (`morning_brief`, `prepare_for_call`, `post_a_role`, `review_applicants`, `message_applicants`). The app has the screens a person needs to look and adjust: jobs, applicants, one applicant's answers, and Settings.
+- **Board guides** for LinkedIn, Indeed, OnlineJobs.ph, Wellfound, Upwork and your own careers page. Claude reads the guide before writing each listing, and the listing is checked against it.
+- **One apply link per listing.** Two listings of one job on one board are an A/B test, compared on applicants who met the must-haves rather than raw volume.
+- **Forms** with must-have questions, file questions, work samples and short video answers, plus screening forms sent to a shortlisted applicant on a personal link.
+- **Answer provenance.** The form counts characters by how they arrived and stores counts and timings, never keystrokes. The form tells applicants what it records. Style signals are a weaker hint and always say "likely".
+- **Tiers and ranking.** Claude proposes A, B or C following the job's rubric, with a reason. A tier you decided is never overwritten, and nothing declines anyone automatically.
+- **Messages from your own mailbox**, interviews with scorecards, self-booking in the applicant's time zone, references, and offers kept as versions.
+- **Importing** applicant exports from Indeed, LinkedIn or a spreadsheet, without adding anyone twice.
+- **Your team.** Recruiters, hiring managers and interviewers each sign in and connect their own Claude, which reaches only what their role does.
+- **A sample workspace** to look around before posting a real role, removed in one step.
+- **62 MCP tools and 5 prompts** (`morning_brief`, `prepare_for_call`, `post_a_role`, `review_applicants`, `message_applicants`). The [tool reference](docs/tools/) documents every argument.
 
 ## Connect your AI
 
-Sign in, open **Settings**, copy the URL from the Claude tab, and add it in Claude as a custom connector. Then: "I'm hiring an operations VA, full time, PHP 30–40k a month. Post it on OnlineJobs.ph and LinkedIn."
+Sign in, open **Settings**, copy the URL from the Claude tab, and add it in Claude as a custom connector. Then try:
 
-## Running it locally
+> I'm hiring an operations VA, full time, PHP 30–40k a month. Post it on OnlineJobs.ph and LinkedIn.
+
+> Who from this week is worth a call?
+
+Any assistant that speaks MCP works the same way; [connect](docs/connect.mdx) has the steps for each.
+
+## Run it
+
+`DATABASE_URL` is the only setting. With a Postgres you already have:
+
+```bash
+docker run -d -p 3000:3000 -e DATABASE_URL="postgresql://…" ghcr.io/shifulaboratories/recruited:latest
+```
+
+Open port 3000 and the setup screen makes your account, using a setup code the container prints to its log. `docker compose up -d` brings its own Postgres, and `railway.json` deploys it on Railway; both are in the [hosting guide](docs/hosting.md).
+
+<details>
+<summary>From source</summary>
 
 Postgres and Node 22 or later.
 
@@ -41,18 +104,12 @@ npx prisma migrate deploy
 npm run build && npm start
 ```
 
-`DATABASE_URL` is the only setting. Open http://localhost:3000 and the setup screen makes your account; `npm run dev` skips the setup code that `npm start` prints to the terminal.
+Open http://localhost:3000. `npm run dev` skips the setup code that `npm start` prints to the terminal.
 
-## Deploying it
-
-`docker compose up -d` runs the published image (amd64 and arm64) with its own Postgres, and `railway.json` deploys it on Railway with a Postgres beside it. Both are in the [hosting guide](docs/hosting.md). With a Postgres you already have, it's one line:
-
-```bash
-docker run -d -p 3000:3000 -e DATABASE_URL="postgresql://…" ghcr.io/shifulaboratories/recruited:latest
-```
+</details>
 
 ## Working on it
 
-Read [CLAUDE.md](CLAUDE.md) first. The plan and what's next are in [docs/PLAN.md](docs/PLAN.md); the brand is in [brand/BRAND.md](brand/BRAND.md).
+Read [CLAUDE.md](CLAUDE.md) first. The plan is in [docs/PLAN.md](docs/PLAN.md), the brand in [brand/BRAND.md](brand/BRAND.md), and security reports go through [SECURITY.md](SECURITY.md).
 
 License: AGPL-3.0.
