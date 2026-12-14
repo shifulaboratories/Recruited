@@ -218,7 +218,8 @@ export function SectionHead({ title, count, children }: { title: string; count?:
  * say to Claude that fills it (ask), or a plain note when there's nothing to
  * ask (note).
  */
-export function Empty({ icon, title, ask, note, connected }: { icon: IconName; title: string; ask?: string; note?: string; connected?: boolean }) {
+/** An empty screen with its one next step: ask Claude, and where there is one, a way to do it in the app. */
+export function Empty({ icon, title, ask, note, connected, action }: { icon: IconName; title: string; ask?: string; note?: string; connected?: boolean; action?: { href: string; label: string } }) {
   return (
     <div className="card p-8 text-center flex flex-col items-center gap-2">
       <span className="inset grid place-items-center w-10 h-10 text-rt-muted">
@@ -231,6 +232,11 @@ export function Empty({ icon, title, ask, note, connected }: { icon: IconName; t
         </div>
       )}
       {note && <p className="text-rt-muted text-[13px] max-w-md">{note}</p>}
+      {action && (
+        <a href={action.href} className="btn btn-quiet text-xs">
+          {action.label}
+        </a>
+      )}
     </div>
   );
 }

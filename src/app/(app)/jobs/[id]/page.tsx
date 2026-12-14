@@ -14,6 +14,7 @@ import { closeOutJob, DEFAULT_CLOSEOUT } from "@/lib/data/closeout";
 import { ActionForm, AskClaude, CopyButton } from "@/components/forms";
 import { EditableForm } from "@/components/form-editor";
 import { ImportApplicants } from "@/components/import-applicants";
+import { AddApplicant } from "@/components/add-applicant";
 import { Board } from "@/components/board";
 import { StepEditor } from "@/components/step-editor";
 import { Empty, Icon, PageHeader, SectionHead } from "@/components/ui";
@@ -25,8 +26,9 @@ function sourceLabel(source: string) {
   return b ? `${b.name}${variant ? ` · ${variant}` : ""}` : source;
 }
 
-export default async function JobPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function JobPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ add?: string }> }) {
   const { id } = await params;
+  const adding = (await searchParams).add === "1";
   const { person, seat, userId } = await requireSeat();
   if (seat.panelId) redirect("/interviews");
   if (!(await reaches(seat, { jobId: id }))) notFound();
@@ -87,7 +89,13 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           <span className="text-[12px] text-rt-faint hidden sm:inline">Drag a card to move it. Tier order, A first.</span>
         </SectionHead>
         {applications.length === 0 ? (
-          <Empty icon="board" title="Nobody yet" ask={job.listings.length ? "Import last week's applicants from this Indeed export." : `Post the ${job.title} role on LinkedIn.`} connected={connected} />
+          <Empty
+            icon="board"
+            title="Nobody yet"
+            ask={job.listings.length ? "Import last week's applicants from this Indeed export." : `Post the ${job.title} role on LinkedIn.`}
+            connected={connected}
+            action={full ? { href: `/jobs/${job.id}?add=1#add`, label: "Or add someone by hand" } : undefined}
+          />
         ) : (
           <Board
             steps={job.steps}
@@ -110,6 +118,17 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           <summary className="btn btn-quiet text-xs cursor-pointer">Change this job&apos;s stages</summary>
           <div className="card p-4 mt-2">
             <StepEditor jobId={job.id} steps={job.steps} custom={job.customSteps} />
+          </div>
+        </details>
+        )}
+        {full && (
+        <details id="add" className="mt-3 text-sm group" open={adding || undefined}>
+          <summary className="btn btn-quiet text-xs cursor-pointer">Add someone by hand</summary>
+          <div className="card p-4 mt-2">
+            <AddApplicant
+              jobId={job.id}
+              listings={job.listings.map((l) => ({ id: l.id, label: `${boardByKey(l.board)?.name ?? l.board} ${l.variant}: ${l.title}` }))}
+            />
           </div>
         </details>
         )}

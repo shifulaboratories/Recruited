@@ -47,7 +47,13 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
       {applications.length === 0 && query ? (
         <p className="text-rt-muted text-[13.5px]">{q ? `Nobody matches "${q}" with these filters.` : "Nobody matches these filters."}</p>
       ) : applications.length === 0 ? (
-        <Empty icon="people" title="Nobody yet" ask="Import the applicants from this LinkedIn export." connected={connected} />
+        <Empty
+          icon="people"
+          title="Nobody yet"
+          ask="Import the applicants from this LinkedIn export."
+          connected={connected}
+          action={full ? (jobs[0] ? { href: `/jobs/${jobs[0].id}?add=1#add`, label: `Add someone to ${jobs[0].title} by hand` } : { href: "/jobs?new=1", label: "Open your first role" }) : undefined}
+        />
       ) : (
         <>
         <BulkBar canMessage={full} canSend={canSend} templates={templates} canArchive={full} />

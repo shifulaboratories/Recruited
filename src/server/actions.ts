@@ -990,3 +990,26 @@ export async function deleteViewAction(viewId: string) {
   await views.deleteView(person.id, viewId);
   revalidatePath("/applications");
 }
+
+/** Add someone to a job by hand, from the job page: the fields a person checked, and the pasted profile as a note if they kept it. */
+export async function addApplicantAction(jobId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ tool: "add_applicant", jobId });
+  const text = (k: string) => String(form.get(k) ?? "").trim();
+  return attempt(async () => {
+    const pasted = form.get("keep") ? text("pasted").slice(0, 10_000) : "";
+    const a = await applications.addApplicant(userId, {
+      jobId,
+      name: text("name"),
+      email: text("email"),
+      phone: text("phone") || undefined,
+      links: text("links").split(/\s+/).filter(Boolean).slice(0, 10),
+      source: text("source") || "added by hand",
+      listingId: text("listingId") || undefined,
+      note: pasted ? `Pasted when they were added:\n\n${pasted}` : undefined,
+      writtenBy: "app",
+    });
+    revalidatePath(`/jobs/${jobId}`);
+    revalidatePath("/applications");
+    redirect(`/applications/${a.id}`);
+  });
+}
