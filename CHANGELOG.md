@@ -7,6 +7,10 @@ says so.
 
 ## Unreleased
 
+- Compare two or three applicants side by side from the bar on Applicants, answers lined
+  up by question. Print an applicant's packet (details, answers, scorecards, notes) or
+  save it as a PDF from their page.
+
 - Add someone by hand from a role's page: paste their resume or profile and the name,
   email, phone and links fill in. Snooze an applicant off Today and the daily brief until
   a date, from their page or through Claude (`snooze_applicants`). Write @ and a

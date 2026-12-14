@@ -83,6 +83,9 @@ export default async function ApplicationPage({ params, searchParams }: { params
           <Icon name="chevron" size={13} className="rotate-180" />
           {a.job.title}
         </Link>
+        <Link href={`/packet/${a.id}`} className="ml-auto text-[12.5px] text-rt-muted hover:text-rt-foreground" title="Everything on one page, to print or save as a PDF">
+          Print packet
+        </Link>
         {near.position && near.count > 1 && (
           <nav aria-label="Other applicants" className="flex items-center gap-1 text-[12.5px] text-rt-muted">
             <span className="mr-1" title="J and K move between applicants">

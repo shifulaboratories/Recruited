@@ -574,6 +574,37 @@ try {
     await ctx.close();
   });
 
+  await check("Compare shows two ticked applicants side by side, and the packet prints one with its answers", async () => {
+    const ctx = await browser.newContext();
+    const pg = await ctx.newPage();
+    pg.on("console", (m) => {
+      if (m.type() === "error") errors.push(`${pg.url()}: ${m.text()}`);
+    });
+    await pg.goto(`${BASE}/login`);
+    await pg.fill("input[name=email]", email);
+    await pg.fill("input[name=password]", password);
+    await pg.click("button:has-text('Sign in')");
+    await pg.waitForURL("**/jobs");
+    await pg.goto(`${BASE}/applications?all=1`);
+    const boxes = pg.locator("input[data-bulk]");
+    const ids = [await boxes.nth(0).getAttribute("value"), await boxes.nth(1).getAttribute("value")];
+    await boxes.nth(0).check();
+    ok(!(await pg.getByRole("link", { name: "Compare" }).count()), "Compare showed for one");
+    await boxes.nth(1).check();
+    await pg.getByRole("link", { name: "Compare" }).click();
+    await pg.waitForURL("**/applications/compare?ids=**");
+    await pg.getByRole("heading", { name: "Side by side" }).waitFor();
+    const names = await db.application.findMany({ where: { id: { in: ids } }, select: { candidate: { select: { name: true } } } });
+    for (const n of names) ok(await pg.getByRole("link", { name: n.candidate.name, exact: true }).count(), `${n.candidate.name} isn't in the comparison`);
+    await pg.goto(`${BASE}/applications/${ids[0]}`);
+    await pg.getByRole("link", { name: "Print packet" }).click();
+    await pg.waitForURL(`**/packet/${ids[0]}`);
+    await pg.getByRole("button", { name: "Print or save as PDF" }).waitFor();
+    const answer = await db.answer.findFirst({ where: { submission: { applicationId: ids[0] }, NOT: { value: "" } } });
+    if (answer) ok((await pg.textContent("main")).includes(answer.value.split("\n")[0].slice(0, 30)), "the packet is missing an answer");
+    await ctx.close();
+  });
+
   await check("a sign-in renews on use, lapses when idle, and Sign out everywhere else ends the others", async () => {
     const signIn = async () => {
       const ctx = await browser.newContext();

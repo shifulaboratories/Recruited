@@ -189,3 +189,11 @@ details > summary::-webkit-details-marker { display: none; }
   .rise, .draw { animation: none; }
   .card-link:hover, .btn:active { transform: none; }
 }
+
+/* The applicant packet and anything else meant for paper. */
+@media print {
+  .no-print { display: none !important; }
+  .card { box-shadow: none !important; border: 1px solid #ddd; break-inside: avoid; }
+  body { background: #fff !important; }
+  .chip, .seg, [style*="--tone"] { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
