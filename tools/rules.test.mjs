@@ -1,7 +1,7 @@
 // The pure rules, no database. Run with `npm run check` (Node 22.18+ loads the .ts directly).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { classifyOrigin, readTelemetry, styleSignals, styleLabel, EMPTY_TELEMETRY } from "../src/lib/provenance.ts";
+import { classifyOrigin, readTelemetry, styleSignals, styleLabel, timeOnAnswer, EMPTY_TELEMETRY } from "../src/lib/provenance.ts";
 import { renderListing, toPlain, toHtml, lintListing, boardByKey, BOARDS } from "../src/lib/boards.ts";
 import { QuestionsSchema, failedKnockouts, validateAnswer, readQuestions } from "../src/lib/forms.ts";
 import { mailtoLink, KIND_GUIDANCE, MESSAGE_KINDS, renderReceipt, DEFAULT_RECEIPT_BODY, DEFAULT_RECEIPT_SUBJECT } from "../src/lib/messages.ts";
@@ -72,6 +72,16 @@ test("style signals stay quiet on plain writing and say 'likely' when they fire"
   assert.ok(gen.score >= 0.5, `score ${gen.score}`);
   assert.equal(styleLabel(gen.score), "Likely written with AI");
   assert.match(styleLabel(0.3), /signs/);
+});
+
+test("time on a work sample reads as time in the box, and is absent without a recording", () => {
+  assert.equal(timeOnAnswer({}), null);
+  assert.equal(timeOnAnswer(null), null);
+  const t = timeOnAnswer({ focusMs: 34 * 60_000, typingMs: 22 * 60_000, awayCount: 3, awayMs: 8 * 60_000 });
+  assert.equal(t.inFieldMs, 34 * 60_000);
+  assert.equal(t.summary, "34 minutes in the answer box, 22 minutes of it typing. Left the page 3 times (8 minutes away).");
+  assert.equal(timeOnAnswer({ focusMs: 45_000 }).summary, "45 seconds in the answer box.");
+  assert.doesNotMatch(t.summary, /cheat|fake|proof/i);
 });
 
 test("markdown renders to each board's format with the apply link", () => {

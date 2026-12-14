@@ -22,6 +22,10 @@ From those counts, each answer gets one origin:
 
 And sometimes a flag: pasted right after coming back to the page, pasted and then barely edited, or typed faster than a person.
 
+## Time on a work sample
+
+A work-sample answer also shows how long the applicant spent in its answer box, how much of that was typing, and how often and how long they left the page while on it. It's on the applicant's page under the answer, and `get_application` returns it as `timeSpent`. It counts the box only: reading the brief, or drafting in another app and pasting, doesn't show up as time. A long deliverable written in a few minutes is worth a question; it isn't an answer.
+
 ## Style: a weak hint
 
 Separately, each answer gets a style label from features common in generated writing: stock phrases, markdown in a form field, sentences that barely vary in length. The label always says "likely": **Likely written with AI**, **Some signs of AI writing**, or **No signs of AI writing**. It misfires on people writing in a second language and on people who use grammar tools. Treat it as a reason to read more closely, nothing more.

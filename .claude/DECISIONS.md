@@ -753,6 +753,15 @@ in a row passed afterwards.
 list_team's description gained one sentence (who has two-factor, and that no tool
 changes it). The eval wasn't run; it needs an API key this session doesn't have.
 
+## 2026-12-14 — Time on a work sample
+
+Work-sample answers now carry `timeSpent` from the recorder's existing counts (focusMs,
+typingMs, awayCount, awayMs); no schema change. It is time with the answer box in focus,
+not time on the task: reading the brief, or drafting in another app and pasting, doesn't
+count, so the copy says "in the answer box" and the tool description says to read it as
+context. Shown for `task` questions only, by the form's current question type; a question
+since removed from the form shows no time. The eval wasn't run (no API key here).
+
 ## 2026-12-14: Message templates (roadmap item 24)
 
 A `MessageTemplate` row per saved wording, keyed by name in the workspace. Its
