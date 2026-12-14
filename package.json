@@ -26,7 +26,7 @@
     "@types/react": "^19.1.6",
     "@types/react-dom": "^19.1.5",
     "jiti": "^2.7.0",
-    "next": "^15.3.2",
+    "next": "^16.5.1",
     "nodemailer": "~10.3.1",
     "postcss": "^8.5.4",
     "prisma": "^6.19.3",
@@ -40,7 +40,7 @@
   "description": "An applicant tracking system you run from a conversation: listings for every board, forms that know how an answer was written, and Claude over MCP.",
   "devDependencies": {
     "@axe-core/playwright": "^4.10.2",
-    "@next/eslint-plugin-next": "^15.5.29",
+    "@next/eslint-plugin-next": "^16.5.1",
     "eslint": "^9.39.5",
     "eslint-plugin-react-hooks": "^5.2.0",
     "playwright": "1.63.0",

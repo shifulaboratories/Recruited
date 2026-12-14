@@ -118,6 +118,8 @@ says so.
   on one of them; the second is told they've already applied. A double tap on Send no
   longer tells someone they've already applied when the first tap lands a moment
   earlier. The load test found both.
+- Runs on Next.js 16, which builds with Turbopack. Nothing changes for you; an upgrade
+  is the usual pull or redeploy.
 
 ## 0.2.0 — 4 December 2026
 
