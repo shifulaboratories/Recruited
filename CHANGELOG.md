@@ -7,6 +7,11 @@ says so.
 
 ## Unreleased
 
+- On a phone, a role's pipeline stacks its stages into one list, and the header gains
+  Find and the theme switch. The stage and snooze menus on an applicant's page no longer
+  clip their text. Undo stays up while you hover or tab to it, and the keys list hands
+  focus back when it closes.
+
 - Compare two or three applicants side by side from the bar on Applicants, answers lined
   up by question. Print an applicant's packet (details, answers, scorecards, notes) or
   save it as a PDF from their page.

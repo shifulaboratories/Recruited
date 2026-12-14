@@ -172,7 +172,7 @@ export function FormEditor({
         <label className="text-[12.5px] text-rt-muted inline-flex items-center gap-2">
           Add
           <select
-            className="field h-8 py-0 text-[13px] w-auto"
+            className="field field-sm w-auto"
             value=""
             onChange={(e) => {
               if (e.target.value) add(e.target.value as QuestionType);

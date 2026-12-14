@@ -6,6 +6,7 @@ import { moveStage, restoreTierAction, setTier, snoozeAction } from "@/server/ac
 import { When } from "@/components/forms";
 import { STAGE_TONE, tierTone } from "@/components/provenance";
 import { useUndo } from "@/components/undo";
+import { useFocusReturn } from "@/components/focus-return";
 import type { Step } from "@/lib/steps";
 
 const TIER_LIST: Tier[] = ["A", "B", "C"];
@@ -56,6 +57,8 @@ export function DecisionBar({
   const current = steps.find((s) => s.id === stepId);
   const stageBox = useRef<HTMLSelectElement>(null);
   const [help, setHelp] = useState(false);
+  const helpBox = useRef<HTMLDivElement>(null);
+  useFocusReturn(help, helpBox);
   const pickRef = useRef<(t: Tier) => void>(() => {});
 
   function move(to: Step) {
@@ -134,7 +137,7 @@ export function DecisionBar({
         <span className="dot" style={{ ["--tone" as string]: current ? STAGE_TONE[current.stage] : undefined }} aria-hidden="true" />
         <select
           ref={stageBox}
-          className="field h-8 py-0 text-[13px] w-auto"
+          className="field field-sm w-auto"
           aria-label="Move to stage"
           value={stepId}
           disabled={pending}
@@ -159,7 +162,7 @@ export function DecisionBar({
         </span>
       ) : (
         <select
-          className="field h-8 py-0 text-[12.5px] w-auto text-rt-muted"
+          className="field field-sm w-auto text-rt-muted"
           aria-label="Snooze: keep them off Today for a while"
           title="Keep them off Today and the brief until then. Nothing changes otherwise, and nobody is told."
           value=""
@@ -191,7 +194,7 @@ export function DecisionBar({
         </button>
       </nav>
       {help && (
-        <div role="dialog" aria-label="Keyboard shortcuts" className="card absolute right-2 top-full mt-2 w-72 p-4 shadow-[var(--rt-shadow-raised)] text-[13px]">
+        <div ref={helpBox} tabIndex={-1} role="dialog" aria-label="Keyboard shortcuts" className="card absolute right-2 top-full mt-2 w-72 p-4 shadow-[var(--rt-shadow-raised)] text-[13px] outline-none">
           <dl className="space-y-1.5">
             {KEYS.map(([k, what]) => (
               <div key={k} className="flex items-center gap-3">

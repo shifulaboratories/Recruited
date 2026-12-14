@@ -540,6 +540,12 @@ try {
     await pg.getByRole("dialog", { name: "Keyboard shortcuts" }).waitFor();
     await pg.keyboard.press("Escape");
     await pg.getByRole("dialog", { name: "Keyboard shortcuts" }).waitFor({ state: "detached" });
+    // Opened from its button, the list takes focus and Esc hands it back to the button.
+    await pg.getByRole("button", { name: "Keyboard shortcuts" }).click();
+    await pg.getByRole("dialog", { name: "Keyboard shortcuts" }).waitFor();
+    await pg.waitForFunction(() => document.activeElement?.getAttribute("role") === "dialog");
+    await pg.keyboard.press("Escape");
+    await pg.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Keyboard shortcuts");
     await ctx.close();
   });
 
