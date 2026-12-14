@@ -24,6 +24,11 @@ import {
   requireTwoFactorAction,
   resetTeammateTwoFactorAction,
   saveReceiptAction,
+  saveBriefEmailAction,
+  addWebhookAction,
+  updateWebhookAction,
+  removeWebhookAction,
+  testWebhookAction,
   saveTemplateAction,
   deleteTemplateAction,
   addStarterTemplatesAction,
@@ -38,7 +43,9 @@ import { MAX_RETENTION_MONTHS, privacyNotice } from "@/lib/privacy";
 import { addressWarning, publicAddress, spamCheckStatus } from "@/lib/data/settings";
 import { hasSample } from "@/lib/data/sample";
 import { ALERT_AT, instanceHealth, latestRelease } from "@/lib/data/system";
-import { ActionForm, ConnectionUrl, LocalTime } from "@/components/forms";
+import { ActionForm, ConnectionUrl, LocalTime, TimeZoneField } from "@/components/forms";
+import { getBriefEmail } from "@/lib/data/brief-mail";
+import { EVENT_LABEL, EVENTS, listWebhooks } from "@/lib/data/notify";
 import { RestoreBackup } from "@/components/restore-backup";
 import { RenewRecoveryCodes, TwoFactorConfirm } from "@/components/two-factor";
 import { pendingTwoFactor, twoFactorStatus } from "@/lib/data/two-factor";
@@ -253,10 +260,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   }
 
   async function MailboxTab() {
-    const mail = await getMailbox(userId);
+    const [mail, hooks] = await Promise.all([getMailbox(userId), listWebhooks(userId)]);
     // Never prefill the address made before the setup screen existed.
     const realEmail = user.email.endsWith("@localhost") ? "" : user.email;
     return (
+      <div className="space-y-6">
           <section className="card p-5 space-y-4">
             <div>
               <h2 className="h-section mb-1">Your mailbox</h2>
@@ -337,6 +345,54 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               </>
             )}
           </section>
+          <section className="card p-5 space-y-4" aria-labelledby="webhooks">
+            <div>
+              <h2 id="webhooks" className="h-section mb-1">Slack and webhooks</h2>
+              <p className="text-[12.5px] text-rt-muted">
+                Post a line to a Slack channel, or JSON to any https address, when something happens. It carries the applicant&apos;s name, the job, the
+                stage or tier and a link into Recruited, never an email address, a phone number or an answer. For Slack, make an incoming webhook in your
+                Slack workspace and paste its URL. A JSON hook is signed: X-Recruited-Signature is sha256= and the HMAC of the body with the hook&apos;s secret.
+              </p>
+            </div>
+            {hooks.length > 0 && (
+              <ul className="divide-y divide-rt-border">
+                {hooks.map((h) => (
+                  <li key={h.id} className="py-2.5 space-y-2">
+                    <div className="flex flex-wrap items-baseline gap-x-3">
+                      <span className="font-medium break-all">{h.kind === "slack" ? "Slack" : "JSON"}: {h.url.replace(/^https:\/\//, "").slice(0, 48)}…</span>
+                      <span className={`text-xs ${h.lastError ? "text-rt-destructive" : "text-rt-faint"}`}>
+                        {h.lastAt ? (h.lastError ? `Last try failed: ${h.lastError}` : `Last sent, answered ${h.lastStatus}`) : "Nothing sent yet"}
+                      </span>
+                    </div>
+                    <details className="text-sm">
+                      <summary className="btn btn-quiet text-xs cursor-pointer">Events, test or remove</summary>
+                      <ActionForm action={updateWebhookAction.bind(null, h.id)} submit="Save events" className="pt-3">
+                        <WebhookEvents chosen={h.events} />
+                      </ActionForm>
+                      {h.secret && <p className="pt-3 text-[12.5px] text-rt-faint break-all">Secret: <code>{h.secret}</code></p>}
+                      <ActionForm action={testWebhookAction.bind(null, h.id)} submit="Send a test" className="pt-3">
+                        {null}
+                      </ActionForm>
+                      <form action={removeWebhookAction.bind(null, h.id)} className="pt-3">
+                        <button className="btn btn-quiet text-xs">Remove this hook</button>
+                      </form>
+                    </details>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <details className="text-sm">
+              <summary className="btn text-xs cursor-pointer">Add a hook</summary>
+              <ActionForm action={addWebhookAction} submit="Add" className="pt-3">
+                <label className="block space-y-1">
+                  <span className="text-rt-muted">URL</span>
+                  <input className="field" name="url" type="url" placeholder="https://hooks.slack.com/services/…" required autoComplete="off" />
+                </label>
+                <WebhookEvents chosen={["applied", "a_tier", "hired"]} />
+              </ActionForm>
+            </details>
+          </section>
+      </div>
     );
   }
 
@@ -427,9 +483,44 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   }
 
   async function AccountTab() {
-    const [sessions, twoFactor, pending] = await Promise.all([listSessions(person.id, await currentSessionHash()), twoFactorStatus(person.id), pendingTwoFactor(person.id)]);
+    const [sessions, twoFactor, pending, briefMail, mail] = await Promise.all([
+      listSessions(person.id, await currentSessionHash()),
+      twoFactorStatus(person.id),
+      pendingTwoFactor(person.id),
+      getBriefEmail(person.id),
+      getMailbox(userId),
+    ]);
     return (
       <div className="space-y-6">
+          <section className="card p-5 space-y-3" aria-labelledby="brief-email">
+            <div>
+              <h2 id="brief-email" className="h-section">The daily brief by email</h2>
+              <p className="text-[12.5px] text-rt-faint">
+                {seat.role === "OWNER" || seat.role === "RECRUITER"
+                  ? "Once a day, to " + briefMail.to + ": who applied, what's waiting for a decision, interviews in the next two days and scorecards still owed."
+                  : "Once a day, to " + briefMail.to + ": your interviews in the next two days and the ones still waiting for a scorecard."}{" "}
+                A day with nothing in it sends nothing.
+                {mail.connected ? "" : " It goes out through the workspace's mailbox, and none is connected yet, so nothing is sent until the owner connects one."}
+              </p>
+            </div>
+            <ActionForm action={saveBriefEmailAction} submit="Save">
+              <label className="flex items-center gap-2 text-[13px]">
+                <input type="checkbox" name="on" defaultChecked={briefMail.on} /> Email me the brief
+              </label>
+              <label className="block space-y-1 max-w-[200px]">
+                <span className="text-rt-muted">At</span>
+                <select className="field" name="hour" defaultValue={briefMail.hour}>
+                  {Array.from({ length: 24 }, (_, h) => (
+                    <option key={h} value={h}>
+                      {`${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? "AM" : "PM"}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <TimeZoneField name="timeZone" saved={briefMail.timeZone === "UTC" ? "" : briefMail.timeZone} />
+              <p className="text-[12.5px] text-rt-faint">In your time zone, which this browser gives when you save{briefMail.on ? ` (now ${briefMail.timeZone})` : ""}.</p>
+            </ActionForm>
+          </section>
           <section className="card p-5 space-y-3" aria-labelledby="two-factor">
             <div>
               <h2 id="two-factor" className="h-section">Two-factor sign-in</h2>
@@ -745,6 +836,19 @@ function RoleFields({ jobs, role, jobIds = [] }: { jobs: { id: string; title: st
 }
 
 /** A short name for a browser from its user agent, for the sessions list. A wrong guess is cosmetic. */
+function WebhookEvents({ chosen }: { chosen: string[] }) {
+  return (
+    <fieldset className="space-y-1.5">
+      <legend className="text-rt-muted text-[13px] mb-1">Send when</legend>
+      {EVENTS.map((e) => (
+        <label key={e} className="flex items-center gap-2 text-[13px]">
+          <input type="checkbox" name="events" value={e} defaultChecked={chosen.includes(e)} /> {EVENT_LABEL[e]}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 function browserName(ua: string): string {
   if (!ua) return "A browser";
   const os = /iPhone|iPad/.test(ua) ? "iPhone or iPad" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";

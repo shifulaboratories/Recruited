@@ -84,6 +84,13 @@ export function LocalTime({ iso, withTime = true }: { iso: string; withTime?: bo
 }
 
 /** A datetime-local picker that submits an ISO string with the viewer's offset, so the server stores the moment they meant. */
+/** A hidden field holding the browser's time zone, or the saved one until the browser says. */
+export function TimeZoneField({ name, saved }: { name: string; saved: string }) {
+  const [tz, setTz] = useState(saved);
+  useEffect(() => setTz(Intl.DateTimeFormat().resolvedOptions().timeZone || saved), [saved]);
+  return <input type="hidden" name={name} value={tz} />;
+}
+
 export function DateTimeInput({ name }: { name: string }) {
   const [iso, setIso] = useState("");
   return (

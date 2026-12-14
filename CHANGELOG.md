@@ -7,6 +7,14 @@ says so.
 
 ## Unreleased
 
+- The daily brief can come by email. Under Settings, Account, or with `set_brief_email`,
+  each person picks the hour in their own time zone, and gets what needs them that day
+  from the workspace's mailbox. Hiring managers and interviewers get their own
+  interviews and scorecards. A quiet day sends nothing.
+- Slack and webhooks. The owner can post to a Slack channel, or send signed JSON to any
+  https address, when someone applies, lands in A tier, moves stage, is hired or picks
+  an interview time (`set_webhooks`, or Settings, Mailbox). Only names, the job, the
+  stage or tier and a link leave; never contact details or answers.
 - An applicant's page has a History: when they applied, each form, every stage move,
   tier decision, message, note, interview, scorecard, offer and reference, in one list,
   newest first. Ask Claude "what's happened with Ana" and `get_application` with

@@ -56,6 +56,13 @@ model User {
   recoveryCodes        String[]  @default([])
   /// On the owner's account: everyone in the workspace must use two-factor sign-in.
   requireTwoFactor     Boolean   @default(false)
+  /// This person's own choice: the daily brief by email, from the workspace's mailbox, at briefHour in timeZone.
+  briefEmail           Boolean   @default(false)
+  briefHour            Int       @default(8)
+  /// The person's time zone (IANA), from their browser when they saved it. Empty means UTC.
+  timeZone             String    @default("")
+  /// The local date (YYYY-MM-DD) the last brief went out, so one goes a day.
+  briefSentOn          String    @default("")
   createdAt            DateTime  @default(now())
 
   sessions       Session[]
@@ -80,10 +87,11 @@ model User {
   scorecardLinks ScorecardLink[]
   stageChanges   StageChange[]
   templates      MessageTemplate[]
+  webhooks       Webhook[]
   /// Set when this account is a teammate in someone else's workspace.
-  membership     Membership?      @relation("MemberAccount")
+  membership     Membership?       @relation("MemberAccount")
   /// The teammates in this account's workspace.
-  members        Membership[]     @relation("WorkspaceMembers")
+  members        Membership[]      @relation("WorkspaceMembers")
   invites        Invite[]
   toolCalls      ToolCall[]
   challenges     LoginChallenge[]
@@ -858,4 +866,28 @@ model MessageTemplate {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, name])
+}
+
+/// Where the workspace tells another system what happened: a Slack incoming
+/// webhook (kind "slack", a line of text) or any URL taking JSON (kind "json",
+/// signed with secret). Owner-only. It carries an applicant's name, the job and
+/// a link to the app, never their email, phone or answers.
+model Webhook {
+  id         String    @id @default(cuid())
+  userId     String
+  url        String
+  kind       String    @default("json")
+  /// Which events it gets: applied, a_tier, stage, hired, booked. See src/lib/data/notify.ts.
+  events     String[]  @default([])
+  /// For kind "json": the key of the X-Recruited-Signature HMAC.
+  secret     String
+  lastAt     DateTime?
+  /// The HTTP status of the last delivery, or 0 when it didn't connect.
+  lastStatus Int?
+  lastError  String    @default("")
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }

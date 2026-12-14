@@ -60,6 +60,7 @@ export const COVERAGE: Record<Prisma.ModelName, Coverage> = {
   ScorecardLink: "content",
   StageChange: "content",
   MessageTemplate: "content",
+  Webhook: "skipped: a webhook URL is a credential for another system; add it again in Settings",
   ToolCall: "skipped: what one instance's Claude connections did; it names ids that a restore replaces",
 };
 

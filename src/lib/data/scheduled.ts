@@ -3,6 +3,7 @@ import { errorAlert, recordError } from "@/lib/data/system";
 import { retentionSweep } from "@/lib/data/privacy";
 import { retryReceipts, sendReminders } from "@/lib/data/mailbox";
 import { runDueOffsiteBackups } from "@/lib/data/offsite";
+import { sendBriefs } from "@/lib/data/brief-mail";
 
 /**
  * The background loop. Each job records when it last ran in a Setting, and
@@ -25,6 +26,7 @@ export const JOBS = {
   reminders: { every: 15 * MINUTE, run: (now: Date) => sendReminders(now) },
   // Hourly, so each workspace's nightly upload lands within an hour of its time; each runs once a day.
   offsite: { every: 60 * MINUTE, run: (now: Date) => runDueOffsiteBackups(now) },
+  briefs: { every: 15 * MINUTE, run: (now: Date) => sendBriefs(now) },
   prune: {
     every: 24 * 60 * MINUTE,
     // The rate-limit table grows a row per public post; an hour's window is useless after a day.

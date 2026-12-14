@@ -1,6 +1,6 @@
 ---
 title: "Messages"
-description: "6 tools. Everything sent to an applicant starts as a draft a person reads."
+description: "8 tools. Everything sent to an applicant starts as a draft a person reads."
 icon: "envelope"
 ---
 
@@ -97,3 +97,29 @@ The person's own email account, over SMTP, which is how Recruited sends: send_me
 | `receipt_subject` | string |  | The receipt's subject. Empty string for the built-in one. |
 | `receipt_body` | string |  | The receipt's text. Empty string for the built-in one. |
 | `reminders` | boolean |  | true to remind applicants the day before each interview with a time; false to stop. Only when the person asked for it. |
+
+### `set_brief_email`
+
+**Email me the daily brief.** Saves; the same call twice changes nothing more. The owner, recruiters, hiring managers and interviewers can call it.
+
+The connected person's own daily email, sent to their own address from the workspace's mailbox, once a day at the hour they pick in their time zone. Anyone on the team can set their own; it never changes anyone else's. An owner or recruiter gets what daily_brief returns; a hiring manager or interviewer gets their interviews in the next two days and the ones still waiting for a scorecard. A day with nothing in it sends nothing, and it never goes to an applicant. With no arguments it shows the current setting. Ask for the hour and time zone rather than guessing; a time zone is an IANA name such as America/New_York or Asia/Manila. It needs a mailbox connected to the workspace (set_mailbox, the owner's).
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `on` | boolean |  | true to start the email, false to stop it. |
+| `hour` | number |  | The hour to send it, 0 to 23, in time_zone. Defaults to 8. |
+| `time_zone` | string |  | The person's IANA time zone, e.g. Europe/London. |
+
+### `set_webhooks`
+
+**Tell Slack or another system what happens.** Saves; the same call twice changes nothing more. The owner can call it.
+
+Post to a Slack channel (an incoming webhook URL from their Slack workspace) or send JSON to any https address when something happens in hiring. Events: applied (someone applies through an apply link), a_tier (someone is put in A tier, or Claude proposes A), stage (someone moves stage), hired, booked (an applicant picks an interview time). With no arguments it lists the hooks, their events and how the last delivery went. url adds one (events default to applied, a_tier and hired; a hooks.slack.com URL is sent as Slack text, anything else as signed JSON with an X-Recruited-Signature header). webhook_id with events replaces that hook's events; with remove true it deletes it; with test true it sends a test line now and says what the other end answered. What leaves is the applicant's name, the job, the stage or tier and a link into Recruited, never an email, phone, answer or note. Only https to a public address. Ask the person for the URL; never make one up.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `url` | string |  | To add a hook: the https URL, e.g. a Slack incoming webhook. |
+| `events` | array of one of `applied`, `a_tier`, `stage`, `hired`, `booked` |  | Which events it gets. |
+| `webhook_id` | string |  | An existing hook, to change, test or remove. |
+| `test` | boolean |  | true sends a test line to webhook_id now. |
+| `remove` | boolean |  | true deletes webhook_id. |

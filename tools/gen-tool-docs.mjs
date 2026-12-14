@@ -66,7 +66,7 @@ const AREAS = [
     icon: "envelope",
     intro:
       "Everything sent to an applicant starts as a draft a person reads. Mail goes from your own mailbox when you connect one, and only when you say send.",
-    tools: ["prep_message", "save_message", "draft_messages", "save_message_template", "send_message", "set_mailbox"],
+    tools: ["prep_message", "save_message", "draft_messages", "save_message_template", "send_message", "set_mailbox", "set_brief_email", "set_webhooks"],
   },
   {
     slug: "privacy",

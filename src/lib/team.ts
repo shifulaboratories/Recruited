@@ -63,8 +63,9 @@ export const SCOPED_TOOLS: Record<"HIRING_MANAGER" | "INTERVIEWER", readonly str
     "record_scorecard",
     "list_team",
     "get_password_reset_link",
+    "set_brief_email",
   ],
-  INTERVIEWER: ["list_interviews", "get_application", "read_upload", "record_scorecard", "list_team", "get_password_reset_link"],
+  INTERVIEWER: ["list_interviews", "get_application", "read_upload", "record_scorecard", "list_team", "get_password_reset_link", "set_brief_email"],
 };
 
 export const OWNER_TOOLS: readonly string[] = [
@@ -72,6 +73,7 @@ export const OWNER_TOOLS: readonly string[] = [
   "update_teammate",
   "update_company",
   "set_mailbox",
+  "set_webhooks",
   "delete_applicant_data",
   "set_spam_check",
   "instance_health",
