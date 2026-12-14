@@ -784,7 +784,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
         ))}
         <ActionForm action={addNote} submit="Add note">
           <input type="hidden" name="applicationId" value={a.id} />
-          <textarea className="field min-h-20" name="body" placeholder="A call summary, a reference, why you moved them." />
+          <textarea id="new-note" className="field min-h-20" name="body" placeholder="A call summary, a reference, why you moved them. (N)" aria-label="New note" />
         </ActionForm>
       </section>
 

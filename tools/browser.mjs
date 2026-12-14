@@ -24,7 +24,8 @@
  *     from the dialog, and its apply page shows both; a role starts from a starter;
  *     Jobs shows the report;
  *   - Cmd+K opens a job or an applicant from what's typed, and the theme sticks;
- *   - Applicants filters, comes back to the last filter, and saves a filter as a view.
+ *   - Applicants filters, comes back to the last filter, and saves a filter as a view;
+ *   - the bulk bar's tier and archive undo, and an applicant's page answers 2 and ?.
  *
  * Everything it makes is deleted in `finally`.
  */
@@ -492,6 +493,53 @@ try {
     await pg.getByRole("button", { name: "Remove the view Fresh ones" }).click();
     await pg.getByRole("link", { name: "Fresh ones" }).waitFor({ state: "detached" });
     await pg.getByRole("button", { name: "Clear" }).click();
+    await ctx.close();
+  });
+
+  await check("the bulk bar sets a tier and archives, each with an Undo, and 2 and ? work on an applicant's page", async () => {
+    const ctx = await browser.newContext();
+    const pg = await ctx.newPage();
+    pg.on("console", (m) => {
+      if (m.type() === "error") errors.push(`${pg.url()}: ${m.text()}`);
+    });
+    await pg.goto(`${BASE}/login`);
+    await pg.fill("input[name=email]", email);
+    await pg.fill("input[name=password]", password);
+    await pg.click("button:has-text('Sign in')");
+    await pg.waitForURL("**/jobs");
+    await pg.goto(`${BASE}/applications?all=1`);
+    const boxes = pg.locator("input[data-bulk]");
+    const ids = [await boxes.nth(0).getAttribute("value"), await boxes.nth(1).getAttribute("value")];
+    const before = await db.application.findMany({ where: { id: { in: ids } }, select: { id: true, tier: true } });
+    await boxes.nth(0).check();
+    await boxes.nth(1).check();
+    await pg.getByRole("group", { name: "Set their tier" }).getByRole("button", { name: "C" }).click();
+    await pg.getByRole("button", { name: "Undo" }).waitFor();
+    ok((await db.application.count({ where: { id: { in: ids }, tier: "C" } })) === 2, "the bulk tier didn't set both");
+    await pg.getByRole("button", { name: "Undo" }).click();
+    await pg.getByRole("button", { name: "Undo" }).waitFor({ state: "detached" });
+    const after = await db.application.findMany({ where: { id: { in: ids } }, select: { id: true, tier: true } });
+    ok(after.every((x) => x.tier === before.find((b) => b.id === x.id).tier), "Undo didn't put the tiers back");
+    await pg.reload();
+    await pg.locator(`input[data-bulk][value="${ids[0]}"]`).check();
+    await pg.getByRole("button", { name: "Archive" }).click();
+    await pg.getByRole("button", { name: "Undo" }).waitFor();
+    ok((await db.application.findUnique({ where: { id: ids[0] } })).archivedAt, "Archive didn't archive");
+    await pg.getByRole("button", { name: "Undo" }).click();
+    await pg.getByRole("button", { name: "Undo" }).waitFor({ state: "detached" });
+    ok(!(await db.application.findUnique({ where: { id: ids[0] } })).archivedAt, "Undo didn't bring them back");
+    // Keys on one applicant's page.
+    await pg.goto(`${BASE}/applications/${ids[0]}`);
+    await pg.getByRole("group", { name: "Tier" }).waitFor();
+    const was = (await db.application.findUnique({ where: { id: ids[0] } })).tier;
+    await pg.keyboard.press("2");
+    await pg.getByRole("button", { name: "Undo" }).waitFor();
+    ok((await db.application.findUnique({ where: { id: ids[0] } })).tier === (was === "B" ? null : "B"), "2 didn't set tier B");
+    await pg.getByRole("button", { name: "Undo" }).click();
+    await pg.keyboard.press("?");
+    await pg.getByRole("dialog", { name: "Keyboard shortcuts" }).waitFor();
+    await pg.keyboard.press("Escape");
+    await pg.getByRole("dialog", { name: "Keyboard shortcuts" }).waitFor({ state: "detached" });
     await ctx.close();
   });
 

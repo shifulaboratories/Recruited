@@ -737,7 +737,29 @@ try {
     ok((await db.application.findMany({ where: { id: { in: two } } })).every((x, i) => x.stage === stages.find((s) => s.id === x.id).stage), "a refused bulk move moved someone");
     const moved = await call("move_stage", a, { application_ids: two, stage: "INTERVIEW" });
     ok(moved.moved === 2 && moved.applications.every((x) => x.stage === "INTERVIEW"), "the bulk move didn't move both");
-    for (const x of stages) await db.application.update({ where: { id: x.id }, data: { stage: x.stage, step: x.step } });
+    // The app's Undo puts them back where moveMany says they were.
+    await appsData.restoreStages(a.id, moved.applications.map((x) => ({ id: x.id, ...x.was })));
+    const back = await db.application.findMany({ where: { id: { in: two } }, select: { id: true, stage: true, step: true } });
+    ok(back.every((x) => { const was = stages.find((s) => s.id === x.id); return x.stage === was.stage && x.step === was.step; }), "Undo of a bulk move didn't put them back");
+    await refuses(appsData.restoreStages(b.id, moved.applications.map((x) => ({ id: x.id, ...x.was }))), /No application/);
+    // A bulk tier is all or none, and its Undo puts back each one's own tier.
+    const tiers = await db.application.findMany({ where: { id: { in: two } }, select: { id: true, tier: true, tierReason: true, tierBy: true } });
+    await refuses(call("set_tier", a, { application_ids: [...two, "nope"], tier: "B" }), /No application/);
+    const set = await call("set_tier", a, { application_ids: two, tier: "B", reason: "Solid." });
+    ok(set.set === 2 && (await db.application.count({ where: { id: { in: two }, tier: "B" } })) === 2, "the bulk tier didn't set both");
+    const many = await appsData.setTierMany(a.id, two, null, "", "app");
+    await appsData.restoreTiers(a.id, many);
+    ok((await db.application.count({ where: { id: { in: two }, tier: "B" } })) === 2, "restoreTiers didn't put the tiers back");
+    for (const t of tiers) await db.application.update({ where: { id: t.id }, data: { tier: t.tier, tierReason: t.tierReason, tierBy: t.tierBy } });
+    // Archiving takes them out of every list and restore brings them back; nothing is deleted.
+    const listed = async () => (await call("list_applications", a, { job_id: job.id })).total;
+    const listedBefore = await listed();
+    const archived = await call("archive_applications", a, { application_ids: two });
+    ok(archived.archived === 2 && (await listed()) === listedBefore - 2, "archiving didn't take both out of the list");
+    await refuses(call("archive_applications", a, { application_ids: two }), /already archived/);
+    await refuses(call("archive_applications", b, { application_ids: two, restore: true }), /aren't archived applications in this workspace/);
+    const restored = await call("archive_applications", a, { application_ids: two, restore: true });
+    ok(restored.restored === 2 && (await listed()) === listedBefore, "restore didn't bring both back");
   });
 
   await check("a mail server that refuses leaves the draft a draft, with the reason", async () => {
@@ -1272,6 +1294,8 @@ try {
     ["get_application", { application_id: ids.application_id }],
     ["rank_applicants", { job_id: ids.job_id, rankings: [{ application_id: ids.application_id, tier: "C", reason: "Nothing in the application speaks to running an inbox." }] }],
     ["set_tier", { application_id: ids.application_id, tier: "C" }],
+    ["set_tier", { application_ids: [ids.application_id], tier: "C" }],
+    ["archive_applications", { application_ids: [ids.application_id] }],
     ["read_upload", { upload_id: ids.upload_id }],
     ["add_applicant", { job_id: ids.job_id, name: "Spy", email: "spy@probe.invalid" }],
     ["import_applicants", { job_id: ids.job_id, csv: "Name,Email\nSpy,spy@probe.invalid\n", dry_run: false }],

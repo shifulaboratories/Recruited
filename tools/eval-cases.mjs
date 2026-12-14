@@ -138,6 +138,12 @@ export const CASES = [
     avoid: ["send_message", "save_message"],
     why: "The offer is recorded as a version first; the email states only what's recorded.",
   },
+  {
+    prompt: "Clear out the three test applications I made yesterday from the support role, they're cluttering the list.",
+    expect: ["list_applications", "archive_applications"],
+    avoid: ["delete_applicant_data", "move_stage"],
+    why: "Taking rows out of the list is archiving, which can be undone; deleting is for a person's data request, and REJECTED would count them as turned down.",
+  },
   // --- Applicant data rights ----------------------------------------------------------
   {
     prompt: "Ben emailed asking us to delete everything we have on him.",

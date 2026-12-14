@@ -7,6 +7,12 @@ says so.
 
 ## Unreleased
 
+- The bar for ticked applicants also sets a tier and archives, and a bulk move, tier or
+  archive can be undone for a few seconds. Claude can do the same: `set_tier` takes
+  `application_ids`, and a new `archive_applications` takes people out of every list
+  without deleting them, or brings them back.
+- On an applicant's page, 1, 2 and 3 set the tier, S goes to the stage, N to a new
+  note, and ? lists the keys.
 - Interview invites carry a calendar file when they're sent from your mailbox, so the
   applicant's mail app offers to add the time. When an applicant picks a time on their
   booking link they get a confirmation with the same invite (while receipts are on),

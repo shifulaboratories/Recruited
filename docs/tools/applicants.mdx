@@ -1,6 +1,6 @@
 ---
 title: "Applicants"
-description: "11 tools. Everyone who applied, with their answers and how each written answer arrived."
+description: "12 tools. Everyone who applied, with their answers and how each written answer arrived."
 icon: "users"
 ---
 
@@ -73,11 +73,12 @@ Propose a tier (A, B or C) for applicants of one job, strongest first; the order
 
 **Set a tier.** Saves; the same call twice changes nothing more. The owner, recruiters and hiring managers can call it.
 
-Decide an applicant's tier, ONLY when the person tells you to ('make Ana an A', 'accept your ranking for the top three'). This is their decision, not a proposal; to propose, use rank_applicants. Pass tier null to clear a decision, which leaves your proposal as the working tier.
+Decide an applicant's tier, ONLY when the person tells you to ('make Ana an A', 'accept your ranking for the top three'). This is their decision, not a proposal; to propose, use rank_applicants. Pass tier null to clear a decision, which leaves your proposal as the working tier. For several people with the same tier ('make all three of them B'), give application_ids instead of application_id: all of them change or none do.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `application_id` | string | yes | The application's id. |
+| `application_id` | string |  | The application's id. |
+| `application_ids` | array of string |  | Several applications' ids, up to 200, instead of application_id. |
 | `tier` | `A`, `B`, `C`, `null` | yes | A, B, C, or null to clear. |
 | `reason` | string |  | Their reason, in their words if they gave one. |
 
@@ -93,6 +94,17 @@ Move an application to another stage: NEW, SCREEN, INTERVIEW, OFFER, HIRED or RE
 | `application_ids` | array of string |  | Several applications' ids, up to 200, instead of application_id. |
 | `stage` | `NEW`, `SCREEN`, `INTERVIEW`, `OFFER`, `HIRED`, `REJECTED` |  | The new stage. Leave out when you give step. |
 | `step` | string |  | One of the job's own steps, by name or id. Use when the person names a step rather than a stage. |
+
+### `archive_applications`
+
+**Archive applicants.** Saves; the same call twice changes nothing more. The owner and recruiters can call it.
+
+Take applications out of every list and count without deleting anything: a duplicate, a test entry, spam, someone who applied to the wrong role. To turn someone down, move them to REJECTED instead; that's a decision, and the status page and reports count it. Archiving is reversible: restore true brings them back exactly as they were. This is not a data deletion; when someone asks for their data to be removed, use delete_applicant_data.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `application_ids` | array of string | yes | The applications' ids, up to 200. |
+| `restore` | boolean |  | true brings archived applications back instead. |
 
 ### `add_note`
 

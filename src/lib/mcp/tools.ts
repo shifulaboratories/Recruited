@@ -616,19 +616,28 @@ export const TOOLS: McpTool[] = [
     title: "Set a tier",
     description:
       "Decide an applicant's tier, ONLY when the person tells you to ('make Ana an A', 'accept your ranking for the top three'). This is their decision, not a proposal; to propose, use rank_applicants. " +
-      "Pass tier null to clear a decision, which leaves your proposal as the working tier.",
+      "Pass tier null to clear a decision, which leaves your proposal as the working tier. " +
+      "For several people with the same tier ('make all three of them B'), give application_ids instead of application_id: all of them change or none do.",
     inputSchema: object(
       {
         application_id: str("The application's id."),
+        application_ids: { type: "array", items: { type: "string" }, description: "Several applications' ids, up to 200, instead of application_id." },
         tier: { type: ["string", "null"], enum: [...TIER_VALUES, null], description: "A, B, C, or null to clear." },
         reason: str("Their reason, in their words if they gave one."),
       },
-      ["application_id", "tier"],
+      ["tier"],
     ),
     annotations: SET,
     handler: async (args, ctx) => {
       const raw = args.tier;
+      if (raw === undefined) throw new UserError("tier is required: A, B, C, or null to clear.");
       const tier = raw === null ? null : (String(raw).toUpperCase() as Tier);
+      const many = list(args, "application_ids");
+      if (many) {
+        if (s(args, "application_id")) throw new UserError("Give application_id or application_ids, not both.");
+        const set = await applications.setTierMany(ctx.userId, many, tier, s(args, "reason") ?? "", "mcp");
+        return { set: set.length, tier, applications: set.map((x) => ({ id: x.id, name: x.name, was: x.was.tier })) };
+      }
       const a = await applications.setTier(ctx.userId, need(args, "application_id"), tier, s(args, "reason") ?? "", "mcp");
       return { id: a.id, tier: a.tier, proposedTier: a.proposedTier };
     },
@@ -915,7 +924,29 @@ export const TOOLS: McpTool[] = [
       const a = await applications.moveStage(ctx.userId, need(args, "application_id"), s(args, "stage") as Stage | undefined, s(args, "step"));
       return { id: a.id, stage: a.stage, step: a.stepLabel };
     },
+  },  {
+    name: "archive_applications",
+    title: "Archive applicants",
+    description:
+      "Take applications out of every list and count without deleting anything: a duplicate, a test entry, spam, someone who applied to the wrong role. " +
+      "To turn someone down, move them to REJECTED instead; that's a decision, and the status page and reports count it. Archiving is reversible: restore true brings them back exactly as they were. " +
+      "This is not a data deletion; when someone asks for their data to be removed, use delete_applicant_data.",
+    inputSchema: object(
+      {
+        application_ids: { type: "array", items: { type: "string" }, description: "The applications' ids, up to 200." },
+        restore: bool("true brings archived applications back instead."),
+      },
+      ["application_ids"],
+    ),
+    annotations: SET,
+    handler: async (args, ctx) => {
+      const ids = list(args, "application_ids") ?? [];
+      const restore = args.restore === true;
+      const done = await applications.archiveMany(ctx.userId, ids, restore);
+      return { [restore ? "restored" : "archived"]: done.length, applications: done.map((d) => ({ id: d.id, name: d.name })) };
+    },
   },
+
   {
     name: "add_note",
     title: "Add a note",
@@ -1152,7 +1183,7 @@ export const TOOLS: McpTool[] = [
     title: "Delete everything held about one applicant",
     description:
       "PERMANENT. Deletes one person and everything about them in this workspace: every application (archived ones too), answers, files, messages, notes, interviews, scorecards, offers and references. There is no undo and no archive. " +
-      "Reach for it when an applicant asks to be deleted, or the person says to remove someone's data. To take someone out of a list without deleting them, archive the application instead. " +
+      "Reach for it when an applicant asks to be deleted, or the person says to remove someone's data. To take someone out of a list without deleting them, use archive_applications instead. " +
       "dry_run defaults to true and only says what would go. Show the person that list, get a plain yes for this person, then call again with dry_run false. Find them by application_id or by email.",
     inputSchema: object({
       application_id: str("Any of their applications' ids."),

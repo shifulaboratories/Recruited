@@ -50,7 +50,7 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
         <Empty icon="people" title="Nobody yet" ask="Import the applicants from this LinkedIn export." connected={connected} />
       ) : (
         <>
-        <BulkBar canMessage={full} canSend={canSend} templates={templates} />
+        <BulkBar canMessage={full} canSend={canSend} templates={templates} canArchive={full} />
         <ul className="card divide-y divide-rt-border overflow-hidden">
           {applications.map((a, i) => (
             <li key={a.id} className="rise flex items-center" style={{ ["--i" as string]: Math.min(i, 12) }}>
