@@ -22,7 +22,8 @@
  *     Settings tab renders without a console error;
  *   - without Claude, a role made with pay gets a form from the editor and a listing
  *     from the dialog, and its apply page shows both; a role starts from a starter;
- *     Jobs shows the report.
+ *     Jobs shows the report;
+ *   - Cmd+K opens a job or an applicant from what's typed, and the theme sticks.
  *
  * Everything it makes is deleted in `finally`.
  */
@@ -401,6 +402,46 @@ try {
     await pg.getByRole("button", { name: "Undo" }).waitFor({ state: "detached" });
     const back = await db.application.findUnique({ where: { id: app.id } });
     ok(back.stage === app.stage, `Undo left them in ${back.stage}`);
+    await ctx.close();
+  });
+
+  await check("Cmd+K finds an applicant and a job and opens them, Esc closes it, and the theme choice survives a reload", async () => {
+    const ctx = await browser.newContext();
+    const pg = await ctx.newPage();
+    pg.on("console", (m) => {
+      if (m.type() === "error") errors.push(`${pg.url()}: ${m.text()}`);
+    });
+    await pg.goto(`${BASE}/login`);
+    await pg.fill("input[name=email]", email);
+    await pg.fill("input[name=password]", password);
+    await pg.click("button:has-text('Sign in')");
+    await pg.waitForURL("**/jobs");
+    const box = pg.getByRole("combobox", { name: /Find a job/ });
+    await pg.getByRole("button", { name: /Find anything/ }).click();
+    await box.waitFor();
+    await pg.keyboard.press("Escape");
+    await box.waitFor({ state: "detached" });
+    await pg.keyboard.press("ControlOrMeta+k");
+    await box.waitFor();
+    await pg.keyboard.press("Escape");
+    await box.waitFor({ state: "detached" });
+    await pg.keyboard.press("ControlOrMeta+k");
+    const app = await db.application.findFirst({ where: { jobId: job.id }, include: { candidate: true } });
+    await box.fill(app.candidate.name);
+    await pg.getByRole("option", { name: new RegExp(app.candidate.name) }).first().waitFor();
+    await pg.keyboard.press("Enter");
+    await pg.waitForURL(`**/applications/${app.id}`);
+    await pg.keyboard.press("ControlOrMeta+k");
+    await box.fill(job.title.slice(0, 8));
+    // An applicant's row names their job too; the job's own row ends with its status.
+    await pg.getByRole("option", { name: new RegExp(`^${job.title}\\s*(Open|Draft|Closed)$`) }).first().click();
+    await pg.waitForURL(`**/jobs/${job.id}`);
+    await pg.keyboard.press("ControlOrMeta+k");
+    await box.fill("theme: dark");
+    await pg.keyboard.press("Enter");
+    ok((await pg.evaluate(() => document.documentElement.dataset.theme)) === "dark", "Theme: dark didn't set the theme");
+    await pg.reload();
+    ok((await pg.evaluate(() => document.documentElement.dataset.theme)) === "dark", "the theme didn't survive a reload");
     await ctx.close();
   });
 
