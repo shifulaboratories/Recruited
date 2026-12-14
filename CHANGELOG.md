@@ -7,6 +7,8 @@ says so.
 
 ## Unreleased
 
+## 0.3.0 — 14 December 2026
+
 - A voluntary demographics survey for US roles, offered after applying and kept apart
   from the application. Only the owner sees it, and only as counts
   (`demographics_report`), with groups under five hidden.
