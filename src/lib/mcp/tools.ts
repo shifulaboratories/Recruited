@@ -508,6 +508,21 @@ export const TOOLS: McpTool[] = [
     handler: async (args, ctx) => forms.getForm(ctx.userId, need(args, "form_id")),
   },
   {
+    name: "question_bank",
+    title: "Questions you've asked before",
+    description:
+      "Every question from every application and screening form in the workspace, once each, most-used first, with the jobs it was asked on. " +
+      "Reach for it before writing a new form, or when the person says 'use the same questions as last time' or 'the one about time zones': offer what they've asked before, then copy the chosen questions whole (id, type, options, knockout, brief) into set_application_form, create_screening_form or update_form, adjusting only what they ask. " +
+      "search matches words in the wording, help or brief. Reads only.",
+    inputSchema: object({
+      search: str("Words to look for, e.g. 'time zone' or 'portfolio'."),
+      exclude_job_id: str("Leave out questions only this job's forms asked (the job you're writing for)."),
+      limit: num("Up to 200; default 50. The result says the total."),
+    }),
+    annotations: READ,
+    handler: async (args, ctx) => forms.questionBank(ctx.userId, { search: s(args, "search"), excludeJobId: s(args, "exclude_job_id"), limit: n(args, "limit") }),
+  },
+  {
     name: "get_screening_link",
     title: "Get a screening link",
     description:

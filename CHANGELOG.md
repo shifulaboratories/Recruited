@@ -7,6 +7,10 @@ says so.
 
 ## Unreleased
 
+- A question bank: add a question from your other jobs' forms when you edit a form, or
+  ask Claude for the ones you used last time (`question_bank`).
+- Blind review: a stand-in for each name, and no contact details, on Applicants, the
+  board and the applicant page while you rank.
 - After the hire: a hired applicant's page lists what's left (offer accepted, start date,
   welcome sent, job closed, everyone else told), worked out from the record. The brief
   lists recent hires with steps left.

@@ -348,6 +348,23 @@ try {
     for (const j of [old, fresh, third]) await jobsData.archiveJob(a.id, j.id);
   });
 
+  await check("the question bank offers each question asked before once, whole, with where it was used", async () => {
+    const q1 = { id: "tz", label: "Which time zone do you work from?", type: "short_text", required: true };
+    const q2 = { id: "mornings", label: "Can you work US mornings?", type: "yes_no", required: true, knockout: { accept: ["Yes"] } };
+    const j1 = await call("create_job", a, { title: "Bank Probe One" });
+    const j2 = await call("create_job", a, { title: "Bank Probe Two" });
+    await call("set_application_form", a, { job_id: j1.id, questions: [q1, q2] });
+    await call("set_application_form", a, { job_id: j2.id, questions: [{ ...q1, label: "Which time zone do you work from? " }] });
+    const all = await call("question_bank", a, { search: "time zone" });
+    const tz = all.questions.filter((x) => /time zone do you work/.test(x.question.label));
+    ok(tz.length === 1 && tz[0].usedOn === 2 && tz[0].jobs.includes("Bank Probe Two"), `time zone rows: ${JSON.stringify(tz)}`);
+    const m = (await call("question_bank", a, { search: "US mornings" })).questions.find((x) => x.question.id === "mornings");
+    ok(m?.question.knockout?.accept?.[0] === "Yes", "the knockout rule didn't come back whole");
+    ok(!(await call("question_bank", a, { search: "US mornings", exclude_job_id: j1.id })).questions.some((x) => x.question.id === "mornings"), "exclude_job_id kept that job's own question");
+    ok(!(await call("question_bank", b, { search: "time zone do you work" })).questions.length, "another workspace sees the questions");
+    for (const j of [j1, j2]) await jobsData.archiveJob(a.id, j.id);
+  });
+
   await check("the public form refuses an answer set with a required question missing", async () => {
     await refuses(
       publicData.submitApplication(slug, { name: "No Answers", email: `none-${stamp}@probe.invalid`, answers: {}, telemetry: {}, recorded: false, durationMs: 0 }),

@@ -63,3 +63,44 @@ export async function listForms(userId: string, jobId: string, kind?: FormKind) 
   const forms = await db.form.findMany({ where: { userId, jobId: job.id, ...(kind ? { kind } : {}) }, orderBy: { createdAt: "asc" } });
   return forms.map((f) => ({ ...f, questions: readQuestions(f.questions) }));
 }
+
+/**
+ * Every question this workspace has asked, on any job's application or
+ * screening form, once each: the same wording and type count as one question.
+ * Newest wording first among ties; each says how many forms used it and on
+ * which jobs, so a new form can start from what worked. Reads only; the
+ * questions come back whole (knockout rules, options, briefs included) so
+ * they can be copied into another form as they are.
+ */
+export async function questionBank(userId: string, opts: { search?: string; excludeJobId?: string; limit?: number } = {}) {
+  const forms = await db.form.findMany({
+    where: { userId, job: { sample: false, archivedAt: null }, ...(opts.excludeJobId ? { jobId: { not: opts.excludeJobId } } : {}) },
+    orderBy: { updatedAt: "desc" },
+    select: { kind: true, questions: true, job: { select: { title: true } } },
+  });
+  const key = (q: FormQuestion) => `${q.type}|${q.label.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`;
+  const bank = new Map<string, { question: FormQuestion; forms: number; jobs: Set<string>; kinds: Set<string> }>();
+  for (const f of forms)
+    for (const q of readQuestions(f.questions)) {
+      const k = key(q);
+      const row = bank.get(k) ?? { question: q, forms: 0, jobs: new Set<string>(), kinds: new Set<string>() };
+      row.forms++;
+      row.jobs.add(f.job.title);
+      row.kinds.add(f.kind);
+      bank.set(k, row);
+    }
+  const words = (opts.search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  const rows = [...bank.values()]
+    .filter((r) => words.every((w) => `${r.question.label} ${r.question.help} ${r.question.brief ?? ""}`.toLowerCase().includes(w)))
+    .sort((a, b) => b.forms - a.forms);
+  const limit = Math.min(Math.max(1, opts.limit ?? 50), 200);
+  return {
+    total: rows.length,
+    questions: rows.slice(0, limit).map((r) => ({
+      question: r.question,
+      usedOn: r.forms,
+      jobs: [...r.jobs].slice(0, 5),
+      on: [...r.kinds].map((k) => (k === "APPLICATION" ? "application" : "screening")),
+    })),
+  };
+}

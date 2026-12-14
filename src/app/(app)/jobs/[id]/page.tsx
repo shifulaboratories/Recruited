@@ -10,6 +10,8 @@ import { applyPath, listingReport } from "@/lib/data/listings";
 import { listApplications, talentPool } from "@/lib/data/applications";
 import { BOARDS, boardByKey, renderListing, toHtml } from "@/lib/boards";
 import { readQuestions } from "@/lib/forms";
+import { questionBank } from "@/lib/data/forms";
+import { isBlind, maskedName } from "@/lib/blind";
 import { addFromPoolAction, closeOutAction, createListingAction, duplicateJobAction, markListingPosted, setEvergreen, setJobStatus, setListingStatus } from "@/server/actions";
 import { closeOutJob, DEFAULT_CLOSEOUT } from "@/lib/data/closeout";
 import { ActionForm, AskClaude, CopyButton } from "@/components/forms";
@@ -53,6 +55,8 @@ export default async function JobPage({ params, searchParams }: { params: Promis
   const pending = loop?.wouldDraft ?? 0;
   const ask = full ? nextAsk(job.title, job.forms, applications) : null;
   const pool = full && job.status === "OPEN" ? await talentPool(userId, job.id, { limit: 8 }) : null;
+  const blind = await isBlind();
+  const bank = full ? (await questionBank(userId, { excludeJobId: job.id, limit: 100 })).questions.map((q) => q.question) : [];
 
   return (
     <div className="space-y-10">
@@ -124,7 +128,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
             steps={job.steps}
             cards={applications.map((a) => ({
               id: a.id,
-              candidate: a.candidate,
+              candidate: blind ? maskedName(a.id) : a.candidate,
               source: sourceLabel(a.source),
               stage: a.stage,
               stepId: a.stepId,
@@ -394,7 +398,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
                       <span className="chip chip-mono">{f.kind.toLowerCase()}</span>
                     </div>
                   ) : null}
-                  <EditableForm jobId={job.id} formId={f?.id ?? null} questions={questions} canEdit={full}>
+                  <EditableForm jobId={job.id} formId={f?.id ?? null} questions={questions} canEdit={full} bank={bank}>
                     {f ? (
                       <ol className="space-y-2">
                         {questions.map((q, qi) => (

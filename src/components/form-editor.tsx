@@ -48,11 +48,14 @@ export function FormEditor({
   jobId,
   formId,
   initial,
+  bank = [],
   onDone,
 }: {
   jobId: string;
   formId: string | null;
   initial: FormQuestion[];
+  /** Questions asked on other jobs' forms, to add as they are. */
+  bank?: FormQuestion[];
   onDone: () => void;
 }) {
   const [qs, setQs] = useState<FormQuestion[]>(initial);
@@ -86,6 +89,11 @@ export function FormEditor({
         maxSeconds: 90,
       },
     ]);
+  }
+
+  function reuse(q: FormQuestion) {
+    // Kept whole, rules and all; a clashing id is made fresh from the wording at save time.
+    setQs((all) => [...all, { ...q, id: all.some((x) => x.id === q.id) ? "" : q.id }]);
   }
 
   function save() {
@@ -187,6 +195,24 @@ export function FormEditor({
             ))}
           </select>
         </label>
+        {bank.length > 0 && (
+          <select
+            className="field field-sm w-auto max-w-[280px]"
+            value=""
+            onChange={(e) => {
+              const q = bank[Number(e.target.value)];
+              if (e.target.value !== "" && q) reuse(q);
+            }}
+            aria-label="Add a question you've asked before"
+          >
+            <option value="">or one you&apos;ve asked before…</option>
+            {bank.map((q, i) => (
+              <option key={i} value={i} disabled={qs.some((x) => x.label.trim().toLowerCase() === q.label.trim().toLowerCase())}>
+                {q.label.length > 70 ? `${q.label.slice(0, 67)}…` : q.label}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
       <div className="flex items-center gap-3 pt-1">
         <button type="button" className="btn btn-primary" onClick={save} disabled={pending}>
@@ -209,16 +235,18 @@ export function EditableForm({
   formId,
   questions,
   canEdit,
+  bank,
   children,
 }: {
   jobId: string;
   formId: string | null;
   questions: FormQuestion[];
   canEdit: boolean;
+  bank?: FormQuestion[];
   children: React.ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
-  if (editing) return <FormEditor jobId={jobId} formId={formId} initial={questions} onDone={() => setEditing(false)} />;
+  if (editing) return <FormEditor jobId={jobId} formId={formId} initial={questions} bank={bank} onDone={() => setEditing(false)} />;
   return (
     <div className="space-y-3">
       {children}

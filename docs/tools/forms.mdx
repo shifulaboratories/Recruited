@@ -1,6 +1,6 @@
 ---
 title: "Forms"
-description: "5 tools. Each job has one application form, and any number of screening forms sent to a shortlisted applicant on a personal link."
+description: "6 tools. Each job has one application form, and any number of screening forms sent to a shortlisted applicant on a personal link."
 icon: "list-check"
 ---
 
@@ -43,6 +43,18 @@ One form's questions, kind and name.
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `form_id` | string | yes | The form's id. |
+
+### `question_bank`
+
+**Questions you've asked before.** Reads only. The owner and recruiters can call it.
+
+Every question from every application and screening form in the workspace, once each, most-used first, with the jobs it was asked on. Reach for it before writing a new form, or when the person says 'use the same questions as last time' or 'the one about time zones': offer what they've asked before, then copy the chosen questions whole (id, type, options, knockout, brief) into set_application_form, create_screening_form or update_form, adjusting only what they ask. search matches words in the wording, help or brief. Reads only.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `search` | string |  | Words to look for, e.g. 'time zone' or 'portfolio'. |
+| `exclude_job_id` | string |  | Leave out questions only this job's forms asked (the job you're writing for). |
+| `limit` | number |  | Up to 200; default 50. The result says the total. |
 
 ### `update_form`
 
