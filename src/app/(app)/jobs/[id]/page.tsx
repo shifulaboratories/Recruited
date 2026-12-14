@@ -35,11 +35,15 @@ export default async function JobPage({ params, searchParams }: { params: Promis
   if (!(await reaches(seat, { jobId: id }))) notFound();
   // Owners and recruiters run the job; a hiring manager sees it and moves applicants.
   const full = seesEverything(seat.role);
-  const job = await found(getJob(userId, id));
-  const base = await baseUrl();
-  const connected = await isConnected(person.id);
-  const report = await listingReport(userId, job.id);
-  const { applications, total: everyone } = await listApplications(userId, { jobId: job.id, sort: "tier", limit: 500 });
+  // Side by side: each read needs only the id, which reaches() has already checked.
+  // found(): a missing job is a 404, whichever read notices first.
+  const [job, base, connected, report, { applications, total: everyone }] = await found(Promise.all([
+    getJob(userId, id),
+    baseUrl(),
+    isConnected(person.id),
+    listingReport(userId, id),
+    listApplications(userId, { jobId: id, sort: "tier", limit: 500 }),
+  ]));
   const byId = new Map(report.listings.map((r) => [r.listingId, r]));
   const filled = job.status === "CLOSED" || applications.some((a) => a.stage === "HIRED");
   const loop = filled && full ? await closeOutJob(userId, job.id, { dryRun: true }) : null;

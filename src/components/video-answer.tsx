@@ -160,15 +160,28 @@ export function VideoAnswer({ maxSeconds, onChange }: { maxSeconds: number; onCh
 }
 
 /**
- * Plays a recorded answer. Browsers write WebM recordings without a duration,
- * so the seek bar shows nothing until the player is nudged to the end once;
- * this does that on load, then rewinds.
+ * Plays a recorded answer. Nothing loads until the player is near the screen:
+ * then it fetches the metadata, which shows the first frame as its poster. An
+ * applicant with three video answers costs nothing until someone scrolls to them.
+ *
+ * Browsers write WebM recordings without a duration, so the seek bar shows
+ * nothing until the player is nudged to the end once; this does that once the
+ * metadata is in, then rewinds.
  */
 export function RecordedVideo({ src, className = "" }: { src: string; className?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
+  const [near, setNear] = useState(false);
   useEffect(() => {
     const v = ref.current;
-    if (!v) return;
+    if (!v || near) return;
+    if (typeof IntersectionObserver === "undefined") return setNear(true);
+    const seen = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setNear(true), { rootMargin: "300px" });
+    seen.observe(v);
+    return () => seen.disconnect();
+  }, [near]);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v || !near) return;
     const fix = () => {
       if (v.duration !== Infinity) return;
       const back = () => {
@@ -181,6 +194,7 @@ export function RecordedVideo({ src, className = "" }: { src: string; className?
     v.addEventListener("loadedmetadata", fix);
     if (v.readyState > 0) fix();
     return () => v.removeEventListener("loadedmetadata", fix);
-  }, [src]);
-  return <video ref={ref} src={src} controls playsInline preload="metadata" className={className} />;
+  }, [src, near]);
+  // #t=0.001 asks for the first frame to be drawn as soon as the metadata is in (Safari won't otherwise).
+  return <video ref={ref} src={near ? `${src}#t=0.001` : undefined} controls playsInline preload={near ? "metadata" : "none"} className={className} />;
 }
