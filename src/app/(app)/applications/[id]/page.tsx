@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { found } from "@/lib/found";
 import { baseUrl, requireSeat } from "@/lib/auth";
 import { listTeam, reaches } from "@/lib/data/team";
 import { ROLE_LABEL, seesEverything } from "@/lib/team";
@@ -60,7 +61,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
   if (!(await reaches(seat, { applicationId: id }))) notFound();
   // A hiring manager reads, moves, tiers, notes and interviews; messages, offers, references and sharing are for owners and recruiters.
   const full = seesEverything(seat.role);
-  const a = await getApplication(userId, id, { jobIds: seat.jobIds });
+  const a = await found(getApplication(userId, id, { jobIds: seat.jobIds }));
   const io = await interviewsAndOffers(userId, id);
   const refs = await listReferences(userId, id);
   const mail = await getMailbox(userId);

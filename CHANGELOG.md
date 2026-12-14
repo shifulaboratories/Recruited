@@ -79,6 +79,10 @@ says so.
 - A work-sample answer shows how long the applicant spent in its box, how much of it
   typing, and how long they were away from the page. It counts the box only, so
   drafting elsewhere doesn't show; `get_application` returns it as `timeSpent`.
+- A page that takes a moment shows its outline while it loads, instead of looking
+  stuck on the last one. A page that fails says so with a way back and a reference the
+  owner can find under Settings, Health, where page failures are now
+  recorded too. A dead link answers with its own page rather than the framework's.
 - Find an applicant by name, email or role on Applicants, and step through them with
   J and K, or Previous and Next.
 - An applicant's page opens with a bar for the tier and the stage that stays on screen.
