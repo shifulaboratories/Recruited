@@ -7,6 +7,12 @@ says so.
 
 ## Unreleased
 
+- Sign in without a password: an emailed one-time link, once the owner's mailbox is
+  connected, and Continue with Google, once the instance's owner adds a Google OAuth
+  client under Settings, Advanced (`set_google_sign_in`). Both sign in existing
+  accounts only. Password reset links now go by email too when a mailbox is connected.
+- Delete a whole workspace, teammates' accounts included, from Settings, Advanced, or
+  with `delete_workspace` after a dry run. It asks for the company name typed back.
 - Connect Claude in one click: Settings, Claude has an Add to Claude button, and
   Claude signs in with OAuth (you press Allow) instead of holding a URL with a key
   in it. Signed-in connections are listed there with Disconnect. The connection
