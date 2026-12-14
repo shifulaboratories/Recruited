@@ -24,6 +24,8 @@ export async function dailyBrief(userId: string, opts: { since?: string; now?: D
   }
   const soon = new Date(now.getTime() + 2 * DAY);
   const who = { candidate: { select: { name: true } }, job: { select: { id: true, title: true } } } as const;
+  // Snoozed applicants (snooze_applicants) stay off the nudges until they wake. Booked interviews still show: they happen anyway.
+  const awake: Prisma.ApplicationWhereInput = { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }] };
 
   const arrivedCount = await db.application.count({ where: { userId, ...LIVE, createdAt: { gte: since } } });
   const [arrived, proposals, screening, upcoming, awaitingPick, needScorecard, drafts, references, offers, withProbes] = await Promise.all([
@@ -34,13 +36,13 @@ export async function dailyBrief(userId: string, opts: { since?: string; now?: D
       select: { id: true, qualified: true, createdAt: true, ...who },
     }),
     db.application.findMany({
-      where: { userId, ...LIVE, tier: null, proposedTier: { not: null }, stage: { notIn: ["HIRED", "REJECTED"] } },
+      where: { userId, ...LIVE, ...awake, tier: null, proposedTier: { not: null }, stage: { notIn: ["HIRED", "REJECTED"] } },
       orderBy: [{ jobId: "asc" }, { proposedRank: { sort: "asc", nulls: "last" } }],
       take: 25,
       select: { id: true, proposedTier: true, proposedRank: true, ...who },
     }),
     db.application.findMany({
-      where: { userId, ...LIVE, stage: "SCREEN", submissions: { none: { form: { kind: "SCREENING" } } } },
+      where: { userId, ...LIVE, ...awake, stage: "SCREEN", submissions: { none: { form: { kind: "SCREENING" } } } },
       take: 25,
       select: { id: true, ...who, messages: { where: { kind: "SCREENING_INVITE", status: "SENT" }, orderBy: { sentAt: "desc" }, take: 1, select: { sentAt: true } } },
     }),
@@ -50,7 +52,7 @@ export async function dailyBrief(userId: string, opts: { since?: string; now?: D
       select: { id: true, title: true, scheduledAt: true, location: true, application: { select: { id: true, ...who } } },
     }),
     db.interview.findMany({
-      where: { userId, application: OPEN, status: "SCHEDULED", scheduledAt: null, NOT: { slots: { isEmpty: true } } },
+      where: { userId, application: { ...OPEN, ...awake }, status: "SCHEDULED", scheduledAt: null, NOT: { slots: { isEmpty: true } } },
       select: { id: true, title: true, slots: true, application: { select: { id: true, ...who } } },
     }),
     db.interview.findMany({
@@ -64,7 +66,7 @@ export async function dailyBrief(userId: string, opts: { since?: string; now?: D
       select: { id: true, title: true, scheduledAt: true, application: { select: { id: true, ...who } } },
     }),
     db.message.findMany({
-      where: { userId, application: LIVE, status: "DRAFT" },
+      where: { userId, application: { ...LIVE, ...awake }, status: "DRAFT" },
       orderBy: { createdAt: "asc" },
       take: 50,
       select: { id: true, kind: true, subject: true, sendError: true, createdAt: true, application: { select: { id: true, ...who } } },
@@ -103,11 +105,13 @@ export async function dailyBrief(userId: string, opts: { since?: string; now?: D
     offersOut: { count: offers.length, items: offers.map((o) => ({ offerId: o.id, version: o.version, respondBy: o.respondBy, ...app(o.application) })) },
   };
   const quiet = [brief.newApplicants, brief.proposalsToDecide, brief.screeningNotAnswered, brief.interviewsNext48h, brief.waitingForApplicantToPickATime, brief.scorecardsMissing, brief.unsentDrafts, brief.referencesAnswered, brief.offersOut].every((x) => x.count === 0);
-  const retention = await retentionDue(userId, 30);
+  const [retention, snoozed] = await Promise.all([retentionDue(userId, 30), db.application.count({ where: { userId, ...LIVE, snoozedUntil: { gt: now } } })]);
   return {
     ...brief,
     /** Applications the retention period deletes in the next 30 days. Shown only when there are some. */
     ...(retention.dueSoon ? { deletedWithin30Days: { count: retention.dueSoon, retentionMonths: retention.months } } : {}),
+    /** Applicants kept off this brief by a snooze until a later time. */
+    snoozed: snoozed,
     nothingNeedsYou: quiet,
   };
 }

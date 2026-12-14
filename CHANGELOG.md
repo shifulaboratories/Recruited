@@ -7,6 +7,12 @@ says so.
 
 ## Unreleased
 
+- Add someone by hand from a role's page: paste their resume or profile and the name,
+  email, phone and links fill in. Snooze an applicant off Today and the daily brief until
+  a date, from their page or through Claude (`snooze_applicants`). Write @ and a
+  teammate's first name in a note and it shows on their Today. A migration adds a snooze
+  date to applications and an author and mentions to notes.
+
 - An applicant's page has a History: when they applied, each form, every stage move,
   tier decision, message, note, interview, scorecard, offer and reference, in one list,
   newest first. Ask Claude "what's happened with Ana" and `get_application` with

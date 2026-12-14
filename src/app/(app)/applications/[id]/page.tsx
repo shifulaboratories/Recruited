@@ -170,6 +170,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
         tierReason={a.tierReason}
         tierBy={a.tierBy}
         canMessage={full}
+        snoozedUntil={a.snoozedUntil?.toISOString() ?? null}
       />
 
       <div className="grid lg:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">

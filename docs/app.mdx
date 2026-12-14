@@ -44,3 +44,15 @@ Tick applicants on Applicants and a bar appears: move them to a stage, give them
 - The report and Recent from Claude fold to their headings with the arrow beside each, and stay folded in this browser.
 - Dates show short, like "Dec 14". Hover one for the full date and time in your own time zone.
 - Hover a provenance mark (typed, pasted, partly pasted, filled in without typing, likely AI) to read what it means. Every one is what the applicant's browser saw, never a verdict; [How provenance works](/provenance) has the detail.
+
+## Adding someone by hand
+
+When someone reaches you outside a listing, a referral by email or a person you met, open their role and use **Add someone by hand**, or the link in an empty pipeline. Paste their resume or profile text and the name, email, phone and links fill in from it; check them, then add. The pasted text is kept as a note if you tick the box. They start at Applied with "added by hand" as the source unless you give another. Claude does the same with `add_applicant`.
+
+## Snoozing someone
+
+When an applicant is waiting on something outside the process, like travel or a budget sign-off, snooze them from their page for a few days or weeks. They leave Today and the daily brief until then, and come back on their own. They stay in every list, on their stage and with their tier, and booked interviews still show. **Wake** brings them back early. Claude can do it for several at once with `snooze_applicants`: "hold Ben and Ada until the 20th".
+
+## Mentioning a teammate
+
+Write @ and a teammate's first name in a note, like "@Sam can you call her?", and the note shows on Sam's Today with a link to the applicant. Only people who can open that applicant can be mentioned, so an interviewer or a hiring manager on another role won't match. Notes added through Claude mention the same way, and Claude is told about any @name that matched nobody.

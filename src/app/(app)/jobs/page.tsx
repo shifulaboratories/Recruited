@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { requireSeat } from "@/lib/auth";
 import { seesEverything } from "@/lib/team";
 import { arrivalsByDay, formatPay, listJobs } from "@/lib/data/jobs";
-import { applicationCounts, STAGES } from "@/lib/data/applications";
+import { applicationCounts, mentionsFor, STAGES } from "@/lib/data/applications";
 import { listInterviews } from "@/lib/data/interviews";
 import { boardByKey } from "@/lib/boards";
 import { createJob, dismissChecklistAction, loadSampleAction } from "@/server/actions";
@@ -32,7 +32,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   const full = seesEverything(seat.role);
   const now = new Date();
   const owner = seat.role === "OWNER";
-  const [jobs, counts, interviews, brief, start, connected, report, welcome, recent, arrivals] = await Promise.all([
+  const [jobs, counts, interviews, brief, start, connected, report, welcome, recent, arrivals, mentions] = await Promise.all([
     listJobs(userId, { jobIds: seat.jobIds }),
     applicationCounts(userId, { jobIds: seat.jobIds, now }),
     listInterviews(userId, { from: now.toISOString(), to: new Date(now.getTime() + WEEK).toISOString(), status: "SCHEDULED", jobIds: seat.jobIds }),
@@ -45,8 +45,19 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     // What assistants changed, workspace-wide, so only seats that see everything get it.
     full ? recentToolCalls(userId, 20) : [],
     arrivalsByDay(userId, { jobIds: seat.jobIds, now }),
+    // Notes that @mention you: yours alone, so every seat that sees applicants gets them.
+    mentionsFor(userId, user.id, { jobIds: seat.jobIds, now }),
   ]);
-  const today = brief ? todayItems(brief) : [];
+  const today = [
+    ...mentions.map((m) => ({
+      icon: "note" as const,
+      tone: "var(--rt-primary)",
+      title: `${m.by}${m.viaClaude ? " (through Claude)" : ""} mentioned you on ${m.candidate}`,
+      sub: `${m.job} · ${m.excerpt.replace(/\s+/g, " ")}`,
+      href: `/applications/${m.applicationId}#new-note`,
+    })),
+    ...(brief ? todayItems(brief) : []),
+  ];
   const { thisWeek, aTierOpen: aTier, undecided } = counts;
   // "Owner" was the name instances made before the setup screen gave everyone their own.
   const first = user.name === "Owner" ? "" : user.name?.split(/\s+/)[0];
@@ -77,7 +88,12 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         <section className="space-y-3">
           <div className="flex items-baseline gap-3">
             <h2 className="h-section">Today</h2>
-            <AskClaude prompt="What needs me today?" compact />
+            {full && <AskClaude prompt="What needs me today?" compact />}
+            {brief && brief.snoozed > 0 && (
+              <span className="text-[12px] text-rt-faint">
+                {brief.snoozed} snoozed {brief.snoozed === 1 ? "applicant is" : "applicants are"} left off until they wake.
+              </span>
+            )}
           </div>
           <ul className="card rise divide-y divide-rt-border overflow-hidden" style={{ ["--i" as string]: 5 }}>
             {today.map((t, k) => (
