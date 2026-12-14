@@ -17,6 +17,15 @@ The roles are checked twice. A tool a role can't use is hidden from that person'
 
 The [tool reference](/tools/overview) says which roles can call each tool.
 
+## Signing in without a password
+
+Two ways, both for accounts that already exist. Neither makes a new account; people still join by invite.
+
+- **An emailed link.** Once the owner has connected a mailbox (Settings, Mailbox), the sign-in page offers "Email me a sign-in link instead". The link comes from that mailbox, works once and lasts 20 minutes. Opening it shows a Sign in button, so a mail scanner that opens links doesn't use it up. Password reset links go the same way; with no mailbox connected, both go to the server's log instead.
+- **Google.** The instance's owner turns it on under Settings, Advanced, or by asking Claude (`set_google_sign_in`). In Google Cloud, under APIs and Services, Credentials, create an OAuth client ID of type Web application, add the redirect address Settings shows (`https://<your address>/api/auth/google/callback`) as an authorized redirect URI, and paste the client ID and secret. The sign-in page then shows Continue with Google, which signs you in when your Google address is verified and matches your account's email.
+
+Two-factor sign-in still applies to both: someone with it on gives their code after the link or Google.
+
 ## Two-factor sign-in
 
 Anyone can turn on two-factor sign-in under Settings, Account: you add Recruited to an authenticator app on your phone (1Password, Google Authenticator, Authy or any other), type the code it shows, and save the ten recovery codes you're shown once. From then on, signing in asks for your password and a code. A recovery code stands in for the code once, if you lose your phone. Turning it off asks for your password.

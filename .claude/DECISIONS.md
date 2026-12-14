@@ -1209,3 +1209,27 @@ identity provider. Decisions worth keeping:
   took. One place, so new tools get it free and no handler changed.
 - The flow is exercised end to end in tools/browser.mjs (sign in, Allow, exchange,
   bearer, refresh rotation, spent tokens, Disconnect).
+## 2026-12-14 — Passwordless sign-in and deleting a workspace; no self-serve sign-up
+
+William's "do all of this" list began with making Recruited a hosted service (self-serve
+sign-up, a free tier, Stripe per open role). He reversed that the same evening: there is no
+free tier and no self-serve paid plan; Recruited is open source to self-host, or an
+enterprise build his team does with a client directly. So none of the sign-up, waitlist,
+pricing or plan-limit work landed. What did, because it helps any instance:
+
+- Emailed one-time sign-in links (`SignInLink`, 20 minutes, SHA-256 only) and Google
+  sign-in (hand-written authorization-code flow, keys in `Setting`, secret never read
+  back). Both sign in EXISTING accounts only and never create one; accounts still come
+  from /setup and invites. Two-factor still applies after either. The emailed link lands
+  on a page with a button, because mail scanners open links and would spend a GET.
+- Google failures come back as `/login?google=<code>`, never with the address in the URL.
+- `systemMail()` in src/lib/data/system-mail.ts is the one path for mail the instance
+  sends on its own behalf (sign-in links, password resets): the instance owner's
+  connected mailbox, else the server log, as resets always did. Add other senders there.
+- `set_google_sign_in` is an MCP tool (configuration gets a tool, invariant 6), owner
+  only, with the instance-owner check in the data layer like `set_spam_check`.
+- `delete_workspace` deletes the owner's account, teammates' accounts and all content in
+  one transaction, after the company name (or owner email) is typed back; dry_run first.
+  On an emptied instance it prints a fresh setup code so /setup works without a restart.
+- `afterSignInPath()` in src/lib/auth.ts is the one place a sign-in decides where to go;
+  the Claude-experience thread fills it in for OAuth's return path.

@@ -38,8 +38,11 @@ import {
   deleteTemplateAction,
   addStarterTemplatesAction,
   setSpamCheck,
+  setGoogleSignInAction,
+  deleteWorkspaceAction,
   wipeSampleAction,
 } from "@/server/actions";
+import { googleStatus } from "@/lib/data/sign-in";
 import { getMailbox } from "@/lib/data/mailbox";
 import { getOffsiteBackup } from "@/lib/data/offsite";
 import { listTemplates } from "@/lib/data/templates";
@@ -800,7 +803,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   }
 
   async function AdvancedTab() {
-    const [spam, sample, offsite] = await Promise.all([spamCheckStatus(), hasSample(userId), owner ? getOffsiteBackup(userId) : null]);
+    const [spam, google, sample, offsite] = await Promise.all([spamCheckStatus(), googleStatus(origin), hasSample(userId), owner ? getOffsiteBackup(userId) : null]);
     return (
       <div className="space-y-6">
         {instanceOwner && (
@@ -827,6 +830,32 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 </ActionForm>
               )}
             </section>
+        )}
+        {instanceOwner && (
+          <section className="card p-5">
+            <h2 className="h-section mb-1">Sign in with Google</h2>
+            <p className="text-[12.5px] text-rt-muted mb-3">
+              Lets anyone with an account here sign in with the Google account that uses the same email. It makes no new accounts. In Google
+              Cloud, under APIs and Services, Credentials, create an OAuth client ID of type Web application, add{" "}
+              <code className="break-all">{google.redirectUri}</code> as an authorized redirect URI, and paste its ID and secret here.{" "}
+              {google.on ? "It's on now." : "It's off now."}
+            </p>
+            <ActionForm action={setGoogleSignInAction} submit={google.on ? "Replace keys" : "Turn on"}>
+              <label className="block space-y-1">
+                <span className="text-rt-muted">Client ID</span>
+                <input className="field" name="clientId" defaultValue={google.clientId ?? ""} autoComplete="off" />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-rt-muted">Client secret{google.on ? " (saved; paste it again to change the keys)" : ""}</span>
+                <input className="field" name="clientSecret" type="password" autoComplete="off" />
+              </label>
+            </ActionForm>
+            {google.on && (
+              <ActionForm action={setGoogleSignInAction} submit="Turn off" className="mt-3">
+                <input type="hidden" name="off" value="1" />
+              </ActionForm>
+            )}
+          </section>
         )}
         {owner && (
           <section className="card p-5 space-y-3">
@@ -926,6 +955,22 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <button className={`btn text-xs ${sample ? "" : "btn-primary"}`}>{sample ? "Remove sample" : "Load sample"}</button>
           </form>
         </section>
+        {owner && (
+          <section className="card p-5 space-y-3" style={{ borderColor: "var(--rt-destructive)" }}>
+            <h2 className="h-section">Delete this workspace</h2>
+            <p className="text-[12.5px] text-rt-muted">
+              Deletes every job, listing, form, applicant, answer, file, message and interview, your account and your teammates&apos; accounts, for
+              good. Apply links stop working. Download a backup first if you might want any of it. If nobody else is left on this instance, it goes
+              back to its first-run setup screen, with a new code in the server log.
+            </p>
+            <ActionForm action={deleteWorkspaceAction} submit="Delete everything">
+              <label className="block space-y-1">
+                <span className="text-rt-muted">Type {user.companyName.trim() || user.email} to confirm</span>
+                <input className="field" name="confirm" autoComplete="off" required />
+              </label>
+            </ActionForm>
+          </section>
+        )}
       </div>
     );
   }

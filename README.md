@@ -74,7 +74,7 @@ Run your own copy for free with the [hosting guide](docs/hosting.md), or have [o
 - **Importing** applicant exports from Indeed, LinkedIn or a spreadsheet, without adding anyone twice.
 - **Your team.** Recruiters, hiring managers and interviewers each sign in and connect their own Claude, which reaches only what their role does.
 - **A sample workspace** to look around before posting a real role, removed in one step.
-- **62 MCP tools and 5 prompts** (`morning_brief`, `prepare_for_call`, `post_a_role`, `review_applicants`, `message_applicants`). The [tool reference](docs/tools/) documents every argument.
+- **64 MCP tools and 5 prompts** (`morning_brief`, `prepare_for_call`, `post_a_role`, `review_applicants`, `message_applicants`). The [tool reference](docs/tools/) documents every argument.
 
 ## Connect your AI
 

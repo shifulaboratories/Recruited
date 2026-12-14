@@ -1,6 +1,6 @@
 ---
 title: "Workspace and team"
-description: "12 tools. The company, the team, the instance's health, a backup you can carry to another host, and the sample workspace.."
+description: "14 tools. The company, the team, the instance's health, a backup you can carry to another host, and the sample workspace.."
 icon: "gear"
 ---
 
@@ -70,6 +70,17 @@ Cloudflare Turnstile on the public apply pages: a small check above the send but
 | `site_key` | string |  | The widget's site key, from Cloudflare. Empty string turns the check off. |
 | `secret_key` | string |  | The widget's secret key, from Cloudflare. Empty string turns the check off. |
 
+### `set_google_sign_in`
+
+**Turn Sign in with Google on or off.** Saves; the same call twice changes nothing more. The owner can call it.
+
+Reach for this when the person wants a Continue with Google button on the sign-in page, or asks how people can sign in without a password. It signs in existing accounts only, by matching the Google address to an account's email; it never makes an account. (Emailed one-time sign-in links need no setup: the sign-in page offers them once the owner's mailbox is connected.) It needs an OAuth client from Google Cloud: APIs and Services, Credentials, Create credentials, OAuth client ID, type Web application, with the redirect URI this tool returns added as an authorized redirect URI. Call it with nothing first to get that URI, then walk the person through it. Never invent keys; ask for them. Send both keys to turn it on, two empty strings to turn it off, or nothing to see whether it's on. Only the instance's owner can change it. Returns on, the client ID and the redirect URI; the secret is stored and never shown again.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `client_id` | string |  | The OAuth client ID, ending in .apps.googleusercontent.com. Empty string turns it off. |
+| `client_secret` | string |  | The OAuth client secret from the same client. Empty string turns it off. |
+
 ### `instance_health`
 
 **Check this Recruited instance's health.** Reads only. The owner can call it.
@@ -106,6 +117,17 @@ Put back a document export_workspace (or Settings, Advanced, Download a backup) 
 | --- | --- | --- | --- |
 | `document` | object | yes | The whole export document, exactly as it was written. |
 | `dry_run` | boolean |  | true: check the file and count what would be written, writing nothing. Do this first. |
+
+### `delete_workspace`
+
+**Delete this whole workspace.** Deletes or overwrites. The owner can call it.
+
+Reach for this only when the person says they want to delete their Recruited workspace or account, close it down, or start over from nothing. Owner only. It deletes, for good and with no undo, every job, listing, form, applicant, answer, file, message, interview and offer, the owner's account and every teammate's account, and ends this connection. Apply links stop working. On an instance left with nobody on it, the first-run setup screen comes back with a new code in the server log. Always call it first with dry_run true: that returns what would go and the exact text confirm needs (the company name, or the owner's email when there is none). Tell the person the counts, suggest export_workspace or Settings, Advanced, Download a backup first, and only then call it again with confirm set to what they typed. Never fill confirm in yourself without their go-ahead.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `dry_run` | boolean |  | true: say what would be deleted and what confirm needs, deleting nothing. |
+| `confirm` | string |  | The company name (or owner's email) exactly as dry_run gave it, typed by the person. |
 
 ### `set_offsite_backup`
 
