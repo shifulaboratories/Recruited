@@ -15,7 +15,8 @@
     "check": "node --test tools/rules.test.mjs && node tools/eval-tool-choice.mjs --check && node tools/gen-tool-docs.mjs --check",
     "eval": "node tools/eval-tool-choice.mjs",
     "probe": "node tools/probe.mjs",
-    "browser": "node tools/browser.mjs"
+    "browser": "node tools/browser.mjs",
+    "load": "node tools/load.mjs"
   },
   "//": "Everything lives in dependencies on purpose, as in Hired: a host that builds with NODE_ENV=production skips devDependencies, and the build must not fail on a missing compiler. The exceptions are in devDependencies because only the gate uses them and a host never runs them: playwright and axe for the browser tests, and eslint with its plugins for npm run lint.",
   "dependencies": {
