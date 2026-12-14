@@ -11,6 +11,8 @@ on:
       - site/**
       - brand/tokens/**
       - brand/logo/**
+      - brand/github-graphics/**
+      - .github/readme/**
       - tools/build-site.sh
       - .github/workflows/site.yml
   workflow_dispatch:

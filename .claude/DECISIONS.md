@@ -1143,3 +1143,14 @@ instrumentation.ts assumes a long-lived process, and Prisma would need a driver 
 gain a self-hoster would see. The landing page (site/) goes to GitHub Pages at recruited.tools;
 site/CNAME names it, and the Pages site has to be enabled once in the repo settings with
 "GitHub Actions" as the source, because configure-pages can't create it with the workflow token.
+
+## 2026-12-14 — The landing page is rebuilt dark-first, for non-technical buyers
+
+William asked for recruited.tools to read as the other side of hired.tools: dark by default
+(a light toggle remains, stored in localStorage, never switched by the system setting), aimed at
+people who aren't technical, with self-hosting cut to one FAQ answer and a footer link, and an
+enterprise section ("our team builds it for you") whose Talk to us goes to William's address for
+now. site/ no longer reuses Hired's site system; its styles and motion are its own. The app
+screens come from .github/readme/*.webp, copied in by tools/build-site.sh so there is one copy.
+Copy stays inside what the app does: it writes listings you paste (it doesn't post to boards),
+drafts messages you send, and the funnel numbers are labelled illustrative.
