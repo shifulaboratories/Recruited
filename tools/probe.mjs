@@ -365,6 +365,22 @@ try {
     for (const j of [j1, j2]) await jobsData.archiveJob(a.id, j.id);
   });
 
+  await check("a listing shown in Spanish or Filipino words its apply page that way and keeps answers as they were", async () => {
+    const lj = await call("create_job", a, { title: "Idioma Probe", status: "OPEN" });
+    await call("set_application_form", a, { job_id: lj.id, questions: [{ id: "ok", label: "¿Puedes trabajar de mañana?", type: "yes_no", required: true, knockout: { accept: ["Yes"] } }] });
+    const es = await call("create_listing", a, { job_id: lj.id, board: "careers", title: "Asistente", body: "Trabaja con nosotros.", language: "es" });
+    await refuses(call("create_listing", a, { job_id: lj.id, board: "careers", title: "x", body: "x", language: "de" }), /language is one of/);
+    const esSlug = es.applyUrl.split("/").pop();
+    const page = await publicData.publicListing(esSlug);
+    ok(page.language === "es" && /Tu postulación va a/.test(page.privacyNotice), `language ${page.language}, notice ${page.privacyNotice}`);
+    ok((await call("get_listing", a, { listing_id: es.id })).language === "es", "get_listing doesn't say the language");
+    const sent = await publicData.submitApplication(esSlug, { name: "Sol Idioma", email: `sol-${stamp}@probe.invalid`, answers: { ok: "Yes" }, telemetry: {}, recorded: false, durationMs: 0 });
+    ok((await call("get_application", a, { application_id: sent.applicationId })).qualified === true, "a Spanish page's yes didn't pass the knockout");
+    ok((await call("update_listing", a, { listing_id: es.id, language: "fil" })).language === "fil", "update_listing didn't change the language");
+    ok(/Mapupunta ang aplikasyon mo/.test((await publicData.publicListing(esSlug)).privacyNotice), "the Filipino notice isn't shown");
+    await jobsData.archiveJob(a.id, lj.id);
+  });
+
   await check("the public form refuses an answer set with a required question missing", async () => {
     await refuses(
       publicData.submitApplication(slug, { name: "No Answers", email: `none-${stamp}@probe.invalid`, answers: {}, telemetry: {}, recorded: false, durationMs: 0 }),

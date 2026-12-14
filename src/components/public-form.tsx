@@ -8,6 +8,7 @@ import { EMPTY_TELEMETRY, type FieldTelemetry } from "@/lib/provenance";
 import { acceptAttr, acceptLabel, MAX_FILE_BYTES, MAX_VIDEO_BYTES } from "@/lib/files";
 import { toHtml } from "@/lib/markdown";
 import dynamic from "next/dynamic";
+import { applyStrings, localError, type ApplyStrings, type Lang } from "@/lib/apply-i18n";
 
 // The camera recorder loads only on a form that asks for a video answer.
 const VideoAnswer = dynamic(() => import("@/components/video-answer").then((m) => m.VideoAnswer));
@@ -214,23 +215,19 @@ function wordCount(s: string) {
   return s.trim() ? s.trim().split(/\s+/).length : 0;
 }
 
-const DEFAULT_NEXT = [
-  "The team reads every application themselves. Nothing here declines anyone on its own.",
-  "If it's a fit, you'll get an email with a few more questions or a time to talk.",
-  "Either way, you'll hear back. Keep an eye on the inbox you gave us.",
-];
 
 export function PublicForm({
   questions,
   endpoint,
   askIdentity,
-  submitLabel = "Send application",
-  doneTitle = "Your application is in.",
+  submitLabel,
+  doneTitle,
   doneText,
   nextSteps,
   company,
   turnstileSiteKey,
   privacyNotice,
+  lang = "en",
 }: {
   questions: FormQuestion[];
   endpoint: string;
@@ -245,7 +242,10 @@ export function PublicForm({
   turnstileSiteKey?: string | null;
   /** Who gets the application, how long it's kept and where to write. Shown on the apply form. */
   privacyNotice?: string;
+  /** The language of the page's own wording. Questions are shown as written. */
+  lang?: Lang;
 }) {
+  const t = applyStrings(lang);
   const { bind, snapshot, peek, restore } = useRecorder();
   const startedAt = useRef(Date.now());
   // One id for every try of this send, so a double tap or a retry after a lost
@@ -302,7 +302,7 @@ export function PublicForm({
         else restore(name, f, vals[0] ?? "", d.telemetry[name]);
       }
     }
-    setSavedNote("Picked up where you left off. Saved on this device.");
+    setSavedNote(t.draftRestored);
     recount();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -318,7 +318,7 @@ export function PublicForm({
         if (typeof v !== "string" || k === "trap" || k.startsWith("cf-")) continue;
         (values[k] ??= []).push(v);
       }
-      if (writeDraft(endpoint, { v: 1, values, telemetry: peek(), savedAt: Date.now() })) setSavedNote("Saved on this device.");
+      if (writeDraft(endpoint, { v: 1, values, telemetry: peek(), savedAt: Date.now() })) setSavedNote(t.draftSaved);
     }, 600);
   }
 
@@ -344,8 +344,8 @@ export function PublicForm({
     }
     const tooBig = files.find(([id, f]) => f.size > (questions.find((q) => q.id === id)?.type === "video" ? MAX_VIDEO_BYTES : MAX_FILE_BYTES));
     if (tooBig) {
-      setErrors({ [tooBig[0]]: "That file is too large. Try a smaller one." });
-      setMessage("Some answers need another look.");
+      setErrors({ [tooBig[0]]: t.fileTooLarge });
+      setMessage(t.needsAnotherLook);
       return;
     }
     setSending(true);
@@ -387,8 +387,9 @@ export function PublicForm({
       } else {
         // A Turnstile token works once; get a fresh one for the next try.
         (window as unknown as { turnstile?: { reset: () => void } }).turnstile?.reset();
-        setErrors(answer.fields ?? {});
-        setMessage(answer.fields?._form ?? answer.error ?? "Something went wrong. Try again in a moment.");
+        const fields: Record<string, string> = Object.fromEntries(Object.entries((answer.fields ?? {}) as Record<string, string>).map(([k, v]) => [k, localError(t, v)]));
+        setErrors(fields);
+        setMessage(fields._form ?? (answer.error ? localError(t, answer.error) : t.somethingWrong));
         const first = Object.keys(answer.fields ?? {})[0];
         if (first) {
           document.getElementById(`q-${first}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -397,7 +398,7 @@ export function PublicForm({
         }
       }
     } catch {
-      setMessage("Couldn't reach the server. Check your connection and try again.");
+      setMessage(t.offline);
     } finally {
       inFlight.current = false;
       setSending(false);
@@ -414,13 +415,13 @@ export function PublicForm({
           </svg>
         </span>
         <div className="space-y-1.5">
-          <h2 className="h-page text-[24px]">{doneTitle}</h2>
+          <h2 className="h-page text-[24px]">{doneTitle ?? t.doneTitle}</h2>
           <p className="text-rt-muted">{doneText}</p>
         </div>
         <div className="text-left inset p-5 space-y-3 max-w-md mx-auto">
-          <p className="eyebrow">What happens next</p>
+          <p className="eyebrow">{t.whatNext}</p>
           <ol className="space-y-3">
-            {(steps.length ? steps : DEFAULT_NEXT).map((st, i) => (
+            {(steps.length ? steps : t.defaultNext).map((st, i) => (
               <li key={i} className="flex gap-3 text-[13.5px]">
                 <span className="shrink-0 grid place-items-center w-5 h-5 rounded-full bg-rt-surface text-[11px] font-semibold tabular shadow-[var(--rt-shadow-card)]">{i + 1}</span>
                 <span className="text-rt-muted">{st}</span>
@@ -428,7 +429,7 @@ export function PublicForm({
             ))}
           </ol>
         </div>
-        {company && <p className="text-xs text-rt-faint">Thanks for your time. {company}</p>}
+        {company && <p className="text-xs text-rt-faint">{t.thanksForTime} {company}</p>}
       </div>
     );
   }
@@ -460,9 +461,7 @@ export function PublicForm({
       </div>
       <div className="sticky top-0 z-10 -mx-5 md:-mx-7 px-5 md:px-7 py-3 bg-[color-mix(in_oklch,var(--rt-surface)_92%,transparent)] backdrop-blur border-b border-rt-border">
         <div className="flex items-center gap-3 text-[12px] text-rt-muted">
-          <span className="tabular">
-            {filled} of {total} answered
-          </span>
+          <span className="tabular">{t.answered(filled, total)}</span>
           {savedNote && <span className="hidden sm:inline text-rt-faint">{savedNote}</span>}
           <div className="flex-1 h-1.5 rounded-full bg-rt-subtle overflow-hidden">
             <div className="h-full rounded-full bg-rt-primary transition-[width] duration-500" style={{ width: `${pct}%` }} />
@@ -477,28 +476,25 @@ export function PublicForm({
           <path d="M12 8h.01" />
         </svg>
         <span className={noticeOpen ? "" : "line-clamp-3 sm:line-clamp-none"}>
-          This form notes how each written answer is entered (typed, pasted, or filled in some other way) and shares that with the hiring team. It
-          keeps counts and timings, not your keystrokes, and nothing is sent until you press the button. Until then your answers are saved in this
-          browser only, so a refresh doesn&apos;t lose them. Using tools to help you write is your call;
-          this just lets the team see how the answer got here.{" "}
+          {t.notice}{" "}
           <a className="underline" href="/how-forms-work" target="_blank" rel="noopener">
-            What it records
+            {t.whatItRecords}
           </a>
           {privacyNotice && <span className="block mt-1.5">{privacyNotice}</span>}
         </span>
       </p>
       {!noticeOpen && (
         <button type="button" className="sm:hidden -mt-4 text-[12.5px] text-rt-muted underline" onClick={() => setNoticeOpen(true)}>
-          Read the whole notice
+          {t.readNotice}
         </button>
       )}
 
       {askIdentity && (
         <div className="grid sm:grid-cols-2 gap-4">
-          <Field id="name" label="Full name" required error={errors.name}>
+          <Field id="name" label={t.fullName} required requiredText={t.required} error={errors.name}>
             <input className="field" name="name" autoComplete="name" {...fieldProps("name", { required: true, error: errors.name })} />
           </Field>
-          <Field id="email" label="Email" required error={errors.email}>
+          <Field id="email" label={t.email} required requiredText={t.required} error={errors.email}>
             <input className="field" name="email" type="email" autoComplete="email" {...fieldProps("email", { required: true, error: errors.email })} />
           </Field>
         </div>
@@ -508,7 +504,7 @@ export function PublicForm({
         number++;
         const fp = fieldProps(q.id, { help: q.help, error: errors[q.id], required: q.required });
         return (
-          <Field key={q.id} id={q.id} n={number} label={q.label} help={q.help} required={q.required} error={errors[q.id]}>
+          <Field key={q.id} id={q.id} n={number} label={q.label} help={q.help} required={q.required} requiredText={t.required} error={errors[q.id]}>
             {q.type === "task" ? (
               <>
                 {q.brief && (
@@ -517,16 +513,16 @@ export function PublicForm({
                     dangerouslySetInnerHTML={{ __html: toHtml(q.brief) }}
                   />
                 )}
-                {q.minutes && <div className="text-xs text-rt-faint">Should take about {q.minutes} minutes. Do it your way; there&apos;s no trick.</div>}
+                {q.minutes && <div className="text-xs text-rt-faint">{t.taskMinutes(q.minutes)}</div>}
                 <textarea
                   {...fp}
                   className="field min-h-48"
                   name={q.id}
                   ref={bind(q.id)}
-                  placeholder="Your work goes here."
+                  placeholder={t.taskPlaceholder}
                   onChange={q.maxWords ? (e) => setWords((w) => ({ ...w, [q.id]: wordCount(e.target.value) })) : undefined}
                 />
-                {q.maxWords && <WordCount n={words[q.id] ?? 0} max={q.maxWords} />}
+                {q.maxWords && <WordCount t={t} n={words[q.id] ?? 0} max={q.maxWords} />}
               </>
             ) : q.type === "long_text" ? (
               <>
@@ -537,13 +533,13 @@ export function PublicForm({
                   ref={bind(q.id)}
                   onChange={q.maxWords ? (e) => setWords((w) => ({ ...w, [q.id]: wordCount(e.target.value) })) : undefined}
                 />
-                {q.maxWords && <WordCount n={words[q.id] ?? 0} max={q.maxWords} />}
+                {q.maxWords && <WordCount t={t} n={words[q.id] ?? 0} max={q.maxWords} />}
               </>
             ) : WRITTEN_TYPES.includes(q.type) ? (
               <input {...fp} className="field" name={q.id} ref={bind(q.id)} autoComplete="off" />
             ) : q.type === "video" ? (
               <div {...groupProps(q.id, { help: q.help, error: errors[q.id], required: q.required }, false)}>
-                <VideoAnswer maxSeconds={q.maxSeconds} onChange={(f) => setVideos((v) => ({ ...v, [q.id]: f }))} />
+                <VideoAnswer lang={lang} maxSeconds={q.maxSeconds} onChange={(f) => setVideos((v) => ({ ...v, [q.id]: f }))} />
               </div>
             ) : FILE_TYPES.includes(q.type) ? (
               <>
@@ -554,12 +550,13 @@ export function PublicForm({
                   name={q.id}
                   accept={acceptAttr(q.accept)}
                 />
-                <div className="text-xs text-rt-faint">One file, up to 10 MB: {acceptLabel(q.accept)}.</div>
+                <div className="text-xs text-rt-faint">{t.oneFile(t.accept[q.accept] ?? acceptLabel(q.accept))}</div>
               </>
             ) : q.type === "yes_no" ? (
               <div className="grid grid-cols-2 gap-2 max-w-xs" {...groupProps(q.id, { help: q.help, error: errors[q.id], required: q.required }, true)}>
-                {["Yes", "No"].map((o) => (
-                  <Choice key={o} type="radio" name={q.id} value={o} />
+                {/* The stored answer stays "Yes" or "No" in every language; only the label is translated. */}
+                {(["Yes", "No"] as const).map((o) => (
+                  <Choice key={o} type="radio" name={q.id} value={o} label={o === "Yes" ? t.yes : t.no} />
                 ))}
               </div>
             ) : q.type === "single_choice" || q.type === "multi_choice" ? (
@@ -591,7 +588,7 @@ export function PublicForm({
 
       <div className="flex flex-wrap items-center gap-3 pt-2">
         <button className="btn btn-primary h-10 px-5 text-[14px]" disabled={sending}>
-          {sending ? "Sending…" : submitLabel}
+          {sending ? t.sending : (submitLabel ?? t.submit)}
         </button>
         <span role="status" aria-live="polite" className="text-rt-destructive text-[13px]">
           {message}
@@ -619,15 +616,15 @@ function groupProps(id: string, opts: { help?: string; error?: string; required?
   return { role: radio ? "radiogroup" : "group", ...rest };
 }
 
-function WordCount({ n, max }: { n: number; max: number }) {
-  return <div className={`text-xs tabular ${n > max ? "text-rt-pasted" : "text-rt-faint"}`}>{n} of about {max} words</div>;
+function WordCount({ t, n, max }: { t: ApplyStrings; n: number; max: number }) {
+  return <div className={`text-xs tabular ${n > max ? "text-rt-pasted" : "text-rt-faint"}`}>{t.words(n, max)}</div>;
 }
 
 /** A radio or checkbox drawn as a whole tappable row, which is what thumbs need. */
-function Choice({ type, name, value }: { type: "radio" | "checkbox"; name: string; value: string }) {
+function Choice({ type, name, value, label }: { type: "radio" | "checkbox"; name: string; value: string; label?: string }) {
   return (
     <label className="flex items-center gap-2.5 min-h-11 px-3.5 rounded-lg cursor-pointer bg-rt-surface shadow-[0_0_0_1px_var(--rt-border)] hover:bg-rt-subtle has-[:checked]:shadow-[0_0_0_2px_var(--rt-primary)] has-[:checked]:bg-rt-primary-tint transition">
-      <input type={type} name={name} value={value} className="accent-[var(--rt-primary)]" /> <span className="text-[14px]">{value}</span>
+      <input type={type} name={name} value={value} className="accent-[var(--rt-primary)]" /> <span className="text-[14px]">{label ?? value}</span>
     </label>
   );
 }
@@ -638,6 +635,7 @@ function Field({
   label,
   help,
   required,
+  requiredText = "(required)",
   error,
   children,
 }: {
@@ -646,6 +644,7 @@ function Field({
   label: string;
   help?: string;
   required?: boolean;
+  requiredText?: string;
   error?: string;
   children: React.ReactNode;
 }) {
@@ -660,7 +659,7 @@ function Field({
               <span className="text-rt-faint">
                 {" "}
                 <span aria-hidden="true">*</span>
-                <span className="sr-only">(required)</span>
+                <span className="sr-only">{requiredText}</span>
               </span>
             )}
           </div>
