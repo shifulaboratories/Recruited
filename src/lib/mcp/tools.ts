@@ -251,12 +251,14 @@ export const TOOLS: McpTool[] = [
       "Open a new role. Write a full markdown description from what the person told you; ask for anything you'd otherwise have to invent (pay, hours, must-haves). " +
       "Starts as DRAFT. Next steps are usually set_application_form, then create_listing once per board. " +
       `starter begins from a ready role instead (${STARTERS.map((s) => `${s.key}: ${s.name}`).join("; ")}): it also writes the description, what makes an A, a short application form with no must-haves marked, and draft listings for the careers page and the usual boards, in one step. ` +
-      "Anything you pass wins over the starter's. A starter's description says pay and hours are to be set: ask the person for them and set them with update_job, and ask which questions are must-haves, before anything goes live.",
+      "Anything you pass wins over the starter's. A starter's description says pay and hours are to be set: ask the person for them and set them with update_job, and ask which questions are must-haves, before anything goes live. " +
+      "copy_from duplicates one of the workspace's own jobs instead, for a second opening of a role they've hired for: its fields, rubric, stages, forms and listings come across, the listings as drafts with new apply links, and no applicants. Fields you pass win; the title defaults to the original's with (copy).",
     inputSchema: object(
       {
         ...JOB_FIELDS,
         status: oneOf(JOB_STATUS, "DRAFT unless they say it's open."),
         starter: oneOf(STARTERS.map((s) => s.key), "Begin from this starter. title becomes optional."),
+        copy_from: str("Duplicate this job (its id, from list_jobs). title becomes optional. Not with starter."),
       },
       [],
     ),
@@ -264,6 +266,20 @@ export const TOOLS: McpTool[] = [
     handler: async (args, ctx) => {
       const input = jobInput(args);
       const key = s(args, "starter");
+      const source = s(args, "copy_from");
+      if (source) {
+        if (key) throw new UserError("Give starter or copy_from, not both.");
+        const made = await jobs.duplicateJob(ctx.userId, source, { ...input, status: undefined });
+        return {
+          id: made.job.id,
+          title: made.job.title,
+          status: made.job.status,
+          copiedFrom: made.from,
+          forms: made.forms,
+          listings: made.listings,
+          next: "The copy and its listings are drafts. Check pay and dates with the person, then update_job status OPEN and update_listing to put a listing live.",
+        };
+      }
       if (key) {
         const made = await starters.createFromStarter(ctx.userId, key, { ...input, title: s(args, "title") });
         return {
