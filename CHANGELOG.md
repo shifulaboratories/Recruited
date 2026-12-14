@@ -7,6 +7,13 @@ says so.
 
 ## Unreleased
 
+- Sign in without a password: an emailed one-time link, once the owner's mailbox is
+  connected, and Continue with Google, once the instance's owner adds a Google OAuth
+  client under Settings, Advanced (`set_google_sign_in`). Both sign in existing
+  accounts only. Password reset links now go by email too when a mailbox is connected.
+- Delete a whole workspace, teammates' accounts included, from Settings, Advanced, or
+  with `delete_workspace` after a dry run. It asks for the company name typed back.
+
 ## 0.3.0 — 14 December 2026
 
 - A voluntary demographics survey for US roles, offered after applying and kept apart

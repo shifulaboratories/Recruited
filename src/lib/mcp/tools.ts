@@ -19,6 +19,7 @@ import * as closeout from "@/lib/data/closeout";
 import * as sample from "@/lib/data/sample";
 import * as users from "@/lib/data/users";
 import * as settings from "@/lib/data/settings";
+import * as signIn from "@/lib/data/sign-in";
 import * as system from "@/lib/data/system";
 import * as team from "@/lib/data/team";
 import * as transfer from "@/lib/data/transfer";
@@ -1571,6 +1572,40 @@ export const TOOLS: McpTool[] = [
       if (siteKey === undefined && secretKey === undefined) return settings.spamCheckStatus();
       return settings.setTurnstile(ctx.userId, { siteKey: siteKey ?? "", secretKey: secretKey ?? "" });
     },
+  },
+  {
+    name: "set_google_sign_in",
+    title: "Turn Sign in with Google on or off",
+    description:
+      "Reach for this when the person wants a Continue with Google button on the sign-in page, or asks how people can sign in without a password. " +
+      "It signs in existing accounts only, by matching the Google address to an account's email; it never makes an account. (Emailed one-time sign-in links need no setup: the sign-in page offers them once the owner's mailbox is connected.) " +
+      "It needs an OAuth client from Google Cloud: APIs and Services, Credentials, Create credentials, OAuth client ID, type Web application, with the redirect URI this tool returns added as an authorized redirect URI. Call it with nothing first to get that URI, then walk the person through it. Never invent keys; ask for them. " +
+      "Send both keys to turn it on, two empty strings to turn it off, or nothing to see whether it's on. Only the instance's owner can change it. Returns on, the client ID and the redirect URI; the secret is stored and never shown again.",
+    inputSchema: object({
+      client_id: str("The OAuth client ID, ending in .apps.googleusercontent.com. Empty string turns it off."),
+      client_secret: str("The OAuth client secret from the same client. Empty string turns it off."),
+    }),
+    annotations: SET,
+    handler: async (args, ctx) => {
+      const clientId = s(args, "client_id");
+      const clientSecret = s(args, "client_secret");
+      if (clientId === undefined && clientSecret === undefined) return signIn.googleStatus(ctx.baseUrl);
+      return signIn.setGoogleSignIn(ctx.userId, { clientId: clientId ?? "", clientSecret: clientSecret ?? "" }, ctx.baseUrl);
+    },
+  },
+  {
+    name: "delete_workspace",
+    title: "Delete this whole workspace",
+    description:
+      "Reach for this only when the person says they want to delete their Recruited workspace or account, close it down, or start over from nothing. Owner only. " +
+      "It deletes, for good and with no undo, every job, listing, form, applicant, answer, file, message, interview and offer, the owner's account and every teammate's account, and ends this connection. Apply links stop working. On an instance left with nobody on it, the first-run setup screen comes back with a new code in the server log. " +
+      "Always call it first with dry_run true: that returns what would go and the exact text confirm needs (the company name, or the owner's email when there is none). Tell the person the counts, suggest export_workspace or Settings, Advanced, Download a backup first, and only then call it again with confirm set to what they typed. Never fill confirm in yourself without their go-ahead.",
+    inputSchema: object({
+      dry_run: bool("true: say what would be deleted and what confirm needs, deleting nothing."),
+      confirm: str("The company name (or owner's email) exactly as dry_run gave it, typed by the person."),
+    }),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    handler: (args, ctx) => users.deleteWorkspace(ctx.userId, { dryRun: args.dry_run === true, confirm: s(args, "confirm") }),
   },
   {
     name: "instance_health",

@@ -202,3 +202,34 @@ export async function signOutOthers(personId: string, keepHash: string | null) {
   const r = await db.session.deleteMany({ where: { userId: personId, ...(keepHash ? { tokenHash: { not: keepHash } } : {}) } });
   return { ended: r.count };
 }
+
+// ---------------------------------------------------------------------------
+// Deleting a workspace: its owner's account, every teammate's account and
+// everything the workspace holds, in one transaction. Takes the workspace's
+// userId first like any content function. It asks for the company name (or,
+// with none set, the owner's email) typed back, so a slip can't do it, and a
+// dry run says what would go. On an instance left with nobody on it, /setup
+// opens again with a fresh code in the server log.
+// ---------------------------------------------------------------------------
+
+export async function deleteWorkspace(userId: string, input: { confirm?: string; dryRun?: boolean }) {
+  const owner = await db.user.findUnique({ where: { id: userId }, select: { companyName: true, email: true } });
+  if (!owner) throw new UserError("No such workspace.");
+  const [jobs, applications, teammates] = await Promise.all([
+    db.job.count({ where: { userId } }),
+    db.application.count({ where: { userId } }),
+    db.membership.count({ where: { workspaceId: userId } }),
+  ]);
+  const confirmWith = owner.companyName.trim() || owner.email;
+  const counts = { jobs, applications, teammates };
+  if (input.dryRun) return { deleted: false, wouldDelete: counts, confirmWith };
+  if ((input.confirm ?? "").trim().toLowerCase() !== confirmWith.toLowerCase())
+    throw new UserError(`To delete the workspace, type its name exactly: ${confirmWith}. Nothing was deleted.`);
+  await db.$transaction([db.user.deleteMany({ where: { membership: { workspaceId: userId } } }), db.user.delete({ where: { id: userId } })]);
+  const instanceEmpty = await needsSetup();
+  if (instanceEmpty) {
+    const { provisionOwner } = await import("@/lib/provision");
+    await provisionOwner();
+  }
+  return { deleted: true, counts, instanceEmpty };
+}
