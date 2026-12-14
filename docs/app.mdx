@@ -82,3 +82,7 @@ Each applicant's status page has **Withdraw my application**. It moves them to R
 ## Ready for screening
 
 When someone passes every must-have question on a job that has a screening form, the daily brief suggests them for screening until an invite is drafted. It's a suggestion: Claude drafts the invites when you say so, and nothing goes out until you send it.
+
+## The offer page
+
+Each offer version has its own page for the applicant, linked under the offer on their page and returned by `record_offer`. Claude puts the link in the offer email. The page shows the terms once you mark that version extended; a draft shows "not ready yet", and an older version's link says it was replaced. The applicant accepts by typing their full name, or declines. Their answer becomes the offer's status, marked as theirs, and shows on the applicant's page and in the daily brief. Accepting doesn't move them to Hired: that stays your step. Nothing is emailed when they answer.

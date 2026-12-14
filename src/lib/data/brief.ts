@@ -28,7 +28,7 @@ export async function dailyBrief(userId: string, opts: { since?: string; now?: D
   const awake: Prisma.ApplicationWhereInput = { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }] };
 
   const arrivedCount = await db.application.count({ where: { userId, ...LIVE, createdAt: { gte: since } } });
-  const [arrived, proposals, screening, upcoming, awaitingPick, needScorecard, drafts, references, offers, withProbes, replies, readyToScreen, withdrew] = await Promise.all([
+  const [arrived, proposals, screening, upcoming, awaitingPick, needScorecard, drafts, references, offers, withProbes, replies, readyToScreen, withdrew, offerAnswers] = await Promise.all([
     db.application.findMany({
       where: { userId, ...LIVE, createdAt: { gte: since } },
       orderBy: { createdAt: "desc" },
@@ -97,6 +97,11 @@ export async function dailyBrief(userId: string, opts: { since?: string; now?: D
       select: { id: true, ...who },
     }),
     db.application.findMany({ where: { userId, ...LIVE, withdrawnAt: { gte: since } }, take: 25, select: { id: true, withdrawnAt: true, ...who } }),
+    db.offer.findMany({
+      where: { userId, application: LIVE, answeredBy: "applicant", statusAt: { gte: since } },
+      take: 25,
+      select: { id: true, status: true, acceptedName: true, statusAt: true, application: { select: { id: true, ...who } } },
+    }),
   ]);
 
   const app = (a: { id: string; candidate: { name: string }; job: { id: string; title: string } }) => ({ applicationId: a.id, candidate: a.candidate.name, job: a.job.title });
@@ -108,6 +113,8 @@ export async function dailyBrief(userId: string, opts: { since?: string; now?: D
     repliesFromApplicants: { count: replies.length, items: replies.map((m) => ({ messageId: m.id, subject: m.subject, at: m.sentAt, ...app(m.application) })) },
     /** Suggestions only: draft the screening invite (prep_message SCREENING_INVITE) when the person says so. */
     readyForScreening: { count: readyToScreen.length, items: readyToScreen.map(app) },
+    /** Answers given on the applicant's offer page. Accepted doesn't move them to HIRED; that's the person's step. */
+    offersAnswered: { count: offerAnswers.length, items: offerAnswers.map((o) => ({ offerId: o.id, answer: o.status, acceptedName: o.acceptedName || undefined, at: o.statusAt, ...app(o.application) })) },
     withdrew: { count: withdrew.length, items: withdrew.map((a) => ({ ...app(a), at: a.withdrawnAt })) },
     newApplicants: { count: arrivedCount, items: arrived.map((a) => ({ ...app(a), qualified: a.qualified, at: a.createdAt })) },
     proposalsToDecide: { count: proposals.length, items: proposals.map((a) => ({ ...app(a), proposedTier: a.proposedTier, rank: a.proposedRank })) },
@@ -122,7 +129,7 @@ export async function dailyBrief(userId: string, opts: { since?: string; now?: D
     referencesAnswered: { count: references.length, items: references.map((r) => ({ referee: r.name, at: r.submittedAt, ...app(r.application) })) },
     offersOut: { count: offers.length, items: offers.map((o) => ({ offerId: o.id, version: o.version, respondBy: o.respondBy, ...app(o.application) })) },
   };
-  const quiet = [brief.readyForScreening, brief.withdrew, brief.repliesFromApplicants, brief.newApplicants, brief.proposalsToDecide, brief.screeningNotAnswered, brief.interviewsNext48h, brief.waitingForApplicantToPickATime, brief.scorecardsMissing, brief.unsentDrafts, brief.referencesAnswered, brief.offersOut].every((x) => x.count === 0);
+  const quiet = [brief.offersAnswered, brief.readyForScreening, brief.withdrew, brief.repliesFromApplicants, brief.newApplicants, brief.proposalsToDecide, brief.screeningNotAnswered, brief.interviewsNext48h, brief.waitingForApplicantToPickATime, brief.scorecardsMissing, brief.unsentDrafts, brief.referencesAnswered, brief.offersOut].every((x) => x.count === 0);
   const [retention, snoozed] = await Promise.all([retentionDue(userId, 30), db.application.count({ where: { userId, ...LIVE, snoozedUntil: { gt: now } } })]);
   return {
     ...brief,

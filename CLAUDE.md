@@ -27,12 +27,14 @@ A feature is done when an assistant connected over MCP can do it end to end. Ord
    connection token, which is the person's own. `seatFor` in `src/lib/data/team.ts` turns
    a person into the workspace's id plus a role, and nothing else does. The public paths
    (`/apply/<slug>`, `/f/<slug>?t=`, `/ref/<token>`, `/book/<token>`, `/s/<slug>`,
-   `/careers/<slug>`, `/status/<token>`, `/score/<token>`) live in
+   `/careers/<slug>`, `/status/<token>`, `/score/<token>`, `/offer/<token>`) live in
    `src/lib/data/public.ts`, resolve the owner from the row the slug names, and return
    only what the page shows. `/s/` is the one that shows answers, and only after the
    owner turned the link on; it never shows email, phone, notes or files. `/status/` is the
    applicant's own, and says closed only after they were told. `/join/<token>`, an invite,
    lives in `team.ts` and shows only the company, the role and the invited address.
+   `/offer/` shows one offer version's terms only once it is EXTENDED, and only the
+   latest version can be answered.
 2. **Roles are checked twice.** A narrow role (hiring manager, interviewer) gets only the
    tools in `SCOPED_TOOLS` (`src/lib/team.ts`), hidden from tools/list, not just refused;
    recruiters get everything but `OWNER_TOOLS`. Then every `job_id`, `application_id`,
@@ -74,7 +76,7 @@ src/lib/mcp/tools.ts        Every tool and prompt.
 src/lib/mcp/handler.ts      Transport and the server instructions.
 src/components/public-form.tsx  The apply/screening form and its recorder.
 src/app/(app)/              Jobs, applicants, one applicant, Connect Claude.
-src/app/apply/, f/, ref/, book/, s/, careers/, status/, score/, join/, how-forms-work/  The public pages. Only /careers/ and a LIVE
+src/app/apply/, f/, ref/, book/, s/, careers/, status/, score/, offer/, join/, how-forms-work/  The public pages. Only /careers/ and a LIVE
                             careers-board apply page may be indexed; every other link is unlisted.
 brand/                      The brand kit. Colours come from brand/tokens/tokens.css only.
 docs/                       The manual (Mintlify, docs.json): hand-written pages, plus tools/*.mdx,

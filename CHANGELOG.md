@@ -7,6 +7,9 @@ says so.
 
 ## Unreleased
 
+- An offer page for the applicant. Each offer version has a link where they read the
+  terms (once it's extended) and accept by typing their name, or decline. The answer
+  shows on their page and in the brief; hiring them stays your step.
 - Send later. A draft can go at 9am the applicant's time (Send at 9am their time, or
   `send_message` with `send_at`), or at an exact time up to 30 days ahead.
 - Applicants can withdraw from their status page. They move to Rejected, interviews

@@ -969,3 +969,18 @@ page, the history, the brief and stage webhooks. The status page then says Withd
 closed job already existed (Open for applications). Ready for screening is a brief
 section only: NEW, qualified true, job has a screening form, no SCREENING_INVITE drafted
 or sent. It suggests; the assistant drafts on a yes.
+
+## 2026-12-14: The offer page (/offer/<token>)
+
+Each Offer version gets its own token when it's recorded (`Offer.token`, minted on first
+use for older rows, regenerated on restore like the other public tokens). One link per
+version rather than per application, so a link in an old email can never show newer
+terms by surprise: it says "replaced". Terms show only when the version is EXTENDED; a
+DRAFT says not ready, so a figure still being argued over never leaks. Accept needs the
+typed full name (`acceptedName`), decline doesn't; `answeredBy` = "applicant" tells the
+team it was the applicant's press, and the team setting a status clears it. The first
+answer stands (an updateMany on status EXTENDED). Accepting doesn't move the stage:
+HIRED is the person's call, and it's what fires the hired webhook. Plain form posts
+under the public rate limit; error codes, not text, travel in the redirect, so the page
+can't be made to show arbitrary words. No new tool: record_offer returns link, and
+prep_message's offer carries it with guidance to mark the version EXTENDED when it goes.

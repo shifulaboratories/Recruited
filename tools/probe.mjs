@@ -1349,6 +1349,36 @@ try {
     ok(!(await listed()), "still suggested after the invite was drafted");
   });
 
+  await check("an applicant reads and answers an extended offer on their own page; drafts, old versions and other workspaces can't be", async () => {
+    const oJob = await call("create_job", a, { title: "Offer Page Probe Role", status: "OPEN" });
+    const oid = (await call("add_applicant", a, { job_id: oJob.id, name: "Ola Offer", email: `ola-${stamp}@probe.invalid` })).applicationId;
+    const v1 = await call("record_offer", a, { application_id: oid, pay_amount: 40000, pay_currency: "PHP", pay_period: "month", hours: "40 a week" });
+    ok(v1.link && /\/offer\//.test(v1.link) && !("token" in v1), `record_offer's link: ${v1.link}`);
+    const t1 = v1.link.split("/offer/")[1];
+    const draft = await publicData.publicOffer(t1);
+    ok(draft.state === "not_ready" && draft.terms === null, "a DRAFT offer shows its terms");
+    await refuses(publicData.answerOffer(t1, { accept: true, name: "Ola Offer" }), /can't be answered/);
+    const v2 = await call("record_offer", a, { application_id: oid, pay_amount: 45000 });
+    await call("record_offer", a, { offer_id: v2.id, status: "EXTENDED" });
+    const t2 = v2.link.split("/offer/")[1];
+    ok((await publicData.publicOffer(t1)).state === "replaced", "the old version's link still offers it");
+    await refuses(publicData.answerOffer(t1, { accept: true, name: "Ola Offer" }), /replaced/);
+    const page = await publicData.publicOffer(t2);
+    ok(page.state === "extended" && /45,000/.test(page.terms.pay) && page.terms.hours === "40 a week", `the page: ${JSON.stringify(page)}`);
+    ok(!JSON.stringify(page).includes(`ola-${stamp}`), "the offer page shows the applicant's email");
+    await refuses(publicData.answerOffer(t2, { accept: true, name: " " }), /full name/);
+    await publicData.answerOffer(t2, { accept: true, name: "Ola  Offer" });
+    await publicData.answerOffer(t2, { accept: false });
+    const row = await db.offer.findUnique({ where: { id: v2.id } });
+    ok(row.status === "ACCEPTED" && row.answeredBy === "applicant" && row.acceptedName === "Ola Offer", `after accepting then declining: ${row.status} ${row.acceptedName}`);
+    ok((await db.application.findUnique({ where: { id: oid } })).stage !== "HIRED", "accepting hired them");
+    ok((await call("daily_brief", a, {})).offersAnswered.items.some((x) => x.applicationId === oid && x.answer === "ACCEPTED"), "the brief doesn't show the answer");
+    const prep = await call("prep_message", a, { application_id: oid, kind: "OFFER" });
+    ok(prep.offer.link === v2.link, "prep_message doesn't give the latest version's link");
+    await refuses(call("prep_message", b, { application_id: oid, kind: "OFFER" }));
+    ok((await publicData.publicOffer("nope")) === null, "a made-up token found an offer");
+  });
+
   await check("the owner changes a role, withdraws an invite and removes a teammate, whose connection then stops", async () => {
     const changed = await call("update_teammate", a, { teammate_id: hm.id, role: "RECRUITER" });
     ok(changed.role === "RECRUITER" && changed.jobIds.length === 0, "the role didn't change");

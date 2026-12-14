@@ -877,7 +877,8 @@ export const TOOLS: McpTool[] = [
       "Write down an offer to an applicant. With application_id it saves a NEW VERSION: terms you leave out carry over from the version before (the first takes currency and period from the job), so a counter at a higher figure is just pay_amount. Every version is kept, which is the history of the negotiation. " +
       "With offer_id and status it changes only that version's status: EXTENDED once it has gone to them, then ACCEPTED, DECLINED or WITHDRAWN. " +
       "Only the terms the person gave you; never fill a gap with a plausible number. Returns pay formatted and which terms changed from the last version. " +
-      "It sends nothing: to write the offer email, prep_message with kind OFFER, which reads the latest version. It doesn't move the stage.",
+      "It sends nothing: to write the offer email, prep_message with kind OFFER, which reads the latest version. It doesn't move the stage. " +
+      "Each version has link, the applicant's own page where they read the terms and accept (typing their name) or decline. The page shows the terms only once the version is EXTENDED, and only the latest version can be answered; their answer shows as the status, with answeredBy applicant.",
     inputSchema: object({
       application_id: str("The application, to save a new version."),
       offer_id: str("An offer version's id, to change only its status."),
@@ -909,7 +910,8 @@ export const TOOLS: McpTool[] = [
         respondBy: s(args, "respond_by"),
         status: s(args, "status"),
       });
-      return o;
+      const { token, ...rest } = o;
+      return { ...rest, link: token ? `${ctx.baseUrl}${interviews.offerPath(token)}` : null };
     },
   },
   {

@@ -37,7 +37,7 @@ import {
   setTier,
 } from "@/server/actions";
 import { ActionForm, AskClaude, CopyButton, DateTimeInput, LocalTime, When } from "@/components/forms";
-import { interviewsAndOffers } from "@/lib/data/interviews";
+import { interviewsAndOffers, offerPath } from "@/lib/data/interviews";
 import { OFFER_TERM_LABEL, RECOMMENDATION_LABEL, RECOMMENDATIONS } from "@/lib/scorecards";
 import { KIND_LABEL, MAILTO_SAFE_LENGTH, MESSAGE_KINDS, mailtoLink } from "@/lib/messages";
 import { ArrivalBar, OriginBadge, ProvenanceBar, QualifiedChip, StyleBadge, TierChip, tierTone } from "@/components/provenance";
@@ -674,6 +674,20 @@ export default async function ApplicationPage({ params, searchParams }: { params
                 )}
               </dl>
               {o.terms && <p className="text-rt-muted whitespace-pre-wrap">{o.terms}</p>}
+              {o.answeredBy === "applicant" && (
+                <p className="text-[13px] text-rt-foreground">
+                  {o.status === "ACCEPTED" ? `They accepted on their offer page${o.acceptedName ? `, typing "${o.acceptedName}"` : ""}` : "They declined on their offer page"}
+                  {o.statusAt ? `, ${o.statusAt.toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}.
+                </p>
+              )}
+              {latest && o.token && (
+                <p className="text-[12px] text-rt-faint">
+                  <a className="link" href={offerPath(o.token)} target="_blank" rel="noreferrer">
+                    Their offer page
+                  </a>
+                  {o.status === "DRAFT" ? ": it shows the terms once you mark this version extended." : ": where they read it and accept or decline."}
+                </p>
+              )}
               {latest && (
                 <div className="seg" role="group" aria-label="Offer status">
                   {(["DRAFT", "EXTENDED", "ACCEPTED", "DECLINED", "WITHDRAWN"] as const).map((st) => (

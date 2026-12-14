@@ -691,6 +691,12 @@ model Offer {
   respondBy     DateTime?
   status        OfferStatus @default(DRAFT)
   statusAt      DateTime?
+  /// The applicant's link to read and answer this version (/offer/<token>). Made with the version.
+  token         String?     @unique
+  /// "applicant" when they answered on that page; "" when the team set the status.
+  answeredBy    String      @default("")
+  /// The full name they typed to accept.
+  acceptedName  String      @default("")
   createdAt     DateTime    @default(now())
 
   user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
