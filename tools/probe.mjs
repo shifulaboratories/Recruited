@@ -365,6 +365,28 @@ try {
     ok(foreign.position === null && !foreign.prev && !foreign.next, "another workspace walks into A's applicants");
   });
 
+  await check("list_applications pages with a cursor, compact rows are short, and another workspace's cursor is refused", async () => {
+    const all = (await call("list_applications", a, { sort: "tier" })).applications.map((r) => r.id);
+    const walked = [];
+    let cursor;
+    for (let i = 0; i < 10; i++) {
+      const page = await call("list_applications", a, { sort: "tier", limit: 1, ...(cursor ? { cursor } : {}) });
+      walked.push(...page.applications.map((r) => r.id));
+      ok(page.total === all.length, `page ${i} says ${page.total}, not ${all.length}`);
+      cursor = page.nextCursor;
+      if (!cursor) break;
+    }
+    ok(JSON.stringify(walked) === JSON.stringify(all), `one at a time walked ${walked.length} of ${all.length}, or in another order`);
+    const compact = await call("list_applications", a, { compact: true, sort: "tier" });
+    ok(compact.applications.length === all.length && !("provenance" in compact.applications[0]) && !("email" in compact.applications[0]), "compact rows carry the long fields");
+    ok(compact.applications[0].id === all[0] && "effectiveTier" in compact.applications[0], "compact rows aren't in the same order, or lack the tier");
+    const foreign = await rpcCall(b, "list_applications", { cursor: all[0] });
+    ok(foreign.error, "B paged with one of A's applicants as the cursor");
+    const last = all[all.length - 1];
+    const near = await appsData.applicationNeighbors(a.id, last, { sort: "tier" });
+    ok(near.next === null && near.prev === all[all.length - 2] && near.position === all.length, `the last one's neighbors are ${JSON.stringify(near)}`);
+  });
+
   await check("the job, form and listing writes land", async () => {
     await call("update_job", a, { job_id: job.id, team: "Operations" });
     await call("update_form", a, {
@@ -544,6 +566,29 @@ try {
     ok(h.database.ok && h.database.latestMigration, "no database status");
     ok(h.errors.recent.some((e) => e.where === `probe-${stamp}` && /a probe error/.test(e.message)), "the recorded error isn't listed");
     await db.user.update({ where: { id: a.id }, data: { role: "MEMBER" } });
+  });
+
+  await check("a slow query lands in health as SQL without its values, and Server-Timing counts the database", async () => {
+    const marker = `probe-slow-${stamp}`;
+    await db.$queryRawUnsafe(`SELECT pg_sleep(0.6)::text AS slept, $1::text AS "${marker}"`, "a-secret-value");
+    let row;
+    for (let i = 0; i < 20 && !row; i++) {
+      await new Promise((done) => setTimeout(done, 100));
+      row = await db.slowQuery.findFirst({ where: { query: { contains: marker } } });
+    }
+    ok(row && row.ms >= 500, "the slow query wasn't kept");
+    ok(!row.query.includes("a-secret-value"), "the slow query kept its values");
+    await db.user.update({ where: { id: a.id }, data: { role: "OWNER" } });
+    const h = await call("instance_health", a, {});
+    await db.user.update({ where: { id: a.id }, data: { role: "MEMBER" } });
+    ok(h.slowQueries.lastSevenDays >= 1 && h.slowQueries.slowest.some((q) => q.query.includes(marker)), "health doesn't list the slow query");
+    const { timed, withTiming } = await load("timing.ts");
+    const res = await timed(async () => {
+      await db.user.count();
+      return withTiming(new Response("ok"));
+    });
+    ok(/^db;dur=\d+;desc="1 query", total;dur=\d+$/.test(res.headers.get("server-timing") ?? ""), `Server-Timing is ${res.headers.get("server-timing")}`);
+    await db.slowQuery.deleteMany({ where: { query: { contains: marker } } });
   });
 
   await check("a mailbox is saved only after it signs in, and its password never comes back", async () => {

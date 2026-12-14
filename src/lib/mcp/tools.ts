@@ -512,7 +512,9 @@ export const TOOLS: McpTool[] = [
     title: "List applications",
     description:
       "Applicants, newest first, one row each: job, stage, tier (decided and proposed), where they came from, whether they met the must-haves, and a provenance roll-up of their written answers (how many typed, pasted, injected, and likely written with AI). " +
-      "Use it for 'who applied this week', 'who's waiting in NEW', or to find someone by name or email with search. Read get_application before judging anyone. Capped at 100 unless you raise limit; the result says the total.",
+      "Use it for 'who applied this week', 'who's waiting in NEW', or to find someone by name or email with search. Read get_application before judging anyone. " +
+      "100 rows unless you raise limit (500 at most); the result says the total, and when there are more it gives nextCursor: call again with the same filters and cursor set to it for the next page. " +
+      "compact: true returns only who, which job, stage, tier and when for each row, for skimming hundreds of people.",
     inputSchema: object({
       job_id: str("Only this job."),
       stage: oneOf(STAGE_VALUES, "Only this stage."),
@@ -522,10 +524,12 @@ export const TOOLS: McpTool[] = [
       sort: oneOf(["newest", "tier"], "newest (default), or tier: decided A first, then proposals, by rank."),
       search: str("Part of a name, an email address or a job title; case doesn't matter."),
       limit: num("Rows to return, up to 500."),
+      cursor: str("nextCursor from the previous page, with the same filters, for the rows after it."),
+      compact: bool("true: fewer fields per row (no email, source, step, must-haves or provenance)."),
     }),
     annotations: READ,
     handler: async (args, ctx) =>
-      applications.listApplications(ctx.userId, {
+      (args.compact === true ? applications.listApplicationsCompact : applications.listApplications)(ctx.userId, {
         jobId: s(args, "job_id"),
         jobIds: ctx.seat.jobIds,
         stage: s(args, "stage") as Stage | undefined,
@@ -535,6 +539,7 @@ export const TOOLS: McpTool[] = [
         sort: s(args, "sort") as "newest" | "tier" | undefined,
         search: s(args, "search"),
         limit: n(args, "limit"),
+        cursor: s(args, "cursor"),
       }),
   },
   {
@@ -1477,7 +1482,8 @@ export const TOOLS: McpTool[] = [
       "Reach for this when something in Recruited failed, looks slow or looks wrong, or the person asks whether their instance is healthy. Owner only. " +
       "Returns whether the database answers and how fast, the latest migration applied, account, job and application totals, whether the spam check is on, " +
       "the errors the server caught: how many in the last seven days and the newest twenty, each with where it happened, the message and when, and when the last error alert email went out (20 or more errors in an hour mails the owner, at most once a day), " +
-      "and when each background job last ran. " +
+      "and when each background job last ran, " +
+      "and slow database queries: how many took 500 ms or more in the last seven days and the ten slowest, as SQL with placeholders (never the values). A few slow queries on a big workspace are normal; many on the same statement are worth reporting as an issue. " +
       "Read-only. Explain an error in plain words and say what the person can do; don't guess at causes the message doesn't support.",
     inputSchema: object({}),
     annotations: READ,

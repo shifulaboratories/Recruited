@@ -1,6 +1,7 @@
 import { corsHeaders, handleMcpPost, mcpUnauthorized } from "@/lib/mcp/handler";
 import { userByConnectionToken } from "@/lib/data/connections";
 import { baseUrlFromRequest } from "@/lib/auth";
+import { timed, withTiming } from "@/lib/timing";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -13,10 +14,13 @@ type Params = { params: Promise<{ token: string }> };
  * one user on every request.
  */
 export async function POST(request: Request, { params }: Params) {
-  const { token } = await params;
-  const found = await userByConnectionToken(token);
-  if (!found) return mcpUnauthorized();
-  return handleMcpPost(request, found.user, await baseUrlFromRequest(request));
+  // Server-Timing says how much of the call was the database, for anyone timing a slow tool.
+  return timed(async () => {
+    const { token } = await params;
+    const found = await userByConnectionToken(token);
+    if (!found) return mcpUnauthorized();
+    return withTiming(await handleMcpPost(request, found.user, await baseUrlFromRequest(request)));
+  });
 }
 
 export async function GET(_request: Request, { params }: Params) {

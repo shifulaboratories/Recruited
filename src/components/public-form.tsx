@@ -3,11 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import Script from "next/script";
 import type { FormQuestion } from "@/lib/forms";
-import { FILE_TYPES, WRITTEN_TYPES } from "@/lib/forms";
+import { FILE_TYPES, WRITTEN_TYPES } from "@/lib/question-types";
 import { EMPTY_TELEMETRY, type FieldTelemetry } from "@/lib/provenance";
 import { acceptAttr, acceptLabel, MAX_FILE_BYTES, MAX_VIDEO_BYTES } from "@/lib/files";
-import { toHtml } from "@/lib/boards";
-import { VideoAnswer } from "@/components/video-answer";
+import { toHtml } from "@/lib/markdown";
+import dynamic from "next/dynamic";
+
+// The camera recorder loads only on a form that asks for a video answer.
+const VideoAnswer = dynamic(() => import("@/components/video-answer").then((m) => m.VideoAnswer));
 
 /**
  * The public form, with the provenance recorder built in.

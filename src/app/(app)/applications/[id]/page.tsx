@@ -62,19 +62,24 @@ export default async function ApplicationPage({ params, searchParams }: { params
   if (!(await reaches(seat, { applicationId: id }))) notFound();
   // A hiring manager reads, moves, tiers, notes and interviews; messages, offers, references and sharing are for owners and recruiters.
   const full = seesEverything(seat.role);
-  const a = await found(getApplication(userId, id, { jobIds: seat.jobIds }));
-  const io = await interviewsAndOffers(userId, id);
-  const refs = await listReferences(userId, id);
-  const mail = await getMailbox(userId);
-  const saved = full ? await listTemplates(userId) : [];
-  const history = (await applicantTimeline(userId, id, { full })).reverse();
-  const { members } = await listTeam(userId);
-  const base = await baseUrl();
+  // One round of reads, side by side: none of them needs another's answer.
+  // found(): a missing applicant is a 404, whichever read notices first.
+  const [a, io, refs, mail, saved, timeline, { members }, base, near] = await found(Promise.all([
+    getApplication(userId, id, { jobIds: seat.jobIds }),
+    interviewsAndOffers(userId, id),
+    listReferences(userId, id),
+    getMailbox(userId),
+    full ? listTemplates(userId) : Promise.resolve([]),
+    applicantTimeline(userId, id, { full }),
+    listTeam(userId),
+    baseUrl(),
+    // The same order as the Applicants list (A tier first), narrowed by its filters when you came from one.
+    applicationNeighbors(userId, id, { ...filtered, jobIds: seat.jobIds }),
+  ]));
+  const history = timeline.reverse();
   const latestOffer = io.offers.at(-1);
   const board = a.listing ? `${boardByKey(a.listing.board)?.name ?? a.listing.board} · listing ${a.listing.variant}` : a.source || "added by hand";
   const tone = tierTone(a.effectiveTier);
-  // The same order as the Applicants list (A tier first), narrowed by its search when you came from one.
-  const near = await applicationNeighbors(userId, id, { ...filtered, jobIds: seat.jobIds });
   const hrefOf = (other: string | null) => (other ? (query ? `/applications/${other}?${query}` : `/applications/${other}`) : null);
   const prevHref = hrefOf(near.prev);
   const nextHref = hrefOf(near.next);
@@ -110,7 +115,9 @@ export default async function ApplicationPage({ params, searchParams }: { params
               <span className="btn btn-quiet text-xs opacity-50" aria-disabled="true">Previous</span>
             )}
             {nextHref ? (
-              <Link href={nextHref} className="btn btn-quiet text-xs" aria-label="Next applicant (J)">
+              // Fetched whole in the background, so J lands at once. Only next: reviews
+              // mostly go forward, and each prefetch is a full page render on the server.
+              <Link href={nextHref} prefetch className="btn btn-quiet text-xs" aria-label="Next applicant (J)">
                 Next
               </Link>
             ) : (
@@ -361,7 +368,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
                               <RecordedVideo src={filePath(f.id)} className="w-full max-w-[520px] aspect-video rounded-lg bg-black" />
                             ) : f.mimeType.startsWith("image/") && f.mimeType !== "image/heic" ? (
                               // eslint-disable-next-line @next/next/no-img-element
-                              <img src={filePath(f.id)} alt={f.filename} className="max-h-56 max-w-full rounded border border-rt-border" />
+                              <img src={filePath(f.id)} alt={f.filename} loading="lazy" decoding="async" className="max-h-56 max-w-full rounded border border-rt-border" />
                             ) : (
                               <span className="btn text-xs">Open {f.mimeType === "application/pdf" ? "PDF" : "file"}</span>
                             )}
