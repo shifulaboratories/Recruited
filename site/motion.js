@@ -1,838 +1,435 @@
-/**
- * recruited.tools — the page's behaviour. Ported from hired.tools.
- *
- * Rules this file keeps, because the product keeps them:
- *
- * 1. Nothing here is required to read the page. Every string that gets typed,
- *    every element that fades in and every number that counts up is already in
- *    the HTML. The `js` class added in the document head is what opts an
- *    element into being hidden first — so with scripting off, or before this
- *    file arrives, the page is simply finished.
- * 2. Nothing loops. Animations play once, on entry, and then hold.
- * 3. Anyone who has asked their system to calm down gets a still page. The
- *    stylesheet neutralises the transitions; `calm` below skips the work.
- */
-
+/* recruited.tools — the page's motion. No dependencies.
+   Everything here is an enhancement: without it the page is finished and
+   readable, and with reduced motion asked for, every piece shows its end state. */
 (function () {
   "use strict";
-
+  var doc = document.documentElement;
   var calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var $ = function (sel, root) { return (root || document).querySelector(sel); };
-  var $$ = function (sel, root) {
-    return Array.prototype.slice.call((root || document).querySelectorAll(sel));
-  };
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
 
-  /** Run fn the first time el crosses into view, then stop watching it. */
-  function once(el, fn, margin) {
-    if (!("IntersectionObserver" in window)) { fn(el); return; }
-    var io = new IntersectionObserver(
-      function (entries) {
-        entries.forEach(function (entry) {
-          if (!entry.isIntersecting) return;
-          io.unobserve(entry.target);
-          fn(entry.target);
-        });
-      },
-      { rootMargin: margin || "0px 0px -12% 0px", threshold: 0.15 }
-    );
+  /* ---- Theme ------------------------------------------------------------ */
+  function applyShots() {
+    var light = doc.getAttribute("data-theme") === "light";
+    $$("img[data-dark]").forEach(function (img) { img.src = light ? img.dataset.light : img.dataset.dark; });
+  }
+  var tbtn = $("[data-theme-toggle]");
+  if (tbtn) {
+    tbtn.addEventListener("click", function () {
+      var light = doc.getAttribute("data-theme") === "light";
+      doc.setAttribute("data-theme", light ? "dark" : "light");
+      try { localStorage.setItem("rt-theme", light ? "dark" : "light"); } catch (e) {}
+      tbtn.setAttribute("aria-label", light ? "Switch to light mode" : "Switch to dark mode");
+      applyShots();
+      if (window.__sankey) window.__sankey();
+    });
+  }
+  applyShots();
+
+  /* ---- Words: split headings so each word rises on its own --------------- */
+  $$("[data-words]").forEach(function (el) {
+    var base = +(el.dataset.delay || 0);
+    var words = el.textContent.trim().split(/\s+/);
+    el.textContent = "";
+    words.forEach(function (w, i) {
+      var o = document.createElement("span"); o.className = "w";
+      var n = document.createElement("span"); n.textContent = w; n.style.setProperty("--d", base + i);
+      o.appendChild(n); el.appendChild(o);
+      if (i < words.length - 1) el.appendChild(document.createTextNode(" "));
+    });
+  });
+
+  /* ---- Reveal on scroll ------------------------------------------------- */
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      e.target.classList.add("in");
+      io.unobserve(e.target);
+      e.target.dispatchEvent(new CustomEvent("revealed"));
+    });
+  }, { rootMargin: "0px 0px -12% 0px", threshold: 0.08 });
+  $$("[data-reveal], [data-words], .cell").forEach(function (el) {
+    /* The hero is on screen at load: it plays straight away, staggered by --i. */
+    if (calm || el.closest(".hero")) { requestAnimationFrame(function () { el.classList.add("in"); }); return; }
     io.observe(el);
-  }
-
-  // -------------------------------------------------------------------------
-  // One pointer, one frame
-  //
-  // A dozen things on this page answer the cursor: two marks, the bento cards,
-  // the primary buttons, the two files. Each used to attach its own
-  // `pointermove` and read a bounding box inside it, and a read that happens
-  // after somebody else's write is a forced layout — so moving the mouse cost
-  // twelve of them, every event, which is exactly the kind of thing that makes
-  // a page feel like it is dragging.
-  //
-  // They share one listener and one frame now: every rect is read together,
-  // then every style is written together. One layout per frame, whatever is
-  // watching.
-  // -------------------------------------------------------------------------
-
-  var watchers = [];
-  var cursor = { x: 0, y: 0, near: false };
-  var pointerFrame = 0;
-
-  function runWatchers() {
-    pointerFrame = 0;
-    // Reads first, all of them.
-    for (var i = 0; i < watchers.length; i++) {
-      watchers[i].box = watchers[i].el.getBoundingClientRect();
-    }
-    // Then the writes, which cannot invalidate a read that has already happened.
-    for (var j = 0; j < watchers.length; j++) {
-      watchers[j].apply(watchers[j].box, cursor);
-    }
-  }
-
-  function schedule() {
-    if (!pointerFrame) pointerFrame = requestAnimationFrame(runWatchers);
-  }
-
-  /** Answer the pointer. `apply` is handed the element's rect and the cursor. */
-  function follows(el, apply) {
-    if (calm) return;
-    watchers.push({ el: el, apply: apply, box: null });
-    if (watchers.length === 1) {
-      window.addEventListener(
-        "pointermove",
-        function (event) {
-          cursor.x = event.clientX;
-          cursor.y = event.clientY;
-          cursor.near = true;
-          schedule();
-        },
-        { passive: true }
-      );
-      window.addEventListener("pointerleave", function () {
-        cursor.near = false;
-        schedule();
-      });
-    }
-  }
-
-  /** -1..1 across a box grown by `reach` times its own size. */
-  function offset(box, point, axis, reach) {
-    var mid = axis === "x" ? box.left + box.width / 2 : box.top + box.height / 2;
-    var span = (axis === "x" ? box.width : box.height) * (reach || 1);
-    if (!span) return 0;
-    return Math.max(-1, Math.min(1, (point - mid) / span));
-  }
-
-  // -------------------------------------------------------------------------
-  // The mark, built out into an object
-  //
-  // The markup ships the flat SVG. This puts a preserve-3d stage beside it and
-  // only then adds `on`, which is what hides the picture — so the mark is the
-  // mark with scripting off, and this file failing to load costs nothing.
-  //
-  // Geometry is the same 64-unit grid the SVG uses, expressed as fractions of
-  // --s so one element scales to any size: bar height 10.9%, longest bar 50%,
-  // corner radius 23.4%, the three bars at 26.6%, 44.5% and 62.5% down.
-  // -------------------------------------------------------------------------
-
-  // Recruited's mark: a head, shoulders, and a lighter line under them, on
-  // the same 64-unit grid as the SVG. x/y/w/h are fractions of --s, r is the
-  // corner radius as a fraction of --s, o the opacity.
-  var BARS = [
-    { x: 0.375, y: 0.25, w: 0.25, h: 0.25, r: 0.125, o: 1 },
-    { x: 0.25, y: 0.578125, w: 0.5, h: 0.109375, r: 0.0546875, o: 1 },
-    { x: 0.34375, y: 0.734375, w: 0.3125, h: 0.078125, r: 0.0390625, o: 0.55 },
-  ];
-
-  /** Slices through the slab. Enough that the rim reads as milled, not stepped. */
-  var SLICES = 14;
-
-  function buildMark(host) {
-    var size = parseFloat(host.getAttribute("data-mark3d")) || 24;
-    host.style.setProperty("--s", size + "px");
-
-    var depth = size * 0.24;
-    var stage = document.createElement("span");
-    stage.className = "m3d-stage";
-
-    var slab = document.createElement("span");
-    slab.className = "m3d-slab";
-    for (var i = 0; i < SLICES; i++) {
-      var slice = document.createElement("i");
-      slice.style.setProperty("--z", (i * depth) / SLICES);
-      slab.appendChild(slice);
-    }
-    stage.appendChild(slab);
-
-    BARS.forEach(function (spec, index) {
-      var bar = document.createElement("span");
-      bar.className = "m3d-bar";
-      bar.style.setProperty("--x", spec.x);
-      bar.style.setProperty("--y", spec.y);
-      bar.style.setProperty("--w", spec.w);
-      bar.style.setProperty("--h", spec.h);
-      bar.style.setProperty("--r", spec.r);
-      bar.style.setProperty("--o", spec.o);
-      bar.style.setProperty("--bi", index);
-
-      var grow = document.createElement("span");
-      for (var j = 0; j < 4; j++) {
-        var slice = document.createElement("i");
-        slice.style.setProperty("--z", j * size * 0.009);
-        grow.appendChild(slice);
-      }
-      bar.appendChild(grow);
-      stage.appendChild(bar);
-    });
-
-    var glass = document.createElement("span");
-    glass.className = "m3d-glass";
-    stage.appendChild(glass);
-
-    host.appendChild(stage);
-    host.classList.add("on");
-
-    // The field is the mark's own region grown by four times its size, so the
-    // cursor is answered well before it arrives rather than only on top of the
-    // 24px target itself.
-    follows(host, function (box, point) {
-      if (!box.width) return;
-      var dx = point.near ? offset(box, point.x, "x", 4) : 0;
-      var dy = point.near ? offset(box, point.y, "y", 4) : 0;
-      stage.style.setProperty("--ry", -23 + dx * 14 + "deg");
-      stage.style.setProperty("--rx", 12 - dy * 14 + "deg");
-      glass.style.setProperty("--gx", 34 - dx * 30 + "%");
-      glass.style.setProperty("--gy", 24 - dy * 22 + "%");
-    });
-
-    once(host, function (target) { target.classList.add("in"); });
-  }
-
-  $$("[data-mark3d]").forEach(buildMark);
-
-  // -------------------------------------------------------------------------
-  // The headline, a word at a time
-  //
-  // Each word gets a box that clips it and an inner span that rises out of the
-  // box. Element children — the accented span in the hero headline — are
-  // wrapped whole rather than taken apart, so the accent survives and any
-  // markup inside it comes along.
-  // -------------------------------------------------------------------------
-
-  $$("[data-words]").forEach(function (line) {
-    var pieces = [];
-
-    Array.prototype.slice.call(line.childNodes).forEach(function (node) {
-      if (node.nodeType === 3) {
-        node.textContent.split(/(\s+)/).forEach(function (chunk) {
-          if (!chunk.trim()) { if (chunk) pieces.push(document.createTextNode(chunk)); return; }
-          var inner = document.createElement("span");
-          inner.textContent = chunk;
-          pieces.push(inner);
-        });
-      } else if (node.nodeType === 1) {
-        pieces.push(node);
-      }
-    });
-
-    if (!pieces.length) return;
-
-    line.textContent = "";
-    var i = 0;
-    pieces.forEach(function (piece) {
-      if (piece.nodeType === 3) { line.appendChild(piece); return; }
-      var box = document.createElement("span");
-      box.className = "w";
-      box.style.setProperty("--wi", i++);
-      box.appendChild(piece);
-      line.appendChild(box);
-    });
-
-    line.classList.add("split");
-    once(line, function (target) { target.classList.add("in"); }, "0px");
   });
 
-  // -------------------------------------------------------------------------
-  // Pointer light on a card, and the pull on the primary action
-  //
-  // Both write a custom property and stop. No layout is read on move except
-  // the one rect, and neither runs at all for anyone who asked for calm.
-  // -------------------------------------------------------------------------
-
-  $$("[data-spot]").forEach(function (card) {
-    /* A card that leans towards the cursor. Two degrees is the whole range:
-       enough that it reads as an object being looked at, not enough for a
-       paragraph on it to start keystoning. The axis is perpendicular to the
-       direction of the cursor, which is what makes it lean *towards* it rather
-       than about one edge — and it goes on `rotate`, not `transform`, because
-       the reveal owns `transform` on these elements. */
-    var leans = card.hasAttribute("data-lean");
-
-    follows(card, function (box, point) {
-      card.style.setProperty("--mx", point.x - box.left + "px");
-      card.style.setProperty("--my", point.y - box.top + "px");
-      if (!leans || !box.width) return;
-
-      var over =
-        point.near &&
-        point.x >= box.left && point.x <= box.right &&
-        point.y >= box.top && point.y <= box.bottom;
-
-      if (!over) {
-        card.style.rotate = "";
-        card.style.translate = "";
-        return;
-      }
-
-      var dx = (point.x - (box.left + box.width / 2)) / (box.width / 2);
-      var dy = (point.y - (box.top + box.height / 2)) / (box.height / 2);
-      var reach = Math.min(1, Math.sqrt(dx * dx + dy * dy));
-      // Dead centre there is no direction to lean in, and an axis of zero
-      // length is not a rotation the browser can make sense of.
-      card.style.rotate = reach < 0.02 ? "none" : -dy + " " + dx + " 0 " + (reach * 2).toFixed(2) + "deg";
-      card.style.translate = "0 -2px";
-    });
-  });
-
-  /* A card that leans very slightly towards the cursor. Two and a half degrees
-     is the whole range: enough that the card reads as an object being looked
-     at, not so much that a paragraph on it starts to keystone. */
-  $$("[data-tilt]").forEach(function (host) {
-    var stage = host.firstElementChild;
-    if (!stage) return;
-    var lean = Number(host.getAttribute("data-tilt")) || 6;
-    follows(host, function (box, point) {
-      if (!box.width) return;
-      var dx = point.near ? offset(box, point.x, "x", 1.6) : 0;
-      var dy = point.near ? offset(box, point.y, "y", 1.6) : 0;
-      stage.style.setProperty("--ry", -9 + dx * lean + "deg");
-      stage.style.setProperty("--rx", 5 - dy * lean + "deg");
-    });
-  });
-
-  $$("[data-magnet]").forEach(function (button) {
-    var pull = Number(button.getAttribute("data-magnet")) || 5;
-    follows(button, function (box, point) {
-      if (!box.width) return;
-      var dx = (point.x - (box.left + box.width / 2)) / box.width;
-      var dy = (point.y - (box.top + box.height / 2)) / box.height;
-      // Outside its own reach it sits still. A button that leans towards a
-      // cursor on the other side of the page is a button that is never still,
-      // which is the opposite of the point.
-      var near = point.near && Math.abs(dx) < 1.1 && Math.abs(dy) < 1.6;
-      button.style.setProperty("--mgx", near ? dx * pull + "px" : "0px");
-      button.style.setProperty("--mgy", near ? dy * pull * 0.6 + "px" : "0px");
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // Drawings that keep going
-  //
-  // The four drawings in the bento used to play once on entry and hold, which
-  // made them illustrations of a thing rather than the thing happening. They
-  // loop now — a line filed and a highlight pulled out of it, a document
-  // rebuilt for a different posting, a card walking the board, a follow-up
-  // coming due.
-  //
-  // This is a deliberate exception to "nothing loops", and it is bounded three
-  // ways. Every cycle begins and ends at the drawing's resting state, so a
-  // paused one is indistinguishable from a still one. Nothing runs unless it is
-  // on screen — the class goes on when the drawing enters and comes off when it
-  // leaves, so four animations are not burning a phone's battery while somebody
-  // reads the FAQ five sections down. And `calm` never adds the class at all,
-  // which leaves the finished picture exactly as it was.
-  // -------------------------------------------------------------------------
-
-  if (!calm && "IntersectionObserver" in window) {
-    var living = new IntersectionObserver(
-      function (entries) {
-        entries.forEach(function (entry) {
-          entry.target.classList.toggle("live", entry.isIntersecting);
-        });
-      },
-      { threshold: 0.2 }
-    );
-    $$("[data-live]").forEach(function (el) { living.observe(el); });
-  }
-
-  // -------------------------------------------------------------------------
-  // Reveals
-  // -------------------------------------------------------------------------
-
-  $$("[data-reveal]").forEach(function (el) {
-    once(el, function (target) { target.classList.add("in"); });
-  });
-
-  // -------------------------------------------------------------------------
-  // Nav and scroll progress
-  // -------------------------------------------------------------------------
-
-  var nav = $(".nav");
-  var progress = $(".progress");
-  var ticking = false;
-
-  /* The stylesheet drives the progress bar off a scroll timeline where the
-     browser supports one, which is both smoother and off the main thread.
-     Only fill it from here when it doesn't. */
-  var cssDrivesProgress =
-    window.CSS && CSS.supports && CSS.supports("animation-timeline: scroll()");
-  if (cssDrivesProgress) progress = null;
-
-  /* Nav links that point at a section on this page, paired with their target,
-     so scrolling can say which one you are in. Anything pointing elsewhere —
-     GitHub, the app — is left alone. */
-  var marks = $$(".nav-links a.link[href^='#']")
-    .map(function (link) {
-      var section = document.getElementById(link.getAttribute("href").slice(1));
-      return section ? { link: link, section: section } : null;
-    })
-    .filter(Boolean);
-  var marked = null;
-
-  function markSection() {
-    if (!marks.length) return;
-    /* The section you are "in" is the last one whose top has passed a line a
-       third of the way down the viewport — steadier than asking which is most
-       visible, because these sections differ wildly in height. */
-    var line = window.innerHeight / 3;
-    var current = null;
-    marks.forEach(function (m) {
-      if (m.section.getBoundingClientRect().top <= line) current = m;
-    });
-    if (current === marked) return;
-    if (marked) marked.link.removeAttribute("aria-current");
-    if (current) current.link.setAttribute("aria-current", "true");
-    marked = current;
-  }
-
+  /* ---- Nav and scroll progress ------------------------------------------ */
+  var nav = $("[data-nav]"), bar = $(".progress"), ticking = false;
   function onScroll() {
-    if (ticking) return;
-    ticking = true;
-    requestAnimationFrame(function () {
-      ticking = false;
-      var y = window.scrollY || window.pageYOffset;
-      if (nav) nav.classList.toggle("stuck", y > 12);
-      if (progress) {
-        var height = document.documentElement.scrollHeight - window.innerHeight;
-        progress.style.setProperty("--p", height > 0 ? Math.min(1, y / height) : 0);
-      }
-      markSection();
-    });
+    ticking = false;
+    var y = window.scrollY, h = document.body.scrollHeight - innerHeight;
+    nav.classList.toggle("scrolled", y > 12);
+    bar.style.setProperty("--p", h > 0 ? (y / h).toFixed(4) : 0);
+    tilt();
   }
-  window.addEventListener("scroll", onScroll, { passive: true });
+  addEventListener("scroll", function () { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
+  $$(".nav-sheet a").forEach(function (a) { a.addEventListener("click", function () { $(".nav-menu").removeAttribute("open"); }); });
+
+  /* ---- Product frame: flattens as it scrolls into view ------------------ */
+  var stage = $("[data-tilt]");
+  function tilt() {
+    if (!stage || calm) return;
+    var r = stage.getBoundingClientRect();
+    var t = Math.min(1, Math.max(0, (innerHeight - r.top) / (innerHeight * 0.75)));
+    var f = stage.querySelector(".shot-frame");
+    f.style.setProperty("--tilt", (14 * (1 - t)).toFixed(2) + "deg");
+    f.style.setProperty("--sc", (0.94 + 0.06 * t).toFixed(3));
+  }
   onScroll();
 
-  // -------------------------------------------------------------------------
-  // Smoothed scrolling
-  //
-  // Every wheel notch and every key press moves a target; the page eases
-  // towards it. Trackpads included — an earlier pass left them alone on the
-  // theory that a precision device is already smooth, and the result was a page
-  // that behaved differently depending on what you happened to be holding.
-  // One behaviour, tuned once.
-  //
-  // Deliberately NOT the usual implementation of this, which translates a
-  // wrapper element and leaves the document's real scroll offset at zero. Four
-  // things here read that offset — the sticky tour chapters, the progress bar
-  // and two scroll timelines — and a transformed wrapper breaks all of them. So
-  // the scroll is real: window.scrollTo, once a frame, towards a target.
-  // Find-on-page, the back button and the scrollbar all go on working.
-  //
-  // Two things are left alone, on purpose: touch, where the platform's own
-  // momentum is better than anything written here, and a pane with its own
-  // scrollbar, which should scroll itself.
-  // -------------------------------------------------------------------------
+  /* ---- Spotlight cards and magnetic buttons ----------------------------- */
+  $$("[data-spot]").forEach(function (c) {
+    c.addEventListener("pointermove", function (e) {
+      var r = c.getBoundingClientRect();
+      c.style.setProperty("--mx", (e.clientX - r.left) + "px");
+      c.style.setProperty("--my", (e.clientY - r.top) + "px");
+    });
+  });
+  if (!calm && matchMedia("(hover: hover)").matches) {
+    $$("[data-magnet]").forEach(function (b) {
+      b.addEventListener("pointermove", function (e) {
+        var r = b.getBoundingClientRect();
+        b.style.setProperty("--mx", ((e.clientX - r.left - r.width / 2) * 0.18).toFixed(1) + "px");
+        b.style.setProperty("--my", ((e.clientY - r.top - r.height / 2) * 0.3).toFixed(1) + "px");
+      });
+      b.addEventListener("pointerleave", function () { b.style.setProperty("--mx", "0px"); b.style.setProperty("--my", "0px"); });
+    });
+  }
 
-  if (!calm && window.matchMedia("(pointer: fine)").matches) {
-    (function () {
-      var target = 0;
-      var frame = 0;
-      var last = 0;
-      var gliding = false;
-      var root = document.documentElement;
+  /* ---- Counters ---------------------------------------------------------- */
+  $$("[data-count]").forEach(function (el) {
+    var to = +el.dataset.count;
+    function run() {
+      if (calm) { el.textContent = to; return; }
+      var t0 = performance.now(), d = 1600;
+      (function f(t) {
+        var k = Math.min(1, (t - t0) / d); k = 1 - Math.pow(1 - k, 4);
+        el.textContent = Math.round(to * k);
+        if (k < 1) requestAnimationFrame(f);
+      })(t0);
+    }
+    var o = new IntersectionObserver(function (es) { if (es[0].isIntersecting) { o.disconnect(); run(); } }, { threshold: 0.6 });
+    o.observe(el);
+  });
 
-      /* How much of the remaining distance is closed every 16.7ms. Lower is
-         longer and glassier; higher is tighter and more like the browser. This
-         is the one number worth arguing with. */
-      var EASE = 0.115;
+  /* ---- Typing helper ----------------------------------------------------- */
+  function typeInto(el, text, speed, token) {
+    el.textContent = ""; el.classList.add("typing");
+    return new Promise(function (resolve) {
+      var i = 0;
+      (function step() {
+        if (token.dead) return resolve();
+        i += 1 + (Math.random() < 0.3 ? 1 : 0);
+        el.textContent = text.slice(0, i);
+        if (i >= text.length) { el.classList.remove("typing"); return resolve(); }
+        setTimeout(step, speed + Math.random() * speed);
+      })();
+    });
+  }
 
-      function limit() {
-        return Math.max(0, root.scrollHeight - window.innerHeight);
-      }
+  /* ---- Hero flow --------------------------------------------------------- */
+  var flow = $("[data-flow]");
+  if (flow) {
+    var svg = $(".wires", flow), says = $$("[data-say]", flow), boards = $$("[data-board]", flow), apps = $$("[data-app]", flow);
+    var NS = "http://www.w3.org/2000/svg", texts = says.map(function (s) { return s.textContent; });
+    var chat = $(".chat", flow), appsBox = $(".apps", flow);
+    var wiresA = [], wiresB = [];
 
-      function step(now) {
-        var gap = Math.min(64, now - last);
-        last = now;
+    function rel(el) {
+      var f = flow.getBoundingClientRect(), r = el.getBoundingClientRect();
+      return { l: r.left - f.left, r: r.right - f.left, t: r.top - f.top, b: r.bottom - f.top, cy: (r.top + r.bottom) / 2 - f.top };
+    }
+    function curve(x1, y1, x2, y2) { var m = (x1 + x2) / 2; return "M" + x1 + " " + y1 + " C" + m + " " + y1 + " " + m + " " + y2 + " " + x2 + " " + y2; }
+    function layout() {
+      if (getComputedStyle(svg).display === "none") return;
+      while (svg.firstChild) svg.removeChild(svg.firstChild);
+      wiresA = []; wiresB = [];
+      var c = rel(chat), ab = rel(appsBox);
+      boards.forEach(function (b, i) {
+        var r = rel(b);
+        var pa = document.createElementNS(NS, "path"); pa.setAttribute("d", curve(c.r, c.cy, r.l, r.cy)); svg.appendChild(pa); wiresA.push(pa);
+        var pb = document.createElementNS(NS, "path"); pb.setAttribute("d", curve(r.r, r.cy, ab.l, ab.t + 25 + i * 58)); svg.appendChild(pb); wiresB.push(pb);
+        [pa, pb].forEach(function (p) { p.style.setProperty("--len", Math.ceil(p.getTotalLength())); });
+      });
+    }
+    function light(path) {
+      if (!path) return;
+      path.classList.remove("lit"); void path.getBBox(); path.classList.add("lit");
+    }
+    function pulse(path, dur) {
+      if (!path || calm) return;
+      var c = document.createElementNS(NS, "circle"); c.setAttribute("r", "3");
+      var len = path.getTotalLength(), t0 = performance.now();
+      svg.appendChild(c);
+      (function f(t) {
+        var k = Math.min(1, (t - t0) / dur), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+        var p = path.getPointAtLength(len * e); c.setAttribute("cx", p.x); c.setAttribute("cy", p.y);
+        c.style.opacity = k > .9 ? (1 - k) * 10 : 1;
+        if (k < 1) requestAnimationFrame(f); else c.remove();
+      })(t0);
+    }
+    function place(order) { order.forEach(function (a, i) { a.style.setProperty("--y", i); }); }
+    function reset() {
+      flow.classList.remove("p-reply", "p-calls", "sorted");
+      says.forEach(function (s) { s.textContent = ""; });
+      boards.forEach(function (b) { b.classList.remove("writing", "ready"); });
+      apps.forEach(function (a) { a.classList.remove("in"); });
+      place(apps);
+      $$("path", svg).forEach(function (p) { p.classList.remove("lit"); });
+    }
+    function finished() {
+      says.forEach(function (s, i) { s.textContent = texts[i]; });
+      flow.classList.add("p-reply", "p-calls", "sorted");
+      boards.forEach(function (b) { b.classList.add("ready"); });
+      apps.forEach(function (a) { a.classList.add("in"); });
+      place(apps.slice().sort(function (x, y) { return x.dataset.tier - y.dataset.tier; }));
+    }
 
-        var current = window.scrollY;
-        var left = target - current;
-
-        if (Math.abs(left) < 0.4) {
-          window.scrollTo(0, target);
-          stop();
-          return;
+    var token = { dead: false }, visible = false, running = false;
+    async function play() {
+      if (running) return; running = true;
+      var tk = token;
+      while (visible && !tk.dead) {
+        reset(); layout();
+        await wait(500);
+        await typeInto(says[0], texts[0], 26, tk); if (tk.dead) break;
+        await wait(450); flow.classList.add("p-reply");
+        await typeInto(says[1], texts[1], 16, tk); if (tk.dead) break;
+        flow.classList.add("p-calls");
+        await wait(500);
+        for (var i = 0; i < boards.length; i++) {
+          if (tk.dead) break;
+          boards[i].classList.add("writing"); light(wiresA[i]); pulse(wiresA[i], 700);
+          await wait(260);
         }
-
-        // Frame-rate independent, or 120Hz arrives twice as fast as 60.
-        window.scrollTo(0, current + left * (1 - Math.pow(1 - EASE, gap / 16.67)));
-        frame = requestAnimationFrame(step);
-      }
-
-      function stop() {
-        frame = 0;
-        gliding = false;
-        // Hand the anchors back their smooth scrolling.
-        root.style.scrollBehavior = "";
-      }
-
-      function begin() {
-        if (gliding) return;
-        target = window.scrollY;
-        gliding = true;
-        last = performance.now();
-        // A CSS smooth scroll on every frame of our own would fight this.
-        root.style.scrollBehavior = "auto";
-      }
-
-      function push(amount) {
-        begin();
-        target = Math.max(0, Math.min(limit(), target + amount));
-        if (!frame) frame = requestAnimationFrame(step);
-      }
-
-      function goto(where) {
-        begin();
-        target = Math.max(0, Math.min(limit(), where));
-        if (!frame) frame = requestAnimationFrame(step);
-      }
-
-      /* Anything that moves the page other than this — a scrollbar drag, an
-         anchor, the browser restoring a position — becomes the new target, or
-         the next notch would yank it back to where the glide was heading. */
-      function resync() {
-        if (!gliding) target = window.scrollY;
-      }
-      window.addEventListener("scroll", resync, { passive: true });
-      window.addEventListener("resize", resync, { passive: true });
-
-      function ownScroller(node) {
-        while (node && node.nodeType === 1 && node !== document.body) {
-          var style = window.getComputedStyle(node);
-          if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) {
-            return true;
-          }
-          node = node.parentNode;
+        await wait(500);
+        for (var j = 0; j < boards.length; j++) { boards[j].classList.remove("writing"); boards[j].classList.add("ready"); await wait(120); }
+        await wait(300);
+        for (var k = 0; k < apps.length; k++) {
+          if (tk.dead) break;
+          var src = [3, 0, 1, 4, 1][k];
+          light(wiresB[k]); pulse(wiresB[src], 650);
+          await wait(320); apps[k].classList.add("in");
+          await wait(260);
         }
-        return false;
+        await wait(900);
+        flow.classList.add("sorted");
+        place(apps.slice().sort(function (x, y) { return x.dataset.tier - y.dataset.tier; }));
+        await wait(5200);
       }
+      running = false;
+    }
+    if (calm) { finished(); }
+    else {
+      new IntersectionObserver(function (es) {
+        visible = es[0].isIntersecting;
+        if (visible) { token = { dead: false }; play(); }
+        else { token.dead = true; }
+      }, { threshold: 0.25 }).observe(flow);
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(layout);
+      var rz; addEventListener("resize", function () { clearTimeout(rz); rz = setTimeout(layout, 150); });
+    }
+  }
 
-      window.addEventListener(
-        "wheel",
-        function (event) {
-          if (event.ctrlKey || event.defaultPrevented) return;
-          if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-          if (ownScroller(event.target)) return;
+  /* ---- Provenance demo --------------------------------------------------- */
+  var pv = $("[data-pv]");
+  if (pv) {
+    var SAMPLES = [
+      {
+        q: "Tell us about a process you set up that someone else still uses.",
+        ev: [["t", "I set up the refund queue for a 12-person support team: one shared inbox, three labels, and a rule that nothing waits more "], ["b", 5], ["t", "longer than a day. Two years on, they "], ["b", 5], ["t", "the team still runs it the same way."]],
+        verdict: '<span class="tag" style="color:var(--typed);background:var(--line)">Typed</span><br>Typed at a steady pace, with corrections.'
+      },
+      {
+        q: "A customer writes in angry that their order is late for the third time. What do you write back?",
+        ev: [["t", "I would "], ["b", 8], ["away", 52], ["p", "In today's fast-paced world, customer satisfaction is paramount. I would begin by acknowledging the customer's frustration, empathizing with their experience, and assuring them that their concerns are valued."]],
+        verdict: '<span class="tag" style="color:var(--pasted);background:oklch(from var(--pasted) l c h / .14)">Pasted</span><br>Pasted in one go after 52 seconds away from the page. Worth asking for a real example on the call.'
+      },
+      {
+        q: "Why this role?",
+        ev: [["t", "I am passionate about leveraging my skills to drive operational excellence and deliver seamless experiences for every customer."]],
+        ai: true,
+        verdict: '<span class="tag" style="color:var(--ai);background:oklch(from var(--ai) l c h / .14)">Typed · likely AI</span><br>Stock phrasing, one sentence, no specifics. A hint, not a finding.'
+      }
+    ];
+    var tabs = $$("[data-pv-tab]", pv), ink = $(".pv-tabs-ink", pv);
+    var qEl = $("[data-pv-q]", pv), aEl = $("[data-pv-a]", pv), track = $("[data-pv-track]", pv), head = $("[data-pv-head]", pv);
+    var sT = $("[data-pv-typed]", pv), sP = $("[data-pv-pasted]", pv), sF = $("[data-pv-fix]", pv), sA = $("[data-pv-away]", pv), clock = $("[data-pv-clock]", pv);
+    var mT = $("[data-pv-mix-t]", pv), mP = $("[data-pv-mix-p]", pv), verdict = $("[data-pv-verdict]", pv);
+    var cur = 0, pvTok = { dead: true }, auto = true, pvVisible = false;
 
-          var amount =
-            event.deltaY *
-            (event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? window.innerHeight : 1);
-          if (!amount) return;
-
-          event.preventDefault();
-          push(amount);
-        },
-        { passive: false }
-      );
-
-      /* The keys that scroll, so a page turned with the keyboard arrives the
-         same way one turned with the wheel does. Anything with its own idea of
-         what these keys mean — a field, a button, a <summary> — keeps it. */
-      var TYPING = /^(input|textarea|select)$/;
-
-      window.addEventListener("keydown", function (event) {
-        if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-
-        var on = event.target;
-        if (on && (TYPING.test((on.tagName || "").toLowerCase()) || on.isContentEditable)) return;
-        if (on && on.closest && on.closest("button, summary, a, [tabindex], [role='button']")) return;
-        if (ownScroller(on)) return;
-
-        var page = window.innerHeight * 0.88;
-        var line = 90;
-        var by = null;
-        var to = null;
-
-        if (event.key === "PageDown") by = page;
-        else if (event.key === "PageUp") by = -page;
-        else if (event.key === " " || event.key === "Spacebar") by = event.shiftKey ? -page : page;
-        else if (event.key === "ArrowDown") by = line;
-        else if (event.key === "ArrowUp") by = -line;
-        else if (event.key === "Home") to = 0;
-        else if (event.key === "End") to = limit();
-        else return;
-
-        event.preventDefault();
-        if (to !== null) goto(to);
-        else push(by);
+    function moveInk(i) {
+      var b = tabs[i], r = b.getBoundingClientRect(), p = b.parentNode.getBoundingClientRect();
+      ink.style.width = r.width + "px"; ink.style.transform = "translateX(" + (r.left - p.left) + "px)";
+    }
+    function select(i) {
+      cur = i;
+      tabs.forEach(function (t, j) { t.setAttribute("aria-selected", j === i ? "true" : "false"); });
+      moveInk(i);
+    }
+    /* Simulated seconds for the timeline: a keystroke is ~0.22s, a correction
+       ~0.4s, time away is what it says. Playback is much faster than that. */
+    function plan(s) {
+      var t = 0, items = [];
+      s.ev.forEach(function (e) {
+        if (e[0] === "t") { for (var i = 0; i < e[1].length; i++) { items.push({ k: "t", ch: e[1][i], at: t }); t += 0.22; } }
+        else if (e[0] === "b") { for (var j = 0; j < e[1]; j++) { items.push({ k: "b", at: t }); t += 0.15; } t += 0.6; }
+        else if (e[0] === "away") { items.push({ k: "away", s: e[1], at: t }); t += e[1]; }
+        else if (e[0] === "p") { items.push({ k: "p", text: e[1], at: t }); t += 0.3; }
       });
-    })();
-  }
-
-  // -------------------------------------------------------------------------
-  // The transcript
-  //
-  // The text is already on the page; this retypes it. Each turn waits for the
-  // one before it, tool chips appear while the answer is still being written,
-  // and each chip goes green when its call "returns" — which is what actually
-  // happens in a client, and the reason the sequence is worth showing at all.
-  // -------------------------------------------------------------------------
-
-  function typeInto(el, done) {
-    var full = el.getAttribute("data-text") || el.textContent;
-    el.setAttribute("data-text", full);
-    var speed = Number(el.getAttribute("data-speed")) || 16;
-    el.textContent = "";
-
-    var caret = document.createElement("span");
-    caret.className = "caret";
-    el.appendChild(caret);
-
-    var i = 0;
-    (function step() {
-      // Type in small bites rather than one character per frame: a per-frame
-      // character is slower than anyone reads and makes long lines drag.
-      var bite = full.charAt(i) === " " ? 2 : 1;
-      i = Math.min(full.length, i + bite);
-      caret.insertAdjacentText("beforebegin", full.slice(i - bite, i));
-      if (i < full.length) {
-        setTimeout(step, speed);
-      } else {
-        caret.remove();
-        if (done) done();
+      return { items: items, total: t + 1 };
+    }
+    function fmt(s) { s = Math.round(s); return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); }
+    function mark(cls, x, w, h) {
+      var d = document.createElement("span"); d.className = cls; d.style.left = x + "%";
+      if (w != null) d.style.width = w + "%";
+      if (h != null) d.style.height = h + "px";
+      track.appendChild(d);
+    }
+    async function run(i, tk) {
+      var s = SAMPLES[i], P = plan(s);
+      qEl.textContent = s.q; aEl.innerHTML = ""; aEl.classList.remove("ai-flag");
+      $$(".k,.p,.aw,.bk", track).forEach(function (n) { n.remove(); });
+      verdict.innerHTML = "&nbsp;"; head.style.left = "0%";
+      var typed = 0, pasted = 0, fixes = 0, away = 0;
+      var seg = null, caret = document.createElement("span"); caret.className = "caret"; aEl.appendChild(caret);
+      function upd(t) {
+        sT.textContent = typed; sP.textContent = pasted; sF.textContent = fixes; sA.textContent = away + "s";
+        var tot = typed + pasted || 1;
+        mT.style.width = (typed / tot * 100) + "%"; mP.style.width = (pasted / tot * 100) + "%";
+        clock.textContent = fmt(t); head.style.left = (t / P.total * 100) + "%";
       }
-    })();
-  }
-
-  function playTape(tape) {
-    var steps = $$("[data-step]", tape).sort(function (a, b) {
-      return Number(a.getAttribute("data-step")) - Number(b.getAttribute("data-step"));
+      upd(0);
+      for (var n = 0; n < P.items.length; n++) {
+        if (tk.dead) return;
+        var it = P.items[n], x = it.at / P.total * 100;
+        if (it.k === "t") {
+          if (!seg || seg.className !== "seg-t") { seg = document.createElement("span"); seg.className = "seg-t"; aEl.insertBefore(seg, caret); }
+          seg.textContent += it.ch; typed++;
+          mark("k", x, null, 6 + Math.random() * 22);
+          upd(it.at); await wait(calm ? 0 : 22);
+        } else if (it.k === "b") {
+          if (seg && seg.textContent.length) { seg.textContent = seg.textContent.slice(0, -1); typed--; }
+          fixes++; mark("bk", x); upd(it.at); await wait(calm ? 0 : 55);
+        } else if (it.k === "away") {
+          mark("aw", x, it.s / P.total * 100);
+          for (var a = 1; a <= it.s; a += 4) { if (tk.dead) return; away = Math.min(a, it.s); upd(it.at + away); await wait(calm ? 0 : 30); }
+          away = it.s; upd(it.at + it.s); await wait(calm ? 0 : 250);
+        } else if (it.k === "p") {
+          seg = document.createElement("span"); seg.className = "seg-p"; seg.textContent = it.text; aEl.insertBefore(seg, caret);
+          pasted += it.text.length; mark("p", x, 1.6); upd(it.at);
+          await wait(calm ? 0 : 400);
+        }
+      }
+      upd(P.total);
+      caret.remove();
+      if (s.ai) { await wait(calm ? 0 : 300); aEl.classList.add("ai-flag"); }
+      verdict.innerHTML = s.verdict;
+    }
+    async function loop() {
+      var tk = pvTok;
+      while (!tk.dead) {
+        await run(cur, tk);
+        if (tk.dead || !auto) return;
+        await wait(3800);
+        if (tk.dead || !auto) return;
+        select((cur + 1) % SAMPLES.length);
+      }
+    }
+    function start() { pvTok.dead = true; pvTok = { dead: false }; loop(); }
+    tabs.forEach(function (t, i) {
+      t.addEventListener("click", function () { auto = false; select(i); start(); });
     });
-
-    function next(index) {
-      if (index >= steps.length) {
-        tape.classList.add("played");
-        return;
-      }
-      var step = steps[index];
-      var body = $("[data-type]", step) || step;
-      var calls = $$(".call", step);
-
-      /* A step can spend a moment working before it says anything, which is
-         what a client connected over MCP actually does: the calls go out, they
-         come back, and only then is there an answer to write. `data-think` is
-         how long that takes; the element it shows ships hidden, so a page
-         without this file has the answer and no spinner. */
-      var think = Number(step.getAttribute("data-think")) || 0;
-      var thinking = $("[data-thinking]", step);
-
-      // Chips land while it is still working, and go green as each returns.
-      calls.forEach(function (call, i) {
-        setTimeout(function () {
-          call.classList.add("in");
-          setTimeout(function () { call.classList.add("done"); }, 420 + i * 160);
-        }, 260 + i * 150);
-      });
-
-      step.classList.add("in");
-
-      function speak() {
-        if (thinking) thinking.hidden = true;
-        typeInto(body, function () {
-          setTimeout(function () { next(index + 1); }, Number(step.getAttribute("data-pause")) || 480);
-        });
-      }
-
-      if (think && thinking) {
-        thinking.hidden = false;
-        setTimeout(speak, think);
-      } else {
-        speak();
-      }
-    }
-
-    next(0);
+    select(0);
+    addEventListener("resize", function () { moveInk(cur); });
+    new IntersectionObserver(function (es) {
+      var v = es[0].isIntersecting;
+      if (v && !pvVisible) { pvVisible = true; start(); }
+      else if (!v && pvVisible) { pvVisible = false; pvTok.dead = true; }
+    }, { threshold: 0.3 }).observe(pv);
   }
 
-  $$("[data-tape]").forEach(function (tape) {
-    if (calm) {
-      $$(".call", tape).forEach(function (c) { c.classList.add("in", "done"); });
-      $$("[data-step]", tape).forEach(function (s) { s.classList.add("in"); });
-      $$("[data-thinking]", tape).forEach(function (t) { t.hidden = true; });
-      return;
-    }
-    /* Hide the answer text until its turn comes, without hiding the layout it
-       occupies — the panel must not change height while it plays, or every
-       section below it walks down the page a line at a time while somebody is
-       reading. Measure the finished line, hold that height, then empty it.
-
-       Measured again once the webfont has landed, because Inter is wider than
-       the fallback and a height reserved against the wrong face is the wrong
-       height. Only for a tape that has not started: re-measuring one mid-type
-       would throw away what it had written. */
-    var lines = $$("[data-type]", tape);
-
-    function reserve() {
-      lines.forEach(function (el) {
-        var full = el.getAttribute("data-text");
-        var showing = el.textContent;
-        el.style.minHeight = "";
-        el.textContent = full;
-        el.style.minHeight = el.getBoundingClientRect().height + "px";
-        el.textContent = showing;
+  /* ---- Sankey: an illustrative role, laid out from data ------------------ */
+  var sk = $("[data-sankey]");
+  if (sk) {
+    var css = function (v) { return getComputedStyle(doc).getPropertyValue(v).trim(); };
+    var N = [
+      { id: "li", n: "LinkedIn", v: 92, c: 0 }, { id: "oj", n: "OnlineJobs.ph", v: 71, c: 0 }, { id: "in", n: "Indeed", v: 38, c: 0 }, { id: "cp", n: "Careers page", v: 13, c: 0 },
+      { id: "met", n: "Met must-haves", v: 61, c: 1, col: "--primary" }, { id: "miss", n: "Missed one", v: 153, c: 1, col: "--tier-c" },
+      { id: "a", n: "A tier", v: 9, c: 2, col: "--tier-a" }, { id: "b", n: "B tier", v: 22, c: 2, col: "--tier-b" }, { id: "cc", n: "C tier", v: 30, c: 2, col: "--tier-c" },
+      { id: "iv", n: "Interviewed", v: 6, c: 3, col: "--ai" },
+      { id: "h", n: "Hired", v: 1, c: 4, col: "--success" }
+    ];
+    var L = [
+      ["li", "met", 24], ["li", "miss", 68], ["oj", "met", 27], ["oj", "miss", 44], ["in", "met", 6], ["in", "miss", 32], ["cp", "met", 4], ["cp", "miss", 9],
+      ["met", "a", 9], ["met", "b", 22], ["met", "cc", 30],
+      ["a", "iv", 5], ["b", "iv", 1], ["iv", "h", 1]
+    ];
+    function draw() {
+      var NS = "http://www.w3.org/2000/svg", W = 1000, H = 400, nw = 10, k = 300 / 214;
+      var xs = [0, 270, 520, 740, 900];
+      var by = {}; N.forEach(function (n) { by[n.id] = n; n.out = 0; n.inn = 0; n.h = Math.max(3, n.v * k); n.x = xs[n.c]; });
+      function stack(ids, y, g) { ids.forEach(function (id) { by[id].y = y; y += by[id].h + g; }); }
+      stack(["li", "oj", "in", "cp"], 29, 14);
+      by.met.y = 60; by.miss.y = H - by.miss.h;
+      var mc = by.met.y + by.met.h / 2, g2 = by.a.h + by.b.h + by.cc.h + 20;
+      stack(["a", "b", "cc"], mc - g2 / 2, 10);
+      by.iv.y = by.a.y + by.a.h / 2 + 6; by.h.y = by.iv.y + by.iv.h / 2 - 1.5;
+      while (sk.firstChild) sk.removeChild(sk.firstChild);
+      var defs = document.createElementNS(NS, "defs"), clip = document.createElementNS(NS, "clipPath"); clip.id = "sk-clip";
+      var cr = document.createElementNS(NS, "rect"); cr.setAttribute("x", -20); cr.setAttribute("y", -20); cr.setAttribute("height", H + 40);
+      cr.setAttribute("width", sk.classList.contains("in") || calm ? W + 200 : 0); cr.setAttribute("class", "reveal-clip");
+      clip.appendChild(cr); defs.appendChild(clip); sk.appendChild(defs);
+      var g = document.createElementNS(NS, "g"); g.setAttribute("clip-path", "url(#sk-clip)"); sk.appendChild(g);
+      var boardCol = css("--primary");
+      L.forEach(function (l) {
+        var s = by[l[0]], t = by[l[1]], w = Math.max(1.5, l[2] * k);
+        var y0 = s.y + s.out, y1 = t.y + t.inn; s.out += w; t.inn += w;
+        var x0 = s.x + nw, x1 = t.x, m = (x0 + x1) / 2;
+        var p = document.createElementNS(NS, "path");
+        p.setAttribute("d", "M" + x0 + " " + y0 + " C" + m + " " + y0 + " " + m + " " + y1 + " " + x1 + " " + y1 + " L" + x1 + " " + (y1 + w) + " C" + m + " " + (y1 + w) + " " + m + " " + (y0 + w) + " " + x0 + " " + (y0 + w) + "Z");
+        p.setAttribute("class", "ln"); p.setAttribute("fill", css(t.col || "--primary") || boardCol);
+        var ti = document.createElementNS(NS, "title"); ti.textContent = s.n + " → " + t.n + ": " + l[2]; p.appendChild(ti);
+        g.appendChild(p);
+      });
+      N.forEach(function (n) {
+        var r = document.createElementNS(NS, "rect");
+        r.setAttribute("x", n.x); r.setAttribute("y", n.y); r.setAttribute("width", nw); r.setAttribute("height", n.h); r.setAttribute("rx", 3);
+        r.setAttribute("fill", css(n.col || "--muted")); r.setAttribute("class", "nd"); g.appendChild(r);
+        var tx = document.createElementNS(NS, "text");
+        tx.setAttribute("x", n.x + nw + 8); tx.setAttribute("y", n.y + n.h / 2 + 4);
+        tx.textContent = n.n + " ";
+        var v = document.createElementNS(NS, "tspan"); v.setAttribute("class", "v"); v.textContent = n.v; tx.appendChild(v);
+        g.appendChild(tx);
       });
     }
-
-    lines.forEach(function (el) { el.setAttribute("data-text", el.textContent); });
-    reserve();
-    lines.forEach(function (el) { el.textContent = ""; });
-
-    var started = false;
-    if (document.fonts && document.fonts.ready) {
-      document.fonts.ready.then(function () { if (!started) reserve(); });
-    }
-
-    once(tape, function (target) {
-      started = true;
-      playTape(target);
-    }, "0px 0px -20% 0px");
-  });
-
-  // -------------------------------------------------------------------------
-  // Product shots, drawn at a real app width and scaled to fit
-  //
-  // Reflowing a screenshot into a narrow column stops it being a screenshot of
-  // anything — the type goes big relative to the chrome and the columns you
-  // are meant to see disappear. So each mock is laid out at the width the app
-  // is actually used at and then scaled down as one object, which is what a
-  // photograph of the screen would have done.
-  // -------------------------------------------------------------------------
-
-  var fitted = $$("[data-fit]");
-
-  // Below this, the app's own 12.5px rows stop being legible and the shot
-  // stops being worth showing. Past it we hold the scale and let the frame
-  // scroll sideways instead, which is what a phone can honestly do with a
-  // picture of a 1440px screen.
-  var FLOOR = 0.72;
-
-  function fit() {
-    fitted.forEach(function (el) {
-      var design = Number(el.getAttribute("data-fit")) || 1200;
-      var host = el.parentElement;
-      if (!host) return;
-      el.style.width = design + "px";
-      var scale = Math.max(FLOOR, Math.min(1, host.clientWidth / design));
-      el.style.transform = scale < 1 ? "scale(" + scale + ")" : "";
-      // offsetHeight ignores the transform, which is exactly what we need to
-      // work out how tall the scaled result is.
-      host.style.height = Math.round(el.offsetHeight * scale) + "px";
-      host.classList.toggle("pannable", design * scale > host.clientWidth + 1);
-    });
+    window.__sankey = draw;
+    draw();
+    var so = new IntersectionObserver(function (es) {
+      if (!es[0].isIntersecting) return; so.disconnect(); sk.classList.add("in");
+      var r = sk.querySelector(".reveal-clip"); if (r) requestAnimationFrame(function () { r.setAttribute("width", 1200); });
+    }, { threshold: 0.3 });
+    so.observe(sk);
   }
 
-  if (fitted.length) {
-    fit();
-    // Fonts land after first paint and change every height in here.
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
-    window.addEventListener("load", fit);
-    var refit;
-    var again = function () {
-      clearTimeout(refit);
-      refit = setTimeout(fit, 100);
-    };
-    window.addEventListener("resize", again);
-    // The board gets shorter when a card moves stage, and an image dropped into
-    // a slot changes everything. Watch the drawings rather than guess when.
-    if (window.ResizeObserver) {
-      var ro = new ResizeObserver(again);
-      fitted.forEach(function (el) { ro.observe(el); });
+  /* ---- Product shots: tabs that advance on their own until touched ------ */
+  var shots = $("[data-shots]");
+  if (shots) {
+    var stabs = $$("[data-shot-tab]", shots), pics = $$("[data-shot]", shots), si = 0, timer = null, DUR = 6000;
+    shots.style.setProperty("--dur", DUR + "ms");
+    function show(i) {
+      si = i;
+      stabs.forEach(function (t, j) { t.setAttribute("aria-selected", j === i ? "true" : "false"); });
+      pics.forEach(function (p, j) { p.classList.toggle("on", j === i); });
     }
-  }
-
-  // -------------------------------------------------------------------------
-  // Monthly or annual
-  //
-  // Both figures are in the markup and the annual one ships hidden, so the page
-  // without this file is the monthly price and the control is not there to
-  // press. All this does is swap which of the two pairs is showing.
-  // -------------------------------------------------------------------------
-
-  $$("[data-plans]").forEach(function (group) {
-    var buttons = $$("button[data-period]", group);
-    var swappable = $$("[data-when]");
-    if (!buttons.length || !swappable.length) return;
-
-    group.hidden = false;
-
-    function show(period) {
-      buttons.forEach(function (button) {
-        var on = button.getAttribute("data-period") === period;
-        button.classList.toggle("on", on);
-        button.setAttribute("aria-pressed", on ? "true" : "false");
-      });
-      swappable.forEach(function (el) {
-        el.hidden = el.getAttribute("data-when") !== period;
-      });
-    }
-
-    buttons.forEach(function (button) {
-      button.addEventListener("click", function () {
-        show(button.getAttribute("data-period"));
-      });
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  // Screenshot and video slots
-  //
-  // Every slot on this page already renders something real. This looks for a
-  // file named after the slot and, only if it loads, puts it on top. So the
-  // page is complete with an empty media/ folder, and adding art is dropping a
-  // file in — no markup to edit. site/media/README.md has the list.
-  // -------------------------------------------------------------------------
-
-  $$("[data-shot]").forEach(function (slot) {
-    var name = slot.getAttribute("data-shot");
-    var kind = slot.getAttribute("data-media") || "image";
-
-    if (kind === "video") {
-      var video = document.createElement("video");
-      video.muted = true;
-      video.loop = true;
-      video.playsInline = true;
-      video.autoplay = !calm;
-      video.controls = calm;
-      video.preload = "metadata";
-      video.src = "media/" + name + ".mp4";
-      video.addEventListener("loadeddata", function () {
-        slot.replaceChildren(video);
-      });
-      return;
-    }
-
-    var image = new Image();
-    image.decoding = "async";
-    image.loading = "lazy";
-    image.alt = slot.getAttribute("data-alt") || "";
-    image.addEventListener("load", function () {
-      if (image.naturalWidth < 2) return;
-      image.srcset = "media/" + name + ".png 1x, media/" + name + "@2x.png 2x";
-      slot.replaceChildren(image);
-    });
-    image.src = "media/" + name + ".png";
-  });
-
-  // Add ?slots to the URL to see where art goes and what each file is called.
-  if (/[?&]slots\b/.test(location.search)) document.body.classList.add("show-slots");
-
-  // -------------------------------------------------------------------------
-  // The one live number on the page, in the footer beside the GitHub link. It
-  // ships hidden and only appears if the count actually arrives, so a rate
-  // limit or an offline visitor sees a plain link rather than an empty chip.
-  // -------------------------------------------------------------------------
-
-  var stars = $("#stars");
-  if (stars) {
-    fetch("https://api.github.com/repos/shifulaboratories/Recruited")
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (repo) {
-        if (!repo || typeof repo.stargazers_count !== "number") return;
-        stars.textContent =
-          repo.stargazers_count >= 1000
-            ? (repo.stargazers_count / 1000).toFixed(1) + "k"
-            : String(repo.stargazers_count);
-        stars.hidden = false;
-      })
-      .catch(function () {});
+    function tick() { clearTimeout(timer); timer = setTimeout(function () { show((si + 1) % pics.length); tick(); }, DUR); }
+    stabs.forEach(function (t, i) { t.addEventListener("click", function () { clearTimeout(timer); shots.classList.add("paused"); show(i); }); });
+    if (calm) shots.classList.add("paused");
+    else new IntersectionObserver(function (es) {
+      if (shots.classList.contains("paused")) return;
+      if (es[0].isIntersecting) { show(si); tick(); } else clearTimeout(timer);
+    }, { threshold: 0.3 }).observe(shots);
   }
 })();
