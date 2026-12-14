@@ -34,6 +34,22 @@ export async function createSession(userId: string) {
   });
 }
 
+/**
+ * Where to go once signed in. A page that needs someone signed in first, such
+ * as Claude's Allow screen (/oauth/authorize), leaves its own path in a
+ * short-lived cookie; every way of signing in ends with
+ * redirect(await afterSignInPath()), which takes it back there once.
+ */
+export const NEXT_COOKIE = "recruited_next";
+
+export async function afterSignInPath() {
+  const jar = await cookies();
+  const next = jar.get(NEXT_COOKIE)?.value;
+  if (next) jar.delete(NEXT_COOKIE);
+  // Only a path on this site, never //elsewhere or an absolute URL.
+  return next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/jobs";
+}
+
 /** The second half of a two-factor sign-in, held between the password and the code. */
 export const CHALLENGE_COOKIE = "recruited_2fa";
 
