@@ -11,6 +11,7 @@ import * as jobs from "@/lib/data/jobs";
 import * as listings from "@/lib/data/listings";
 import * as applications from "@/lib/data/applications";
 import * as connections from "@/lib/data/connections";
+import * as oauth from "@/lib/data/oauth";
 import * as messages from "@/lib/data/messages";
 import * as mailbox from "@/lib/data/mailbox";
 import * as offsite from "@/lib/data/offsite";
@@ -1193,4 +1194,29 @@ export async function snoozeAction(applicationId: string, days: number) {
   await applications.snoozeMany(userId, [applicationId], until);
   revalidatePath(`/applications/${applicationId}`);
   revalidatePath("/jobs");
+}
+
+// ---------------------------------------------------------------------------
+// Connecting Claude by signing in (OAuth). The request is checked again here,
+// from the form, because the Allow screen is only a page.
+// ---------------------------------------------------------------------------
+
+export async function oauthAllowAction(form: FormData) {
+  const person = await requireUser();
+  const req = await oauth.checkAuthorize(new URLSearchParams(String(form.get("request") ?? "")));
+  const code = await oauth.createCode(person.id, req);
+  redirect(oauth.redirectBack(req, { code }));
+}
+
+export async function oauthDenyAction(form: FormData) {
+  await requireUser();
+  const req = await oauth.checkAuthorize(new URLSearchParams(String(form.get("request") ?? "")));
+  redirect(oauth.redirectBack(req, { error: "access_denied", error_description: "The person chose not to connect." }));
+}
+
+/** Sign out one signed-in client (Claude on a device, say). It has to connect again. */
+export async function disconnectConnectionAction(connectionId: string) {
+  const person = await requireUser();
+  await connections.deleteConnection(person.id, connectionId);
+  revalidatePath("/settings");
 }

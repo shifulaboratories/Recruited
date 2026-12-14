@@ -74,7 +74,7 @@ You tell Claude what you're hiring for. It writes the job, an application form, 
 
 ## Connect your AI
 
-Sign in, open **Settings**, copy the URL from the Claude tab, and add it in Claude as a custom connector. Then try:
+Sign in, open **Settings**, Claude, press **Add to Claude**, then **Allow**. (On an instance Claude can't reach, copy the connection URL from the same tab instead.) Then try:
 
 > I'm hiring an operations VA, full time, PHP 30–40k a month. Post it on OnlineJobs.ph and LinkedIn.
 

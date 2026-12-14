@@ -4,7 +4,10 @@ import { listSessions } from "@/lib/data/users";
 import { listTeam } from "@/lib/data/team";
 import { listJobs } from "@/lib/data/jobs";
 import { MEMBER_ROLES, ROLE_FOR_YOU, ROLE_LABEL, ROLE_SUMMARY, toolAllowed } from "@/lib/team";
-import { mcpPath, primaryConnection } from "@/lib/data/connections";
+import { listSignedInConnections, mcpPath, primaryConnection } from "@/lib/data/connections";
+import { MCP_RESOURCE_PATH } from "@/lib/mcp/oauth-meta";
+import { WORKFLOWS, workflowLink } from "@/lib/workflows";
+import { claudeProjectInstructions } from "@/lib/claude-project";
 import {
   connectMailboxAction,
   disconnectMailboxAction,
@@ -16,6 +19,7 @@ import {
   removeTeammateAction,
   revokeInviteAction,
   rotateConnection,
+  disconnectConnectionAction,
   updateTeammateAction,
   saveAccount,
   signOutOthersAction,
@@ -47,7 +51,7 @@ import { MAX_RETENTION_MONTHS, privacyNotice } from "@/lib/privacy";
 import { addressWarning, publicAddress, spamCheckStatus } from "@/lib/data/settings";
 import { hasSample } from "@/lib/data/sample";
 import { ALERT_AT, instanceHealth, latestRelease } from "@/lib/data/system";
-import { ActionForm, ConnectionUrl, LocalTime, TimeZoneField } from "@/components/forms";
+import { ActionForm, ConnectionUrl, CopyButton, LocalTime, TimeZoneField } from "@/components/forms";
 import { getBriefEmail } from "@/lib/data/brief-mail";
 import { EVENT_LABEL, EVENTS, listWebhooks } from "@/lib/data/notify";
 import { RestoreBackup } from "@/components/restore-backup";
@@ -112,28 +116,118 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     const url = conn.token ? `${origin}${mcpPath(conn.token)}` : undefined;
     const masked = `${origin}${mcpPath(`rct_…${conn.hint}`)}`;
     const tools = TOOLS.filter((t) => toolAllowed(seat.role, t.name)).length;
+    const signedIn = await listSignedInConnections(person.id);
+    const oneClick = `${origin}${MCP_RESOURCE_PATH}`;
+    // Claude signs in from Anthropic's servers, so the instance has to be reachable on the internet over https.
+    const reachable = /^https:\/\//.test(origin) && !/^https:\/\/(localhost|127\.|10\.|192\.168\.)/.test(origin);
+    const lastUsed = [conn.lastUsedAt, ...signedIn.map((c) => c.lastUsedAt)].filter((d): d is Date => !!d).sort((a, b) => b.getTime() - a.getTime())[0];
     return (
-      <section className="card rise p-5 space-y-4">
-        <div className="space-y-1">
-          <p className="text-rt-muted">
-            Recruited is built to be run from a conversation. Add this URL as a custom connector and Claude can do what you can here
-            {owner || seat.role === "RECRUITER"
-              ? ": write listings for each board, build forms, read applicants and move them along."
-              : `, as a ${ROLE_LABEL[seat.role].toLowerCase()}. The URL is yours alone: it acts as you, with your role.`}
+      <div className="space-y-4">
+        <section className="card rise p-5 space-y-4">
+          <div className="space-y-1">
+            <p className="text-rt-muted">
+              Recruited is built to be run from a conversation. Connect Claude and it can do what you can here
+              {owner || seat.role === "RECRUITER"
+                ? ": write listings for each board, build forms, read applicants and move them along."
+                : `, as a ${ROLE_LABEL[seat.role].toLowerCase()}. The connection acts as you, with your role.`}
+            </p>
+            <p className={`text-[12.5px] ${lastUsed ? "text-rt-success" : "text-rt-faint"}`}>
+              {lastUsed ? (
+                <>
+                  Connected. Claude last used it <LocalTime iso={lastUsed.toISOString()} />.
+                </>
+              ) : (
+                "Not connected yet. Once Claude uses Recruited, this says so."
+              )}
+            </p>
+          </div>
+          {reachable ? (
+            <div className="space-y-3">
+              <h2 className="h-section">Connect in one click</h2>
+              <ol className="list-decimal pl-5 text-rt-muted space-y-1 marker:text-rt-faint text-[13px]">
+                <li>Press Add to Claude. Claude opens with Recruited filled in; press Add.</li>
+                <li>Press Connect. Recruited asks you to allow it, signed in as {person.email}.</li>
+                <li>That&apos;s it. It works in Claude on the web, desktop and phone.</li>
+              </ol>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  className="btn btn-primary"
+                  href={`https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Recruited&connectorUrl=${encodeURIComponent(oneClick)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Add to Claude
+                </a>
+                <code className="text-xs inset px-2.5 py-2 break-all">{oneClick}</code>
+                <CopyButton text={oneClick} label="Copy address" />
+              </div>
+              <p className="text-[12.5px] text-rt-faint">
+                In Claude Code: <code className="font-mono">claude mcp add --transport http --scope user recruited {oneClick}</code>, then /mcp to sign in.
+                The address holds no key; each person signs in as themselves.
+              </p>
+            </div>
+          ) : (
+            <p className="text-[12.5px] text-rt-faint">
+              One-click connecting needs Recruited on a public https address, because Claude signs in from the internet. Until it has one, use the
+              connection URL below.
+            </p>
+          )}
+          {signedIn.length > 0 && (
+            <ul className="divide-y divide-rt-border border-y border-rt-border text-[13px]">
+              {signedIn.map((c) => (
+                <li key={c.id} className="flex flex-wrap items-center gap-2 py-2">
+                  <span className="font-medium">{c.name}</span>
+                  <span className="text-rt-faint text-[12.5px] flex-1">
+                    connected <LocalTime iso={c.createdAt.toISOString()} />
+                    {c.lastUsedAt && (
+                      <>
+                        , last used <LocalTime iso={c.lastUsedAt.toISOString()} />
+                      </>
+                    )}
+                  </span>
+                  <form action={disconnectConnectionAction.bind(null, c.id)}>
+                    <button className="text-xs text-rt-muted hover:text-rt-foreground px-1">Disconnect</button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="text-[12.5px] text-rt-faint">{tools} tools are available to your role.</p>
+        </section>
+        <section className="card rise p-5 space-y-3">
+          <h2 className="h-section">Workflows</h2>
+          <p className="text-rt-muted text-[13px]">Each opens a new Claude chat with the ask typed. Claude also lists them in its + menu, under Recruited.</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {WORKFLOWS.map((w) => (
+              <a key={w.key} className="inset px-3 py-2.5 block hover:border-rt-primary" href={workflowLink(w.key)} target="_blank" rel="noreferrer">
+                <span className="block font-medium text-[13.5px]">{w.title}</span>
+                <span className="block text-rt-muted text-[12.5px]">{w.what}</span>
+              </a>
+            ))}
+          </div>
+        </section>
+        <section className="card rise p-5 space-y-3">
+          <h2 className="h-section">A Claude Project for hiring</h2>
+          <p className="text-rt-muted text-[13px]">
+            In Claude, make a project called Hiring, turn on the Recruited connector in it, and paste these as the project&apos;s instructions. Every
+            chat in it then follows your rules without being told.
           </p>
-          <p className={`text-[12.5px] ${conn.lastUsedAt ? "text-rt-success" : "text-rt-faint"}`}>
-            {conn.lastUsedAt ? (
-              <>
-                Connected. Claude last used it <LocalTime iso={conn.lastUsedAt.toISOString()} />.
-              </>
-            ) : (
-              "Not connected yet. Once Claude uses the URL, this says so."
-            )}
+          <pre className="text-xs inset px-3 py-2.5 whitespace-pre-wrap max-h-48 overflow-auto">{claudeProjectInstructions(user.companyName || undefined)}</pre>
+          <div className="flex gap-2">
+            <CopyButton text={claudeProjectInstructions(user.companyName || undefined)} label="Copy instructions" />
+            <a className="btn text-xs" href="https://claude.ai/projects/create" target="_blank" rel="noreferrer">
+              New project in Claude
+            </a>
+          </div>
+        </section>
+        <details className="card p-5 text-sm" open={!reachable}>
+          <summary className="cursor-pointer font-medium">Use a connection URL instead</summary>
+          <p className="text-[12.5px] text-rt-faint pt-2 pb-3">
+            For ChatGPT, Cursor and other clients, and for an instance Claude can&apos;t reach. The URL is a key: anyone who has it acts as you.
           </p>
-        </div>
-        <ConnectionUrl url={url} masked={masked} rotate={rotateConnection.bind(null, conn.id)} />
-        <p className="text-[12.5px] text-rt-faint">{tools} tools are available to your role.</p>
-      </section>
+          <ConnectionUrl url={url} masked={masked} rotate={rotateConnection.bind(null, conn.id)} />
+        </details>
+      </div>
     );
   }
 

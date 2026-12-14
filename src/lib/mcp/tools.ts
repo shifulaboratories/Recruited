@@ -1880,3 +1880,38 @@ Do this in order, and stop to ask whenever you'd otherwise have to invent someth
 ];
 
 export const promptsByName = new Map(PROMPTS.map((p) => [p.name, p]));
+
+// ---------------------------------------------------------------------------
+// Links to screens
+// ---------------------------------------------------------------------------
+
+const JOB_SCREEN = new Set(["list_jobs", "get_job", "create_job", "update_job"]);
+const APPLICATION_SCREEN = new Set(["get_application", "add_applicant"]);
+const INTERVIEW_SCREEN = new Set(["schedule_interview", "list_interviews", "record_scorecard", "get_scorecard_link"]);
+
+/**
+ * Every answer that is about a job, an applicant or an interview carries a
+ * `screen`: the page in Recruited where the person can see it, so Claude can
+ * hand them a link instead of describing where to click. Applicants in a list
+ * (`applications`, `people`) each get their own. Added in one place, after the
+ * handler, so a new tool gets links by taking job_id or application_id.
+ */
+export function withScreens(name: string, args: Json, result: unknown, base: string): unknown {
+  const job = (id: unknown) => (typeof id === "string" ? `${base}/jobs/${id}` : undefined);
+  const app = (id: unknown) => (typeof id === "string" ? `${base}/applications/${id}` : undefined);
+  const tag = (o: unknown, url: string | undefined) =>
+    url && o && typeof o === "object" && !Array.isArray(o) && !("screen" in o) ? { ...(o as Json), screen: url } : o;
+  if (Array.isArray(result)) return JOB_SCREEN.has(name) ? result.map((o) => tag(o, job((o as Json)?.id))) : result;
+  if (!result || typeof result !== "object") return result;
+  const r = { ...(result as Json) };
+  for (const key of ["applications", "people"])
+    if (Array.isArray(r[key])) r[key] = (r[key] as Json[]).map((o) => tag(o, app(o?.applicationId ?? o?.id)));
+  const top = JOB_SCREEN.has(name)
+    ? job(r.id)
+    : APPLICATION_SCREEN.has(name)
+      ? app(r.id)
+      : INTERVIEW_SCREEN.has(name)
+        ? `${base}/interviews`
+        : app(args.application_id) ?? job(args.job_id) ?? job(r.jobId);
+  return tag(r, top);
+}

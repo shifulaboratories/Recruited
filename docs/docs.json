@@ -33,7 +33,7 @@
       {
         "tab": "Guide",
         "groups": [
-          { "group": "Start here", "pages": ["index", "quickstart", "connect", "hosting"] },
+          { "group": "Start here", "pages": ["index", "quickstart", "connect", "claude-project", "hosting"] },
           { "group": "How it works", "pages": ["app", "provenance", "team", "data-rights"] },
           { "group": "Help", "pages": ["troubleshooting"] }
         ]

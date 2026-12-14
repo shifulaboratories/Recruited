@@ -13,6 +13,16 @@ says so.
   accounts only. Password reset links now go by email too when a mailbox is connected.
 - Delete a whole workspace, teammates' accounts included, from Settings, Advanced, or
   with `delete_workspace` after a dry run. It asks for the company name typed back.
+- Connect Claude in one click: Settings, Claude has an Add to Claude button, and
+  Claude signs in with OAuth (you press Allow) instead of holding a URL with a key
+  in it. Signed-in connections are listed there with Disconnect. The connection
+  URL still works for other clients and for instances Claude can't reach.
+- Five workflow buttons (morning brief, post a role, review applicants, prepare
+  for a call, message applicants) open a Claude chat with the ask typed.
+- Tool answers about a job, an applicant or an interview carry `screen`, the page
+  to open, so Claude can link you straight there.
+- Instructions for a Claude Project for hiring, with a copy button, in Settings,
+  Claude and in the manual.
 
 ## 0.3.0 — 14 December 2026
 

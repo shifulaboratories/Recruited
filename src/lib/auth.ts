@@ -34,9 +34,20 @@ export async function createSession(userId: string) {
   });
 }
 
-/** Where a person goes once signed in. */
-export async function afterSignInPath(): Promise<string> {
-  return "/jobs";
+/**
+ * Where to go once signed in. A page that needs someone signed in first, such
+ * as Claude's Allow screen (/oauth/authorize), leaves its own path in a
+ * short-lived cookie; every way of signing in ends with
+ * redirect(await afterSignInPath()), which takes it back there once.
+ */
+export const NEXT_COOKIE = "recruited_next";
+
+export async function afterSignInPath() {
+  const jar = await cookies();
+  const next = jar.get(NEXT_COOKIE)?.value;
+  if (next) jar.delete(NEXT_COOKIE);
+  // Only a path on this site, never //elsewhere or an absolute URL.
+  return next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/jobs";
 }
 
 /**
