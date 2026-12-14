@@ -857,3 +857,25 @@ so "Reference 123" can be found in health. Its import sits inside the nodejs bra
 after an early return it pulls nodemailer into the edge bundle and `next dev` fails.
 Pages that read one record by id wrap the read in `found()`, so a missing or archived
 job or applicant is a 404 page, not a server error (it was a 500 before).
+
+## 2026-12-14 — Copied answers and shared contact details
+
+`get_application` gains `signals`, built in `applicantSignals` (applications.ts):
+
+- Copied answers are compared in Postgres, both sides normalized the same way
+  (`lower`, non-alphanumerics to one space, trimmed), so there's no fingerprint column
+  to backfill and no JS/SQL normalization to keep in step. It's a scan of the
+  workspace's answers per applicant page; fine at the sizes this is built for. If it
+  isn't, an expression index on (userId, normalized value) is the fix, but Prisma
+  can't declare one and would try to drop it, so not before it's needed. Twelve words
+  minimum, written answers only, other candidates only (reusing your own answer across
+  roles is normal). Exact matches only; near-duplicates were left out.
+- Shared contacts: last nine digits of the phone (needs seven or more), and the email
+  as an inbox (no +tag, no dots at Gmail). Same workspace, unarchived, and only jobs the
+  seat reaches; the interviewer view of get_application leaves signals out entirely.
+- `Candidate.otherNames` (additive migration) keeps earlier names when an email applies
+  again under a different one, compared without case, accents or punctuation; ten kept.
+  It's in the applicant's data export.
+
+Copy says "likely copied" and "possibly the same person", each with an innocent reading,
+and the probe checks no note uses cheat, fraud, fake or lying. The eval wasn't run.
