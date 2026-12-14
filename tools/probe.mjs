@@ -1473,6 +1473,45 @@ try {
     ok((await publicData.publicOffer("nope")) === null, "a made-up token found an offer");
   });
 
+  await check("a referral link credits the teammate, a hire lists its handoff, and an evergreen job skips closing", async () => {
+    const rJob = await call("create_job", a, { title: "Referral Probe Role", status: "OPEN" });
+    const rListing = await call("create_listing", a, { job_id: rJob.id, board: "careers", title: "Referral Probe Role", body: "Come work with us." });
+    await call("update_listing", a, { listing_id: rListing.id, status: "LIVE" });
+    const rSlug = rListing.applyUrl.split("/").pop();
+    const mine = (await call("get_listing", a, { listing_id: rListing.id })).referralUrl;
+    const code = new URL(mine).searchParams.get("ref");
+    ok(code && mine.startsWith(rListing.applyUrl), `referralUrl: ${mine}`);
+    ok((await call("get_listing", a, { listing_id: rListing.id })).referralUrl === mine, "the code changed on a second read");
+    const theirs = await teamData.referralCode(b.id, b.id);
+    const bare = (name, email, ref) => ({ name, email, answers: {}, telemetry: {}, recorded: false, durationMs: 0, ref });
+    const viaRef = await publicData.submitApplication(rSlug, bare("Rae Referred", `rae-${stamp}@probe.invalid`, code));
+    const viaOther = await publicData.submitApplication(rSlug, bare("Oli Other", `oli-${stamp}@probe.invalid`, theirs));
+    ok((await call("get_application", a, { application_id: viaRef.applicationId })).referredBy, "the referral wasn't recorded");
+    ok((await call("get_application", a, { application_id: viaOther.applicationId })).referredBy === null, "another workspace's code was credited");
+    const report = await call("listing_report", a, { job_id: rJob.id });
+    ok(report.referrals.length === 1 && report.referrals[0].applicants === 1, `referrals: ${JSON.stringify(report.referrals)}`);
+
+    const hJob = await call("create_job", a, { title: "Handoff Probe Role", status: "OPEN" });
+    const hired = (await call("add_applicant", a, { job_id: hJob.id, name: "Hal Hired", email: `hal-${stamp}@probe.invalid` })).applicationId;
+    await call("add_applicant", a, { job_id: hJob.id, name: "Wyn Waiting", email: `wyn-${stamp}@probe.invalid` });
+    ok((await call("get_application", a, { application_id: hired })).handoff === null, "a handoff before the hire");
+    await call("move_stage", a, { application_id: hired, stage: "HIRED" });
+    let h = (await call("get_application", a, { application_id: hired })).handoff;
+    ok(h && h.of === 5 && h.done === 0 && h.items.find((x) => x.key === "others").how.startsWith("1 applicant"), `handoff: ${JSON.stringify(h)}`);
+    ok((await call("daily_brief", a, {})).handoffsOpen.items.some((x) => x.applicationId === hired && x.next === "Offer accepted"), "the brief doesn't list the open handoff");
+    const o = await call("record_offer", a, { application_id: hired, pay_amount: 1000, start_date: "2027-01-04" });
+    await call("record_offer", a, { offer_id: o.id, status: "ACCEPTED" });
+    await call("close_out_job", a, { job_id: hJob.id, close_job: true });
+    h = (await call("get_application", a, { application_id: hired })).handoff;
+    ok(h.done === 4 && !h.items.find((x) => x.key === "welcome").done, `after the offer and close-out: ${JSON.stringify(h)}`);
+    await call("update_job", a, { job_id: hJob.id, evergreen: true, status: "OPEN" });
+    h = (await call("get_application", a, { application_id: hired })).handoff;
+    ok(h.of === 3 && !h.items.some((x) => x.key === "closed"), "an evergreen job still asks to close");
+    ok((await call("get_job", a, { job_id: hJob.id })).evergreen === true, "evergreen didn't save");
+    await jobsData.archiveJob(a.id, hJob.id);
+    await jobsData.archiveJob(a.id, rJob.id);
+  });
+
   await check("Recent from Claude downloads as CSV, with formulas defused, and only the workspace's own", async () => {
     await db.toolCall.create({ data: { userId: a.id, personId: a.id, tool: "add_note", ok: true } });
     await db.toolCall.create({ data: { userId: b.id, personId: b.id, tool: "add_note", ok: true } });

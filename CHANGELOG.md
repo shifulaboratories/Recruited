@@ -7,6 +7,12 @@ says so.
 
 ## Unreleased
 
+- After the hire: a hired applicant's page lists what's left (offer accepted, start date,
+  welcome sent, job closed, everyone else told), worked out from the record. The brief
+  lists recent hires with steps left.
+- Always-hiring roles: a hire doesn't fill an evergreen job.
+- Referral links: each teammate's own copy of an apply link, credited on the applicant's
+  page and counted per person in the listing report.
 - A talent pool: an open job's page lists strong past applicants from your other jobs
   who weren't hired, with Add to this job (`talent_pool`).
 - Merge two applicants who are one person under two addresses, from Worth a closer look

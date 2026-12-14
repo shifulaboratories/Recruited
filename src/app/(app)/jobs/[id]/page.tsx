@@ -3,14 +3,14 @@ import { notFound, redirect } from "next/navigation";
 import { found } from "@/lib/found";
 import { baseUrl, requireSeat } from "@/lib/auth";
 import { isConnected } from "@/lib/data/connections";
-import { reaches } from "@/lib/data/team";
+import { reaches, referralCode } from "@/lib/data/team";
 import { seesEverything } from "@/lib/team";
 import { formatPay, getJob } from "@/lib/data/jobs";
 import { applyPath, listingReport } from "@/lib/data/listings";
 import { listApplications, talentPool } from "@/lib/data/applications";
 import { BOARDS, boardByKey, renderListing, toHtml } from "@/lib/boards";
 import { readQuestions } from "@/lib/forms";
-import { addFromPoolAction, closeOutAction, createListingAction, duplicateJobAction, markListingPosted, setJobStatus, setListingStatus } from "@/server/actions";
+import { addFromPoolAction, closeOutAction, createListingAction, duplicateJobAction, markListingPosted, setEvergreen, setJobStatus, setListingStatus } from "@/server/actions";
 import { closeOutJob, DEFAULT_CLOSEOUT } from "@/lib/data/closeout";
 import { ActionForm, AskClaude, CopyButton } from "@/components/forms";
 import { EditableForm } from "@/components/form-editor";
@@ -44,8 +44,11 @@ export default async function JobPage({ params, searchParams }: { params: Promis
     listingReport(userId, id),
     listApplications(userId, { jobId: id, sort: "tier", limit: 500 }),
   ]));
+  // Each teammate shares their own copy of an apply link; whoever applies through it counts as theirs.
+  const refCode = await referralCode(userId, person.id);
   const byId = new Map(report.listings.map((r) => [r.listingId, r]));
-  const filled = job.status === "CLOSED" || applications.some((a) => a.stage === "HIRED");
+  // An evergreen job is never filled by a hire; only closing it starts the close-out.
+  const filled = job.status === "CLOSED" || (!job.evergreen && applications.some((a) => a.stage === "HIRED"));
   const loop = filled && full ? await closeOutJob(userId, job.id, { dryRun: true }) : null;
   const pending = loop?.wouldDraft ?? 0;
   const ask = full ? nextAsk(job.title, job.forms, applications) : null;
@@ -61,7 +64,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
         <PageHeader
           eyebrow={<StageChip stage={job.status} />}
           title={job.title}
-          sub={[job.team, job.location, job.workplace, formatPay(job)].filter(Boolean).join(" · ") || undefined}
+          sub={[job.evergreen ? "Always hiring" : "", job.team, job.location, job.workplace, formatPay(job)].filter(Boolean).join(" · ") || undefined}
           actions={
             !full ? undefined : (
               <div className="flex items-center gap-2">
@@ -79,6 +82,11 @@ export default async function JobPage({ params, searchParams }: { params: Promis
                     <button className="btn">Close the role</button>
                   </form>
                 )}
+                <form action={setEvergreen.bind(null, job.id, !job.evergreen)}>
+                  <button className="btn" title={job.evergreen ? "A hire will suggest closing the job and telling everyone else" : "For a role you fill again and again: a hire doesn't fill it"}>
+                    {job.evergreen ? "Stop always hiring" : "Always hiring"}
+                  </button>
+                </form>
               </div>
             )
           }
@@ -225,6 +233,12 @@ export default async function JobPage({ params, searchParams }: { params: Promis
             </details>
           )}
         </SectionHead>
+        {report.referrals.length > 0 && (
+          <p className="text-[12.5px] text-rt-muted mb-3">
+            Referred by the team:{" "}
+            {report.referrals.map((r) => `${r.name} ${r.applicants}${r.aTier ? ` (${r.aTier} A tier${r.hired ? `, ${r.hired} hired` : ""})` : r.hired ? ` (${r.hired} hired)` : ""}`).join(", ")}.
+          </p>
+        )}
         {job.listings.length === 0 ? (
           <Empty icon="link" title="No listings yet" ask={`Write a listing for ${job.title} on OnlineJobs.ph and one on LinkedIn.`} connected={connected} />
         ) : (
@@ -284,6 +298,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
                     <Icon name="link" size={13} className="text-rt-faint" />
                     <code className="text-[11.5px] text-rt-muted truncate flex-1 min-w-0">{url}</code>
                     <CopyButton text={url} label="Copy" />
+                    {l.status === "LIVE" && <CopyButton text={`${url}?ref=${refCode}`} label="Copy my referral link" />}
                   </div>
                   <div className="flex flex-wrap gap-2 items-center">
                     <CopyButton text={paste.title} label="Copy title" />

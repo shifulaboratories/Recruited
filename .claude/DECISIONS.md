@@ -1063,3 +1063,18 @@ tier stand. Two offer histories for one job refuse rather than renumber versions
 duplicate's email lands in Candidate.otherEmails, which upsertCandidate, IMAP reply filing,
 search and the privacy tools all read, so a merge never strands mail or a data request.
 Never automatic: a shared phone or inbox is often two people.
+
+## 2026-12-14 — Hire handoff, evergreen jobs and referral links
+
+The handoff is derived, not stored: offer ACCEPTED, a startDate on the latest offer, a SENT
+non-rejection message since the hire, the job CLOSED, and nobody in the close-out stages
+without a rejection message (close-out's own test). A ticked checklist would need a tool to
+tick it and would drift from the record; this way doing the step is ticking it, and
+get_application and the brief carry it with no new tool. Evergreen drops the last two
+items and keeps a hire from offering the close-out on the job page.
+
+Referral codes live on User.refCode, made lazily, not per listing: one code works on any
+apply link, including the careers page. The code is not a secret (it opens nothing), and
+referrerFor only credits a code whose owner is this workspace's owner or a member, so a
+code from elsewhere on the instance is ignored. Application.referredById is a plain id, no
+relation, and is cleared on import like a note's author, since accounts don't travel.

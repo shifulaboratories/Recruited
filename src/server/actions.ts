@@ -287,6 +287,12 @@ export async function setJobStatus(jobId: string, status: JobStatus) {
   revalidatePath(`/jobs/${jobId}`);
 }
 
+export async function setEvergreen(jobId: string, evergreen: boolean) {
+  const { userId } = await seated({ full: true, jobId });
+  await jobs.updateJob(userId, jobId, { evergreen });
+  revalidatePath(`/jobs/${jobId}`);
+}
+
 /** Duplicate a job from its page and open the copy, a draft with draft listings and nobody in it. */
 export async function duplicateJobAction(jobId: string) {
   const { userId } = await seated({ full: true, jobId });

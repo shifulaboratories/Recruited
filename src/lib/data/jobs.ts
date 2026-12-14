@@ -31,6 +31,8 @@ export type JobInput = {
   rubric?: string;
   afterApply?: string;
   status?: JobStatus;
+  /** Always hiring: a hire doesn't fill it. */
+  evergreen?: boolean;
 };
 
 function check(input: JobInput) {
@@ -64,6 +66,7 @@ export async function createJob(userId: string, input: JobInput & { title: strin
       rubric: input.rubric ?? "",
       afterApply: input.afterApply ?? "",
       status: input.status ?? "DRAFT",
+      evergreen: input.evergreen ?? false,
       closedAt: input.status === "CLOSED" ? new Date() : null,
     },
   });
@@ -114,6 +117,7 @@ export async function duplicateJob(userId: string, jobId: string, input: JobInpu
         rubric: input.rubric ?? from.rubric,
         afterApply: input.afterApply ?? from.afterApply,
         steps: from.steps ?? [],
+        evergreen: input.evergreen ?? from.evergreen,
         status: "DRAFT",
       },
     });

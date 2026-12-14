@@ -139,5 +139,20 @@ export async function listingReport(userId: string, jobId: string) {
     };
   });
   const best = bestListing(rows);
-  return { jobId: job.id, title: job.title, currency: job.salaryCurrency, listings: rows, unattributed, best, nextTest: nextListingTest(rows, best) };
+  // Who on the team brought people in through their referral link, across every listing.
+  const referred = await db.application.findMany({
+    where: { userId, jobId: job.id, archivedAt: null, referredById: { not: null } },
+    select: { referredById: true, stage: true, tier: true, proposedTier: true },
+  });
+  const people = new Map((await db.user.findMany({ where: { id: { in: [...new Set(referred.map((r) => r.referredById!))] } }, select: { id: true, name: true, email: true } })).map((u) => [u.id, u.name || u.email]));
+  const byPerson = new Map<string, { name: string; applicants: number; aTier: number; hired: number }>();
+  for (const r of referred) {
+    const row = byPerson.get(r.referredById!) ?? { name: people.get(r.referredById!) ?? "A former teammate", applicants: 0, aTier: 0, hired: 0 };
+    row.applicants++;
+    if ((r.tier ?? r.proposedTier) === "A") row.aTier++;
+    if (r.stage === "HIRED") row.hired++;
+    byPerson.set(r.referredById!, row);
+  }
+  const referrals = [...byPerson.values()].sort((a, b) => b.applicants - a.applicants);
+  return { jobId: job.id, title: job.title, currency: job.salaryCurrency, listings: rows, unattributed, referrals, best, nextTest: nextListingTest(rows, best) };
 }

@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { referrerFor } from "@/lib/data/team";
 import { UserError } from "@/lib/data/errors";
 import { screeningPath, stageChanges, upsertCandidate } from "@/lib/data/applications";
 import { failedKnockouts, FILE_TYPES, readQuestions, validateAnswer, WRITTEN_TYPES, type FormQuestion } from "@/lib/forms";
@@ -39,6 +40,8 @@ export type PublicPayload = {
   requestId?: string;
   /** The applicant's time zone, from their browser (already checked). */
   timeZone?: string;
+  /** A teammate's referral code from the apply link's ?ref=, if it had one. */
+  ref?: string;
 };
 
 /** A unique-constraint failure on requestId: a second tap of the same send got there at the same moment. */
@@ -270,10 +273,11 @@ async function saveApplication(listingSlug: string, p: PublicPayload) {
 
   const hasKnockouts = questions.some((q) => q.knockout);
   const requestId = p.requestId ?? null;
+  const referredById = await referrerFor(userId, p.ref);
   try {
     return await db.$transaction(async (tx) => {
       const app = existing
-        ? await tx.application.update({ where: { id: existing.id }, data: { archivedAt: null, stage: "NEW", step: null, listingId: l.id, qualified: hasKnockouts ? built.failed.length === 0 : null, requestId } })
+        ? await tx.application.update({ where: { id: existing.id }, data: { archivedAt: null, stage: "NEW", step: null, listingId: l.id, qualified: hasKnockouts ? built.failed.length === 0 : null, requestId, ...(referredById ? { referredById } : {}) } })
         : await tx.application.create({
             data: {
               userId,
@@ -281,6 +285,7 @@ async function saveApplication(listingSlug: string, p: PublicPayload) {
               candidateId: candidate.id,
               listingId: l.id,
               source: l.board,
+              referredById,
               screenToken: secret("scr"),
               qualified: hasKnockouts ? built.failed.length === 0 : null,
               requestId,
