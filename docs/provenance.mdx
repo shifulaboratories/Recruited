@@ -26,6 +26,16 @@ And sometimes a flag: pasted right after coming back to the page, pasted and the
 
 A work-sample answer also shows how long the applicant spent in its answer box, how much of that was typing, and how often and how long they left the page while on it. It's on the applicant's page under the answer, and `get_application` returns it as `timeSpent`. It counts the box only: reading the brief, or drafting in another app and pasting, doesn't show up as time. A long deliverable written in a few minutes is worth a question; it isn't an answer.
 
+## Worth a closer look
+
+Some things only show up across applicants, so the applicant's page has a box for them when there's something to say, and `get_application` returns them as `signals`:
+
+- **The same answer, word for word.** A written answer of twelve words or more that matches another applicant's exactly, ignoring case, punctuation and spacing. That's likely copied from somewhere: a template, a forum post, a friend's application. It's also what two people from the same bootcamp might send.
+- **The same phone or email inbox under another name.** Phone numbers are compared on their last nine digits, so `+63 917 555 0101` and `0917-555-0101` match. Email addresses are compared as inboxes: a `+tag` doesn't count, and neither do dots in a Gmail address. A household or an agency can share either.
+- **Another name for the same email.** When someone applies again with the same email and a different name, the earlier name is kept and shown.
+
+Each comes with its innocent reading, and none of them changes a tier or a stage. Only applicants in jobs you can see are named.
+
 ## Style: a weak hint
 
 Separately, each answer gets a style label from features common in generated writing: stock phrases, markdown in a form field, sentences that barely vary in length. The label always says "likely": **Likely written with AI**, **Some signs of AI writing**, or **No signs of AI writing**. It misfires on people writing in a second language and on people who use grammar tools. Treat it as a reason to read more closely, nothing more.

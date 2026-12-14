@@ -81,9 +81,9 @@ model User {
   stageChanges   StageChange[]
   templates      MessageTemplate[]
   /// Set when this account is a teammate in someone else's workspace.
-  membership     Membership?      @relation("MemberAccount")
+  membership     Membership?       @relation("MemberAccount")
   /// The teammates in this account's workspace.
-  members        Membership[]     @relation("WorkspaceMembers")
+  members        Membership[]      @relation("WorkspaceMembers")
   invites        Invite[]
   toolCalls      ToolCall[]
   challenges     LoginChallenge[]
@@ -315,17 +315,19 @@ model Form {
 }
 
 model Candidate {
-  id        String   @id @default(cuid())
-  userId    String
-  name      String
-  email     String
-  phone     String   @default("")
+  id         String   @id @default(cuid())
+  userId     String
+  name       String
+  email      String
+  phone      String   @default("")
   /// Their time zone as their browser said it when they applied or booked (IANA, e.g. Asia/Manila). Empty when unknown.
-  timeZone  String   @default("")
+  timeZone   String   @default("")
   /// Free-form links: LinkedIn, portfolio, a published Hired resume.
-  links     String[] @default([])
-  sample    Boolean  @default(false)
-  createdAt DateTime @default(now())
+  links      String[] @default([])
+  /// Earlier names this email applied under, oldest first. `name` is the latest.
+  otherNames String[] @default([])
+  sample     Boolean  @default(false)
+  createdAt  DateTime @default(now())
 
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   applications Application[]
