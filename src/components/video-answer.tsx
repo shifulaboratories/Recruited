@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { applyStrings, type Lang } from "@/lib/apply-i18n";
 
 /**
  * A short answer on camera. Records in the browser with MediaRecorder, stops
@@ -9,7 +10,8 @@ import { useEffect, useRef, useState } from "react";
  * not), they can attach a video file instead. Nothing leaves the page until
  * the form is sent.
  */
-export function VideoAnswer({ maxSeconds, onChange }: { maxSeconds: number; onChange: (f: File | null) => void }) {
+export function VideoAnswer({ maxSeconds, onChange, lang = "en" }: { maxSeconds: number; onChange: (f: File | null) => void; lang?: Lang }) {
+  const t = applyStrings(lang);
   const live = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
@@ -46,7 +48,7 @@ export function VideoAnswer({ maxSeconds, onChange }: { maxSeconds: number; onCh
       }
       setState("preview");
     } catch {
-      setError("The camera didn't open. Allow it in your browser, or attach a video file below.");
+      setError(t.cameraFailed);
     }
   }
 
@@ -112,10 +114,10 @@ export function VideoAnswer({ maxSeconds, onChange }: { maxSeconds: number; onCh
                 <path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5" />
                 <rect x="2" y="6" width="14" height="12" rx="2" />
               </svg>
-              <p className="text-[13px]">Up to {maxSeconds} seconds. You can watch it back and try again before sending.</p>
+              <p className="text-[13px]">{t.videoIntro(maxSeconds)}</p>
               {canRecord && (
                 <button type="button" onClick={camera} className="btn btn-primary">
-                  Turn on camera
+                  {t.cameraOn}
                 </button>
               )}
             </div>
@@ -124,34 +126,34 @@ export function VideoAnswer({ maxSeconds, onChange }: { maxSeconds: number; onCh
         {state === "recording" && (
           <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-[12px] font-medium tabular">
             <span className="w-2 h-2 rounded-full bg-[oklch(0.65_0.22_25)] animate-pulse" />
-            {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")} left
+            {t.left(`${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`)}
           </span>
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {state === "preview" && (
           <button type="button" onClick={record} className="btn btn-primary">
-            Start recording
+            {t.startRecording}
           </button>
         )}
         {state === "recording" && (
           <button type="button" onClick={() => stop()} className="btn">
-            Stop
+            {t.stop}
           </button>
         )}
         {state === "done" && (
           <>
-            <span className="text-[12.5px] text-rt-success">Ready to send</span>
+            <span className="text-[12.5px] text-rt-success">{t.ready}</span>
             {canRecord && (
               <button type="button" onClick={again} className="btn btn-quiet text-xs">
-                Record again
+                {t.recordAgain}
               </button>
             )}
           </>
         )}
         <label className="ml-auto text-[12px] text-rt-muted cursor-pointer hover:text-rt-foreground">
-          or attach a video file
-          <input type="file" accept="video/*" className="sr-only" onChange={attach} aria-label="Upload a video instead" />
+          {t.attachVideo}
+          <input type="file" accept="video/*" className="sr-only" onChange={attach} aria-label={t.uploadVideo} />
         </label>
       </div>
       {error && <p className="text-[12.5px] text-rt-destructive">{error}</p>}

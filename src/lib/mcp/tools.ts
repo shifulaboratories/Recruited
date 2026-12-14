@@ -2,6 +2,7 @@ import type { JobStatus, ListingStatus, Stage, Tier, User } from "@prisma/client
 import * as jobs from "@/lib/data/jobs";
 import * as listings from "@/lib/data/listings";
 import * as forms from "@/lib/data/forms";
+import { LANGUAGES } from "@/lib/apply-i18n";
 import * as applications from "@/lib/data/applications";
 import * as uploads from "@/lib/data/uploads";
 import * as messages from "@/lib/data/messages";
@@ -361,6 +362,7 @@ export const TOOLS: McpTool[] = [
         title: str("The title for this board, within its limit."),
         body: str("Markdown. Pay, apply link and 'how to apply' are handled for you; follow the board guide on what else to leave out."),
         variant: str("A, B, … Leave out to take the next free letter for this job on this board."),
+        language: oneOf(LANGUAGES, "The language of the apply page's own wording (buttons, notices, errors): en (default), es (Spanish) or fil (Filipino). Write title, body and the form's questions in the same language yourself; only set this when the person asks for that language."),
       },
       ["job_id", "board", "title", "body"],
     ),
@@ -372,6 +374,7 @@ export const TOOLS: McpTool[] = [
         title: need(args, "title"),
         body: s(args, "body") ?? "",
         variant: s(args, "variant"),
+        language: s(args, "language"),
       });
       const full = await listings.getListing(ctx.userId, l.id, ctx.baseUrl);
       const b = boardByKey(l.board)!;
@@ -395,6 +398,7 @@ export const TOOLS: McpTool[] = [
         board: l.board,
         variant: l.variant,
         status: l.status,
+        language: l.language,
         title: l.title,
         body: l.body,
         applyUrl: l.applyUrl,
@@ -421,6 +425,7 @@ export const TOOLS: McpTool[] = [
         status: oneOf(LISTING_STATUS, "DRAFT, LIVE, PAUSED or CLOSED."),
         external_url: str("The listing's address on the board."),
         spend: num("Total spent on this listing so far, in the job's currency."),
+        language: oneOf(LANGUAGES, "The language of the apply page's own wording (buttons, notices, errors): en (default), es (Spanish) or fil (Filipino). Write title, body and the form's questions in the same language yourself; only set this when the person asks for that language."),
       },
       ["listing_id"],
     ),
@@ -433,8 +438,9 @@ export const TOOLS: McpTool[] = [
         status: s(args, "status") as ListingStatus | undefined,
         externalUrl: s(args, "external_url"),
         spendCents: spend === undefined ? undefined : Math.round(spend * 100),
+        language: s(args, "language"),
       });
-      return { id: l.id, status: l.status, title: l.title, spend: l.spendCents / 100 };
+      return { id: l.id, status: l.status, title: l.title, language: l.language, spend: l.spendCents / 100 };
     },
   },
   {

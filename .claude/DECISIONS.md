@@ -1093,3 +1093,18 @@ characters, which stays the same on every screen. It hides Worth a closer look e
 since those notes name people, and leaves the messages section and the delete box alone,
 which need the real address and name to work. An assistant ranking through rank_applicants
 reads names as before; the rubric is what it ranks on.
+
+## 2026-12-14 — Apply pages in Spanish and Filipino
+
+Language is per listing (Listing.language, en/es/fil), not per job or workspace: the same
+role can run an English listing on LinkedIn and a Spanish one elsewhere, and a split test
+can compare them. Only the page's own words are translated, from src/lib/apply-i18n.ts,
+which the server page and the client form both import (the form gets the language code,
+since functions can't cross to the client). The employer's text is shown as written.
+Stored answers don't change: a yes/no radio still submits "Yes" or "No" with a translated
+label, so knockouts, tools and reports need nothing. Server errors stay English in the
+code and the form swaps the known ones by exact match; rules.test fails if a language
+misses a phrase or a validateAnswer message. Not translated yet: formatPay and whereLine
+on the facts row, the receipt email, /how-forms-work (its link says "in English"), and
+the /f/ screening page. The Spanish and Filipino copy was written here, not by a native
+reviewer; worth a read by one before leaning on it.

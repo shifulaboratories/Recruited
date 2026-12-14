@@ -6,7 +6,8 @@ import { failedKnockouts, FILE_TYPES, readQuestions, validateAnswer, WRITTEN_TYP
 import { classifyOrigin, readTelemetry, styleSignals } from "@/lib/provenance";
 import { secret } from "@/lib/ids";
 import { publicStatusOf } from "@/lib/applicant-status";
-import { privacyNotice } from "@/lib/privacy";
+import { privacyNoticeIn } from "@/lib/privacy";
+import { asLang } from "@/lib/apply-i18n";
 import { addScorecard, bookingCalendar } from "@/lib/data/interviews";
 import { notify, notifyMoves } from "@/lib/data/notify";
 import { checkReferenceAnswers, REFERENCE_QUESTIONS } from "@/lib/references";
@@ -71,11 +72,13 @@ export async function publicListing(listingSlug: string) {
     /** Whether a receipt is emailed after applying, so the thank-you page doesn't say otherwise. */
     emailsReceipt: !!l.user.mailbox?.receiptOn,
     /** Who gets the application, how long it's kept, where to write. The rule it states is the one privacy.ts enforces. */
-    privacyNotice: privacyNotice({
+    privacyNotice: privacyNoticeIn(l.language, {
       company: l.user.companyName,
       retentionMonths: l.user.retentionMonths,
       contactEmail: l.user.privacyEmail || l.user.mailbox?.fromEmail || "",
     }),
+    /** The language of the page's own wording (en, es, fil). The listing and questions are shown as written. */
+    language: asLang(l.language),
     afterApply: l.job.afterApply,
     board: l.board,
     title: l.title,

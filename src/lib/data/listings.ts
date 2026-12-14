@@ -1,5 +1,6 @@
 import type { ListingStatus, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
+import { LANGUAGES } from "@/lib/apply-i18n";
 import { notFound, UserError } from "@/lib/data/errors";
 import { bestListing, nextListingTest } from "@/lib/listing-score";
 import { requireJob } from "@/lib/data/jobs";
@@ -21,7 +22,7 @@ export function applyPath(listingSlug: string) {
 
 export async function createListing(
   userId: string,
-  input: { jobId: string; board: string; title: string; body: string; variant?: string; status?: ListingStatus },
+  input: { jobId: string; board: string; title: string; body: string; variant?: string; status?: ListingStatus; language?: string },
 ) {
   const job = await requireJob(userId, input.jobId);
   if (!boardByKey(input.board)) throw new UserError(`board is one of ${BOARD_KEYS.join(", ")}.`);
@@ -33,6 +34,7 @@ export async function createListing(
     variant = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("").find((l) => !used.has(l));
     if (!variant) throw new UserError("This job already has 26 listings on that board.");
   }
+  checkLanguage(input.language);
   if (input.status === "LIVE") await requireCompanyName(userId);
   const clash = await db.listing.findFirst({ where: { userId, jobId: job.id, board: input.board, variant } });
   if (clash) throw new UserError(`Variant ${variant} on ${input.board} already exists for this job (listing ${clash.id}). Update it, or leave variant out to get the next free letter.`);
@@ -45,10 +47,16 @@ export async function createListing(
       title: input.title.trim(),
       body: input.body,
       slug: slug(),
+      language: input.language ?? "en",
       status: input.status ?? "DRAFT",
       postedAt: input.status === "LIVE" ? new Date() : null,
     },
   });
+}
+
+function checkLanguage(language: string | undefined) {
+  if (language !== undefined && !(LANGUAGES as readonly string[]).includes(language))
+    throw new UserError(`language is one of ${LANGUAGES.join(", ")} (English, Spanish, Filipino).`);
 }
 
 /**
@@ -71,9 +79,10 @@ export async function requireListing(userId: string, listingId: string) {
 export async function updateListing(
   userId: string,
   listingId: string,
-  input: { title?: string; body?: string; status?: ListingStatus; externalUrl?: string; spendCents?: number },
+  input: { title?: string; body?: string; status?: ListingStatus; externalUrl?: string; spendCents?: number; language?: string },
 ) {
   const l = await requireListing(userId, listingId);
+  checkLanguage(input.language);
   if (input.title !== undefined && !input.title.trim()) throw new UserError("A listing needs a title.");
   if (input.spendCents !== undefined && input.spendCents < 0) throw new UserError("spend can't be negative.");
   if (input.externalUrl && !/^https?:\/\//.test(input.externalUrl)) throw new UserError("externalUrl must start with http.");

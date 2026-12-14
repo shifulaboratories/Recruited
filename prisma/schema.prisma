@@ -280,6 +280,8 @@ model Listing {
   /// "A", "B", … — unique per job and board.
   variant     String        @default("A")
   title       String
+  /// The language of the apply page's own wording: en, es or fil. The title, body and questions are shown as written.
+  language    String        @default("en")
   /// Markdown as written. The board's own format is rendered from it on read.
   body        String        @default("")
   slug        String        @unique

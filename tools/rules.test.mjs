@@ -12,7 +12,8 @@ import { checkReferenceAnswers, REFERENCE_QUESTIONS } from "../src/lib/reference
 import { bestListing, nextListingTest } from "../src/lib/listing-score.ts";
 import { jobPostingLd, ldJson } from "../src/lib/job-posting.ts";
 import { publicStatusOf, STATUS_COPY } from "../src/lib/applicant-status.ts";
-import { privacyNotice, retentionSentence } from "../src/lib/privacy.ts";
+import { privacyNotice, privacyNoticeIn, retentionSentence } from "../src/lib/privacy.ts";
+import { applyStrings, localError, asLang, LANGUAGES } from "../src/lib/apply-i18n.ts";
 import { whereLine } from "../src/lib/place.ts";
 import { STARTERS } from "../src/lib/starters.ts";
 import { OWNER_TOOLS, SCOPED_TOOLS, toolAllowed, jobScope, MEMBER_ROLES } from "../src/lib/team.ts";
@@ -577,3 +578,32 @@ test("send in the morning means 9:00 where the applicant is, today if it's still
   // Five minutes before 9 is too close: tomorrow.
   assert.equal(nextMorning("UTC", new Date("2026-12-14T08:55:00Z")).toISOString(), "2026-12-15T09:00:00.000Z");
 });
+
+test("every apply-page language has every phrase, and server errors the form can show are translated", () => {
+  const en = applyStrings("en");
+  for (const lang of LANGUAGES) {
+    const t = applyStrings(lang);
+    for (const k of Object.keys(en)) assert.ok(k in t && t[k] !== "", `${lang} is missing ${k}`);
+    for (const k of Object.keys(en.employment)) assert.ok(t.employment[k], `${lang} has no word for ${k}`);
+    assert.equal(t.defaultNext.length, en.defaultNext.length);
+    if (lang !== "en") {
+      // Every message validateAnswer can return is covered, so a Spanish form never shows English for a field.
+      const q = (type, extra = {}) => ({ id: "x", label: "x", type, required: true, help: "", options: ["a"], ...extra });
+      const msgs = [validateAnswer(q("short_text"), ""), validateAnswer(q("email"), "nope"), validateAnswer(q("url"), "nope"), validateAnswer(q("number"), "x"), validateAnswer(q("yes_no"), "maybe"), validateAnswer(q("single_choice"), "b"), validateAnswer(q("multi_choice"), "b")];
+      for (const m of msgs) assert.notEqual(localError(t, m), m, `${lang} doesn't translate "${m}"`);
+    }
+  }
+  assert.equal(localError(applyStrings("es"), "Something only the server says."), "Something only the server says.");
+  assert.equal(asLang("de"), "en");
+  assert.equal(asLang("fil"), "fil");
+});
+
+test("the privacy notice says the same thing in each language, and English is unchanged", () => {
+  const i = { company: "Acme", retentionMonths: 12, contactEmail: "privacy@acme.test" };
+  assert.equal(privacyNoticeIn("en", i), privacyNotice(i));
+  assert.match(privacyNoticeIn("es", i), /Acme.*1 año.*privacy@acme\.test/);
+  assert.match(privacyNoticeIn("fil", i), /sa Acme.*1 taon.*privacy@acme\.test/);
+  assert.match(privacyNoticeIn("es", { ...i, retentionMonths: 0, contactEmail: "" }), /hasta que la borren.*responde/);
+  assert.match(privacyNoticeIn("fil", { ...i, company: "" }), /sa kumpanyang naghahanap/);
+});
+

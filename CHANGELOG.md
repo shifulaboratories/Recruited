@@ -7,6 +7,8 @@ says so.
 
 ## Unreleased
 
+- Apply pages in Spanish or Filipino: a listing's `language` sets the page's own
+  wording, privacy notice and field errors. Answers are stored as before.
 - A question bank: add a question from your other jobs' forms when you edit a form, or
   ask Claude for the ones you used last time (`question_bank`).
 - Blind review: a stand-in for each name, and no contact details, on Applicants, the

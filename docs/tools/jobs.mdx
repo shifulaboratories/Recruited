@@ -104,6 +104,7 @@ Write one version of a job for one board and get back the text to paste, in the 
 | `title` | string | yes | The title for this board, within its limit. |
 | `body` | string | yes | Markdown. Pay, apply link and 'how to apply' are handled for you; follow the board guide on what else to leave out. |
 | `variant` | string |  | A, B, … Leave out to take the next free letter for this job on this board. |
+| `language` | `en`, `es`, `fil` |  | The language of the apply page's own wording (buttons, notices, errors): en (default), es (Spanish) or fil (Filipino). Write title, body and the form's questions in the same language yourself; only set this when the person asks for that language. |
 
 ### `get_listing`
 
@@ -129,6 +130,7 @@ Change a listing. Only what you send changes; body is replaced whole. Mark it LI
 | `status` | `DRAFT`, `LIVE`, `PAUSED`, `CLOSED` |  | DRAFT, LIVE, PAUSED or CLOSED. |
 | `external_url` | string |  | The listing's address on the board. |
 | `spend` | number |  | Total spent on this listing so far, in the job's currency. |
+| `language` | `en`, `es`, `fil` |  | The language of the apply page's own wording (buttons, notices, errors): en (default), es (Spanish) or fil (Filipino). Write title, body and the form's questions in the same language yourself; only set this when the person asks for that language. |
 
 ### `listing_report`
 
