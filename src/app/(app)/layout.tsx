@@ -6,7 +6,7 @@ import { Lockup } from "@/components/brand";
 import { Nav } from "@/components/nav";
 import { Icon } from "@/components/ui";
 import { NavPending } from "@/components/nav-pending";
-import { claudeLink } from "@/lib/claude-link";
+import { WORKFLOWS, workflowLink } from "@/lib/workflows";
 import { QuickSwitcher, QuickSwitcherButton, QuickSwitcherIcon } from "@/components/quick-switcher";
 import { ThemeToggle } from "@/components/theme";
 import { seesEverything } from "@/lib/team";
@@ -40,9 +40,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <Icon name="sparkle" size={13} className="text-rt-ai" />
               Try asking Claude
             </p>
-            <a className="block text-rt-muted leading-snug hover:text-rt-foreground" href={claudeLink("Who from this week is worth a call?")} target="_blank" rel="noreferrer">
-              &ldquo;Who from this week is worth a call?&rdquo; <span className="text-rt-faint">Open in Claude</span>
-            </a>
+            {WORKFLOWS.filter((w) => w.key === "morning_brief" || w.key === "review_applicants").map((w) => (
+              <a key={w.key} className="block text-rt-muted leading-snug hover:text-rt-foreground" href={workflowLink(w.key)} target="_blank" rel="noreferrer">
+                {w.title} <span className="text-rt-faint">Open in Claude</span>
+              </a>
+            ))}
+            <Link className="block text-rt-faint leading-snug hover:text-rt-foreground" href="/settings?tab=claude">
+              More workflows
+            </Link>
           </div>
           )}
           <form action={logout} className="flex items-center gap-2 px-1.5">

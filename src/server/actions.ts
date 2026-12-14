@@ -3,7 +3,7 @@
 import type { JobStatus, ListingStatus, Stage, Tier } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { baseUrl, challengeToken, clearChallengeCookie, createSession, currentSessionHash, destroySession, requireSeat, requireUser, setChallengeCookie } from "@/lib/auth";
+import { afterSignInPath, baseUrl, challengeToken, clearChallengeCookie, createSession, currentSessionHash, destroySession, requireSeat, requireUser, setChallengeCookie } from "@/lib/auth";
 import * as twoFactor from "@/lib/data/two-factor";
 import { cookies, headers } from "next/headers";
 import { BLIND_COOKIE } from "@/lib/blind";
@@ -11,6 +11,7 @@ import * as jobs from "@/lib/data/jobs";
 import * as listings from "@/lib/data/listings";
 import * as applications from "@/lib/data/applications";
 import * as connections from "@/lib/data/connections";
+import * as oauth from "@/lib/data/oauth";
 import * as messages from "@/lib/data/messages";
 import * as mailbox from "@/lib/data/mailbox";
 import * as offsite from "@/lib/data/offsite";
@@ -88,7 +89,7 @@ export async function login(_: ActionState, form: FormData): Promise<ActionState
     redirect("/login/code");
   }
   await createSession(user.id);
-  redirect("/jobs");
+  redirect(await afterSignInPath());
 }
 
 /** The second step of signing in: a code from the authenticator app, or a recovery code. */
@@ -104,7 +105,7 @@ export async function loginCodeAction(_: ActionState, form: FormData): Promise<A
   await clearChallengeCookie();
   await createSession(signedIn.personId);
   // After a recovery code, Account says how many are left.
-  redirect(signedIn.usedRecoveryCode ? "/settings?tab=account&recovered=1" : "/jobs");
+  redirect(signedIn.usedRecoveryCode ? "/settings?tab=account&recovered=1" : await afterSignInPath());
 }
 
 export type TwoFactorState = { error?: string; codes?: string[] } | undefined;
@@ -1146,4 +1147,29 @@ export async function snoozeAction(applicationId: string, days: number) {
   await applications.snoozeMany(userId, [applicationId], until);
   revalidatePath(`/applications/${applicationId}`);
   revalidatePath("/jobs");
+}
+
+// ---------------------------------------------------------------------------
+// Connecting Claude by signing in (OAuth). The request is checked again here,
+// from the form, because the Allow screen is only a page.
+// ---------------------------------------------------------------------------
+
+export async function oauthAllowAction(form: FormData) {
+  const person = await requireUser();
+  const req = await oauth.checkAuthorize(new URLSearchParams(String(form.get("request") ?? "")));
+  const code = await oauth.createCode(person.id, req);
+  redirect(oauth.redirectBack(req, { code }));
+}
+
+export async function oauthDenyAction(form: FormData) {
+  await requireUser();
+  const req = await oauth.checkAuthorize(new URLSearchParams(String(form.get("request") ?? "")));
+  redirect(oauth.redirectBack(req, { error: "access_denied", error_description: "The person chose not to connect." }));
+}
+
+/** Sign out one signed-in client (Claude on a device, say). It has to connect again. */
+export async function disconnectConnectionAction(connectionId: string) {
+  const person = await requireUser();
+  await connections.deleteConnection(person.id, connectionId);
+  revalidatePath("/settings");
 }
