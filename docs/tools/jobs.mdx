@@ -42,7 +42,7 @@ One role whole: the description, pay, every listing with its apply link, its app
 
 **Create a job.** Saves. The owner and recruiters can call it.
 
-Open a new role. Write a full markdown description from what the person told you; ask for anything you'd otherwise have to invent (pay, hours, must-haves). Starts as DRAFT. Next steps are usually set_application_form, then create_listing once per board. starter begins from a ready role instead (support: Customer support; ops_va: Operations VA; bookkeeper: Bookkeeper; engineer: Software engineer; sales: Sales): it also writes the description, what makes an A, a short application form with no must-haves marked, and draft listings for the careers page and the usual boards, in one step. Anything you pass wins over the starter's. A starter's description says pay and hours are to be set: ask the person for them and set them with update_job, and ask which questions are must-haves, before anything goes live.
+Open a new role. Write a full markdown description from what the person told you; ask for anything you'd otherwise have to invent (pay, hours, must-haves). Starts as DRAFT. Next steps are usually set_application_form, then create_listing once per board. starter begins from a ready role instead (support: Customer support; ops_va: Operations VA; bookkeeper: Bookkeeper; engineer: Software engineer; sales: Sales): it also writes the description, what makes an A, a short application form with no must-haves marked, and draft listings for the careers page and the usual boards, in one step. Anything you pass wins over the starter's. A starter's description says pay and hours are to be set: ask the person for them and set them with update_job, and ask which questions are must-haves, before anything goes live. copy_from duplicates one of the workspace's own jobs instead, for a second opening of a role they've hired for: its fields, rubric, stages, forms and listings come across, the listings as drafts with new apply links, and no applicants. Fields you pass win; the title defaults to the original's with (copy).
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -60,6 +60,7 @@ Open a new role. Write a full markdown description from what the person told you
 | `after_apply` | string |  | What happens after someone applies, one step per line, up to six: 'We reply within three working days', 'A 30-minute written task', 'A call with the founder'. Shown on the thank-you screen. Only steps the person has told you; ask rather than invent a timeline. |
 | `status` | `DRAFT`, `OPEN`, `CLOSED` |  | DRAFT unless they say it's open. |
 | `starter` | `support`, `ops_va`, `bookkeeper`, `engineer`, `sales` |  | Begin from this starter. title becomes optional. |
+| `copy_from` | string |  | Duplicate this job (its id, from list_jobs). title becomes optional. Not with starter. |
 
 ### `update_job`
 

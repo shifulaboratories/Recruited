@@ -985,6 +985,23 @@ try {
     await db.job.deleteMany({ where: { id: { in: [made.id, named.id] } } });
   });
 
+  await check("create_job copy_from duplicates a role's form, stages and listings as drafts, without applicants, and not across workspaces", async () => {
+    await call("update_job", a, { job_id: job.id, stages: [{ label: "Phone screen", stage: "SCREEN" }] });
+    const made = await call("create_job", a, { copy_from: job.id, salary_max: 1200 });
+    const [orig, copy] = await Promise.all(
+      [job.id, made.id].map((id) => db.job.findUnique({ where: { id }, include: { forms: true, listings: true, applications: true } })),
+    );
+    ok(copy.title === `${orig.title} (copy)` && copy.status === "DRAFT" && copy.rubric === orig.rubric && copy.salaryMax === 1200 && copy.salaryMin === orig.salaryMin, "the copy's fields are wrong");
+    ok(JSON.stringify(copy.steps) === JSON.stringify(orig.steps), "the stages didn't come across");
+    ok(copy.forms.length === orig.forms.length && copy.forms.every((f) => !orig.forms.some((o) => o.slug === f.slug)), "forms weren't copied with new links");
+    ok(copy.listings.length === orig.listings.length && copy.listings.every((l) => l.status === "DRAFT" && !l.externalUrl && l.spendCents === 0 && !orig.listings.some((o) => o.slug === l.slug)), "listings weren't copied as fresh drafts");
+    ok(copy.applications.length === 0, "applicants came with the copy");
+    await refuses(call("create_job", b, { copy_from: job.id }), /not found|No job/i);
+    await refuses(call("create_job", a, { copy_from: job.id, starter: "support" }), /not both/);
+    await db.job.delete({ where: { id: made.id } });
+    await call("update_job", a, { job_id: job.id, stages: [] });
+  });
+
   await check("every stage move is recorded, and hiring_report counts the funnel, the times and the sources", async () => {
     const extra = await call("add_applicant", a, { job_id: job.id, name: "Rhys Report", email: `report-${stamp}@probe.invalid`, source: "referral" });
     const id = extra.applicationId;

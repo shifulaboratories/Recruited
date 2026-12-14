@@ -280,6 +280,14 @@ export async function setJobStatus(jobId: string, status: JobStatus) {
   revalidatePath(`/jobs/${jobId}`);
 }
 
+/** Duplicate a job from its page and open the copy, a draft with draft listings and nobody in it. */
+export async function duplicateJobAction(jobId: string) {
+  const { userId } = await seated({ full: true, jobId });
+  const made = await jobs.duplicateJob(userId, jobId);
+  revalidatePath("/jobs");
+  redirect(`/jobs/${made.job.id}`);
+}
+
 /** Make a listing from the job page: a board, the words, and optionally live straight away. */
 export async function createListingAction(jobId: string, _: ActionState, form: FormData): Promise<ActionState> {
   const { userId } = await seated({ full: true, jobId });

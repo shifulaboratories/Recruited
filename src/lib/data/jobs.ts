@@ -2,6 +2,7 @@ import type { JobStatus, Prisma, Stage } from "@prisma/client";
 import { db } from "@/lib/db";
 import { notFound, UserError } from "@/lib/data/errors";
 import { checkSteps, effectiveSteps, readSteps, stepOf } from "@/lib/steps";
+import { slug } from "@/lib/ids";
 
 /**
  * Jobs: the roles a workspace is hiring for. userId is the first positional
@@ -79,6 +80,49 @@ export async function updateJob(userId: string, jobId: string, input: JobInput) 
   if (input.status && input.status !== "CLOSED") data.closedAt = null;
   if (typeof data.salaryCurrency === "string") data.salaryCurrency = data.salaryCurrency.toUpperCase();
   return db.job.update({ where: { id: jobId }, data });
+}
+
+/**
+ * A new role from an existing one: its fields, rubric, stages, forms and
+ * listings, so a second opening of the same role doesn't start from scratch.
+ * The copy is a DRAFT; its listings are drafts with their own apply links, no
+ * board address and no spend; nobody who applied comes with it. What you pass
+ * wins over the original's.
+ */
+export async function duplicateJob(userId: string, jobId: string, input: JobInput = {}) {
+  check(input);
+  const from = await db.job.findFirst({
+    where: { id: jobId, userId, archivedAt: null },
+    include: { forms: { orderBy: { createdAt: "asc" } }, listings: { orderBy: [{ board: "asc" }, { variant: "asc" }] } },
+  });
+  if (!from) notFound("job");
+  const title = input.title?.trim() || `${from.title} (copy)`;
+  return db.$transaction(async (tx) => {
+    const job = await tx.job.create({
+      data: {
+        userId,
+        title,
+        team: input.team ?? from.team,
+        location: input.location ?? from.location,
+        workplace: input.workplace ?? from.workplace,
+        employmentType: input.employmentType ?? from.employmentType,
+        salaryMin: input.salaryMin !== undefined ? input.salaryMin : from.salaryMin,
+        salaryMax: input.salaryMax !== undefined ? input.salaryMax : from.salaryMax,
+        salaryCurrency: (input.salaryCurrency ?? from.salaryCurrency).toUpperCase(),
+        salaryPeriod: input.salaryPeriod ?? from.salaryPeriod,
+        description: input.description ?? from.description,
+        rubric: input.rubric ?? from.rubric,
+        afterApply: input.afterApply ?? from.afterApply,
+        steps: from.steps ?? [],
+        status: "DRAFT",
+      },
+    });
+    for (const f of from.forms)
+      await tx.form.create({ data: { userId, jobId: job.id, kind: f.kind, name: f.name, questions: f.questions ?? [], slug: slug() } });
+    for (const l of from.listings)
+      await tx.listing.create({ data: { userId, jobId: job.id, board: l.board, variant: l.variant, title: l.title === from.title ? title : l.title, body: l.body, slug: slug(), status: "DRAFT" } });
+    return { job, forms: from.forms.length, listings: from.listings.length, from: { id: from.id, title: from.title } };
+  });
 }
 
 export async function requireJob(userId: string, jobId: string) {
