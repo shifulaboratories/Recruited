@@ -26,6 +26,7 @@ import * as team from "@/lib/data/team";
 import * as onboarding from "@/lib/data/onboarding";
 import * as forms from "@/lib/data/forms";
 import * as starters from "@/lib/data/starters";
+import * as templates from "@/lib/data/templates";
 import { updateAccount, userByLogin } from "@/lib/data/users";
 import { loginFailed, loginLocked, overLimit, TOO_MANY_LOGINS } from "@/lib/data/ratelimit";
 import { UserError } from "@/lib/data/errors";
@@ -462,6 +463,57 @@ export async function saveMessageDraft(_: ActionState, form: FormData): Promise<
   );
   revalidatePath(`/applications/${id}`);
   return r;
+}
+
+/** Draft a message to one applicant from a saved template. Sends nothing. */
+export async function draftFromTemplateAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ full: true });
+  const id = String(form.get("applicationId") ?? "");
+  const r = await attempt(async () => {
+    const out = await messages.draftMany(userId, {
+      applicationIds: [id],
+      templateId: String(form.get("templateId") ?? ""),
+      dryRun: false,
+      writtenBy: "app",
+      baseUrl: await baseUrl(),
+    });
+    if (!out.dryRun && out.skipped.length) throw new UserError("There's already an unsent draft of that kind below. Send or delete it first.");
+  }, "Drafted from the template. Read it, then send.");
+  revalidatePath(`/applications/${id}`);
+  return r;
+}
+
+/** Add or change a template, from Settings. */
+export async function saveTemplateAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ full: true });
+  const id = String(form.get("templateId") ?? "") || undefined;
+  const r = await attempt(
+    () =>
+      templates
+        .saveTemplate(userId, {
+          id,
+          name: String(form.get("name") ?? ""),
+          kind: String(form.get("kind") ?? ""),
+          subject: String(form.get("subject") ?? ""),
+          body: String(form.get("body") ?? ""),
+        })
+        .then(() => {}),
+    id ? "Saved." : "Template added.",
+  );
+  revalidatePath("/settings");
+  return r;
+}
+
+export async function deleteTemplateAction(templateId: string) {
+  const { userId } = await seated({ full: true });
+  await templates.deleteTemplate(userId, templateId);
+  revalidatePath("/settings");
+}
+
+export async function addStarterTemplatesAction() {
+  const { userId } = await seated({ full: true });
+  await templates.addStarterTemplates(userId);
+  revalidatePath("/settings");
 }
 
 export async function markMessageSent(messageId: string) {

@@ -19,7 +19,7 @@
  *   - a second application from the same email is refused;
  *   - sign-in works; a search narrows Applicants, and J and K walk from one applicant to
  *     the next; a tier click and a stage move on the decision bar both undo; every
- *     Settings tab renders without a console error;
+ *     Settings tab renders without a console error; a template drafts a message;
  *   - without Claude, a role made with pay gets a form from the editor and a listing
  *     from the dialog, and its apply page shows both; a role starts from a starter;
  *     Jobs shows the report.
@@ -264,7 +264,7 @@ try {
     ok(backup.ok() && doc.format === "recruited-workspace" && doc.counts.Application === 3, `Download a backup gave ${backup.status()} with ${JSON.stringify(doc.counts)}`);
     const forged = await p.request.post(`${BASE}/files/workspace?dry_run=1`, { data: doc, headers: { cookie, origin: "https://elsewhere.invalid" } });
     ok(forged.status() === 403, `a restore posted from another site got ${forged.status()}`);
-    for (const tab of ["claude", "company", "mailbox", "team", "account", "advanced"]) {
+    for (const tab of ["claude", "company", "mailbox", "templates", "team", "account", "advanced"]) {
       await p.goto(`${BASE}/settings?tab=${tab}`);
       const heading = (await p.textContent("h1"))?.trim().toLowerCase();
       ok(heading === tab, `the ${tab} tab shows "${heading}"`);
@@ -276,6 +276,18 @@ try {
         const code = await p.textContent("pre:has-text('claude mcp add')");
         ok(/\/api\/mcp\/rct/.test(code) && !code.includes("YOUR_CONNECTION_URL"), `the Claude Code recipe says ${code}`);
         ok(await p.locator("details[open] summary:has-text('Claude')").count(), "Claude's recipe isn't open");
+      }
+      if (tab === "templates") {
+        // The starters, then a draft from one on an applicant's page, which sends nothing.
+        await p.click("button:has-text('Start from four plain templates')");
+        await p.getByRole("heading", { name: "Rejection after an interview" }).waitFor();
+        await p.goto(`${BASE}/applications/${appId}`);
+        const rejection = await db.messageTemplate.findFirst({ where: { name: "Rejection" } });
+        await p.selectOption("select[aria-label='Draft from a template']", rejection.id);
+        await p.click("button:has-text('Draft it')");
+        await p.getByText("Drafted from the template").waitFor();
+        const drafted = await db.message.findFirst({ where: { applicationId: appId, kind: "REJECTION" } });
+        ok(drafted?.status === "DRAFT" && !drafted.body.includes("{"), `the template's draft is ${JSON.stringify(drafted)}`);
       }
     }
     await fresh.close();

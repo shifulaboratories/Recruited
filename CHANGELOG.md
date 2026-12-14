@@ -7,6 +7,11 @@ says so.
 
 ## Unreleased
 
+- Message templates: save the wording you send again and again (a rejection, a
+  screening invite) under Settings, Templates, or by telling Claude "save this as my
+  rejection". Draft from one on an applicant's page, from the bar on Applicants, or
+  through Claude (`save_message_template`, `draft_messages` with `template_id`). Four
+  plain starters are one press away. A template only makes drafts; nothing is sent.
 - Find an applicant by name, email or role on Applicants, and step through them with
   J and K, or Previous and Next.
 - An applicant's page opens with a bar for the tier and the stage that stays on screen.

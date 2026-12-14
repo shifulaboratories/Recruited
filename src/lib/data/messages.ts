@@ -7,6 +7,7 @@ import { BULK_KINDS, BULK_LIMIT, KIND_GUIDANCE, MESSAGE_KINDS, mailtoLink, rende
 import { formatOfferPay } from "@/lib/scorecards";
 import { bookingPath } from "@/lib/data/interviews";
 import { statusPath } from "@/lib/applicant-status";
+import { listTemplates, requireTemplate } from "@/lib/data/templates";
 
 /**
  * Messages to applicants: drafts, and a record of what was sent. Sending from
@@ -46,6 +47,7 @@ export async function prepMessage(userId: string, applicationId: string, kind: s
   });
   if (!full) notFound("application");
   const done = new Set(full.submissions.map((s) => s.formId));
+  const templates = await listTemplates(userId, k);
   return {
     to: { name: full.candidate.name, firstName: full.candidate.name.split(/\s+/)[0], email: full.candidate.email },
     from: { name: full.user.name, company: full.user.companyName },
@@ -79,6 +81,8 @@ export async function prepMessage(userId: string, applicationId: string, kind: s
       : null,
     kind: k,
     guidance: KIND_GUIDANCE[k],
+    /** The workspace's saved wording for this kind. Start from one when it fits; draft_messages takes its id. */
+    templates: templates.map(({ id, name, subject, body }) => ({ id, name, subject, body })),
   };
 }
 
@@ -112,15 +116,21 @@ export async function saveMessage(
  */
 export async function draftMany(
   userId: string,
-  input: { applicationIds: string[]; kind: string; subject?: string; body: string; dryRun?: boolean; writtenBy: "app" | "mcp"; baseUrl: string },
+  input: { applicationIds: string[]; kind?: string; subject?: string; body?: string; templateId?: string; dryRun?: boolean; writtenBy: "app" | "mcp"; baseUrl: string },
 ) {
+  if (input.templateId) {
+    if (input.body !== undefined || input.subject !== undefined) throw new UserError("Give template_id or a subject and body, not both. To change the words, save the template first.");
+    const t = await requireTemplate(userId, input.templateId);
+    input = { ...input, kind: t.kind, subject: t.subject, body: t.body };
+  }
+  if (!input.kind) throw new UserError("kind is required.");
   const kind = checkKind(input.kind);
   if (!(BULK_KINDS as readonly string[]).includes(kind)) throw new UserError("An offer states one person's terms, so it's written one at a time: prep_message, then save_message.");
   const ids = Array.from(new Set(input.applicationIds.filter(Boolean)));
   if (!ids.length) throw new UserError("Name at least one application.");
   if (ids.length > BULK_LIMIT) throw new UserError(`Write to at most ${BULK_LIMIT} applicants at a time.`);
   const subject = (input.subject ?? "").trim();
-  const body = input.body.trim();
+  const body = (input.body ?? "").trim();
   if (!body) throw new UserError("The message is empty.");
   if (body.length > 5000) throw new UserError("Keep the message under 5000 characters.");
   const unknown = unknownPlaceholders(`${subject}\n${body}`);

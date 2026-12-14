@@ -752,3 +752,20 @@ in a row passed afterwards.
 
 list_team's description gained one sentence (who has two-factor, and that no tool
 changes it). The eval wasn't run; it needs an API key this session doesn't have.
+
+## 2026-12-14: Message templates (roadmap item 24)
+
+A `MessageTemplate` row per saved wording, keyed by name in the workspace. Its
+placeholders are exactly `draft_messages`' (BULK_PLACEHOLDERS), checked when it's
+saved, so a template can never hold a `{time}` that would reach an applicant as braces.
+Offers have no templates: an offer states one person's terms, which come from the
+recorded offer, and `draft_messages` already refuses them.
+
+One new tool, `save_message_template`, which adds, changes, deletes and adds the
+starters, and returns the whole list each time, so there's no separate list tool:
+`prep_message` returns the templates for the kind being written, which is where an
+assistant needs them, and `draft_messages` takes `template_id`. Drafting one applicant
+from the app goes through the same `draftMany`, so one person and fifty are the same
+code. Templates are content: they're in the backup (an empty workspace may already have
+some, so a name it has keeps its own words) and narrow roles don't get the tool, as
+they don't get messages.
