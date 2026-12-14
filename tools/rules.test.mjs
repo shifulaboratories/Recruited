@@ -19,7 +19,7 @@ import { OWNER_TOOLS, SCOPED_TOOLS, toolAllowed, jobScope, MEMBER_ROLES } from "
 import { sections, pending, cut } from "./release.mjs";
 import { readFileSync } from "node:fs";
 import { signV4, amzDate } from "../src/lib/s3.ts";
-import { interviewIcs, fold, escapeText, readableTime } from "../src/lib/ics.ts";
+import { interviewIcs, fold, escapeText, readableTime, nextMorning } from "../src/lib/ics.ts";
 import { parseProfile } from "../src/lib/profile-parse.ts";
 import { replyBody } from "../src/lib/reply-text.ts";
 import { base32Decode, base32Encode, codeAt, verifyCode, newRecoveryCodes, normalizeRecoveryCode, otpauthUri } from "../src/lib/totp.ts";
@@ -564,4 +564,16 @@ test("a reply keeps what the applicant wrote and drops the history their mail cl
   // Nothing but a quote: keep it all rather than file an empty reply.
   assert.equal(replyBody("> only quoted"), "> only quoted");
   assert.equal(replyBody("x".repeat(30_000)).length, 20_000);
+});
+
+test("send in the morning means 9:00 where the applicant is, today if it's still ahead, else tomorrow", () => {
+  const now = new Date("2026-12-14T20:00:00Z"); // 4am Dec 15 in Manila, 3pm Dec 14 in New York
+  assert.equal(nextMorning("Asia/Manila", now).toISOString(), "2026-12-15T01:00:00.000Z");
+  assert.equal(nextMorning("America/New_York", now).toISOString(), "2026-12-15T14:00:00.000Z");
+  assert.equal(nextMorning("", now).toISOString(), "2026-12-15T09:00:00.000Z");
+  assert.equal(nextMorning("Not/AZone", now).toISOString(), "2026-12-15T09:00:00.000Z");
+  // The night daylight saving starts in New York: 9am is EDT the next morning.
+  assert.equal(nextMorning("America/New_York", new Date("2026-03-08T05:00:00Z")).toISOString(), "2026-03-08T13:00:00.000Z");
+  // Five minutes before 9 is too close: tomorrow.
+  assert.equal(nextMorning("UTC", new Date("2026-12-14T08:55:00Z")).toISOString(), "2026-12-15T09:00:00.000Z");
 });

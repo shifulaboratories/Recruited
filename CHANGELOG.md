@@ -7,6 +7,14 @@ says so.
 
 ## Unreleased
 
+- Send later. A draft can go at 9am the applicant's time (Send at 9am their time, or
+  `send_message` with `send_at`), or at an exact time up to 30 days ahead.
+- Applicants can withdraw from their status page. They move to Rejected, interviews
+  still to come are cancelled, and the brief and the applicant's page say so.
+- I posted it: mark a listing live from the job's page and keep its address on the
+  board.
+- The daily brief suggests applicants who passed every must-have for the screening form,
+  until an invite is drafted.
 - Replies. Give the mailbox's IMAP server (Settings, Mailbox, Replies, or `set_mailbox`
   with `imap_host`) and what applicants write back is filed under their application
   every fifteen minutes, quoted history cut, beside what you sent them. Recruited reads

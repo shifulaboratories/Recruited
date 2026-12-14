@@ -947,3 +947,25 @@ than recorded as a server error, so a changed password doesn't trip the error-al
 email four times an hour. The fetch from a live IMAP server isn't in the probe (it
 would need a fake IMAP server); the probe covers filing, dedupe, the cross-workspace
 line, the refusals and a sign-in that can't connect.
+
+## 2026-12-14: Send later, withdraw, "I posted it", ready for screening
+
+Send later is `Message.sendAt` on a DRAFT, set by `send_message` with `send_at` (or the
+applicant page's button) and sent by a five-minute loop job through the same
+`sendMessage`, so the daily limit and the mailbox rules hold. The approval is the same
+as sending now: the person saw the draft and said send, at a time. "morning" is 9:00
+where the applicant is (`nextMorning` in ics.ts, tested across a DST change), at least
+ten minutes ahead. The job claims each draft by clearing sendAt with an updateMany
+before sending; a failure leaves the draft with "Scheduled send didn't go" and no retry.
+No new tool: send_message grew one argument.
+
+Withdraw is the applicant's own act on /status/<token>, a plain form post (works without
+script) under the public rate limit. It sets `Application.withdrawnAt`, moves them to
+REJECTED with a StageChange and cancels SCHEDULED interviews, in one transaction; it
+refuses someone HIRED and is idempotent. Nothing is emailed; the team sees it on the
+page, the history, the brief and stage webhooks. The status page then says Withdrawn.
+
+"I posted it" needed no data change: update_listing already took external_url. Reopen a
+closed job already existed (Open for applications). Ready for screening is a brief
+section only: NEW, qualified true, job has a screening form, no SCREENING_INVITE drafted
+or sent. It suggests; the assistant drafts on a yes.

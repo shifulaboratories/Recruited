@@ -31,6 +31,7 @@ import {
   recordOfferAction,
   saveMessageDraft,
   sendMessageAction,
+  scheduleMessageAction,
   setInterviewStatus,
   setOfferStatusAction,
   setTier,
@@ -144,6 +145,12 @@ export default async function ApplicationPage({ params, searchParams }: { params
           <p className="text-[12px] text-rt-faint">
             Applied <When date={a.appliedAt} /> via {board}
           </p>
+          {a.withdrawnAt && (
+            <p className="text-[12.5px] text-rt-foreground">
+              <span className="chip mr-2">Withdrew</span>
+              They withdrew on {a.withdrawnAt.toLocaleDateString("en-US", { month: "short", day: "numeric" })} from their status page. Interviews still to come were cancelled.
+            </p>
+          )}
           {a.alsoAppliedTo.length > 0 && (
             <p className="text-[12px] text-rt-muted">
               Also applied to{" "}
@@ -751,11 +758,23 @@ export default async function ApplicationPage({ params, searchParams }: { params
               )}
               {m.subject && <div className="font-medium">{m.subject}</div>}
               <div className="whitespace-pre-wrap text-rt-muted">{m.body}</div>
+              {draft && m.sendAt && (
+                <p className="text-xs text-rt-foreground">
+                  Goes out by itself <LocalTime iso={m.sendAt.toISOString()} />, from your mailbox.
+                </p>
+              )}
               {draft && mail.connected && (
-                <ActionForm action={sendMessageAction} submit={`Send to ${a.candidate.email}`} className="pt-1">
-                  <input type="hidden" name="messageId" value={m.id} />
-                  <input type="hidden" name="applicationId" value={a.id} />
-                </ActionForm>
+                <div className="flex flex-wrap items-start gap-2 pt-1">
+                  <ActionForm action={sendMessageAction} submit={`Send to ${a.candidate.email}`}>
+                    <input type="hidden" name="messageId" value={m.id} />
+                    <input type="hidden" name="applicationId" value={a.id} />
+                  </ActionForm>
+                  <ActionForm action={scheduleMessageAction} submit={m.sendAt ? "Don't send later" : "Send at 9am their time"}>
+                    <input type="hidden" name="messageId" value={m.id} />
+                    <input type="hidden" name="applicationId" value={a.id} />
+                    {m.sendAt && <input type="hidden" name="cancel" value="1" />}
+                  </ActionForm>
+                </div>
               )}
               {draft && (
                 <div className="flex flex-wrap items-center gap-2 pt-1">

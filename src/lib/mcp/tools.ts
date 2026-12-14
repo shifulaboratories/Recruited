@@ -1142,10 +1142,12 @@ export const TOOLS: McpTool[] = [
       "It sends a draft saved with save_message, to the address on the applicant's record (there is no way to give another address), and marks it SENT. " +
       "It refuses when no mailbox is connected (then send through the person's mail connector or their app, and mark it with save_message status SENT), when the draft was already sent, and past 150 sends in 24 hours. " +
       "If their mail server refuses, nothing is marked sent and the server's reason comes back: tell the person in plain words. " +
-      "message_ids sends a batch the person approved (from draft_messages), up to 50: the daily limit is checked for the whole batch first, then each is sent; one that fails is reported and the rest still go.",
+      "message_ids sends a batch the person approved (from draft_messages), up to 50: the daily limit is checked for the whole batch first, then each is sent; one that fails is reported and the rest still go. " +
+      "send_at sends message_id later instead, the same approval needed: 'morning' is 9:00 the next morning where the applicant is (their time zone comes from their browser; UTC when unknown), or an ISO 8601 time with an offset, up to 30 days ahead. It goes within a few minutes of that time; send_at '' takes it off the schedule. A draft that couldn't go at its time stays a draft with the reason.",
     inputSchema: object({
       message_id: str("The draft's id, from save_message."),
       message_ids: { type: "array", items: { type: "string" }, description: "Several drafts' ids, up to 50, instead of message_id. Only drafts the person saw and said send to." },
+      send_at: str("Send message_id later: 'morning' (9:00 their time) or an ISO 8601 time. '' cancels a scheduled send."),
     }),
     annotations: SEND,
     handler: async (args, ctx) => {
@@ -1153,6 +1155,11 @@ export const TOOLS: McpTool[] = [
       if (many) {
         if (s(args, "message_id")) throw new UserError("Give message_id or message_ids, not both.");
         return mailbox.sendMany(ctx.userId, many);
+      }
+      const at = s(args, "send_at");
+      if (at !== undefined) {
+        const later = await mailbox.scheduleSend(ctx.userId, need(args, "message_id"), at === "" ? null : at === "morning" ? "morning" : new Date(at));
+        return { id: later.id, status: later.status, sendAt: later.sendAt, page: `${ctx.baseUrl}/applications/${later.applicationId}` };
       }
       const m = await mailbox.sendMessage(ctx.userId, need(args, "message_id"));
       return { id: m.id, status: m.status, sentAt: m.sentAt, sentVia: m.sentVia, page: `${ctx.baseUrl}/applications/${m.applicationId}` };
@@ -1289,7 +1296,7 @@ export const TOOLS: McpTool[] = [
     name: "daily_brief",
     title: "Daily brief",
     description:
-      "Everything that needs the person today, in one read: replies from applicants (when the mailbox reads them), who applied since yesterday (or since), tier proposals waiting for a decision, applicants in SCREEN who haven't answered their screening form, interviews in the next 48 hours (with how many follow-up questions are still unasked), interviews waiting for the applicant to pick a time, interviews with no scorecard, unsent drafts, references that came in, offers waiting on an answer, and how many applications the retention period deletes in the next 30 days. " +
+      "Everything that needs the person today, in one read: replies from applicants (when the mailbox reads them), applicants who passed every must-have and are ready for the screening form (suggest drafting the invites; draft only when the person says yes), anyone who withdrew, who applied since yesterday (or since), tier proposals waiting for a decision, applicants in SCREEN who haven't answered their screening form, interviews in the next 48 hours (with how many follow-up questions are still unasked), interviews waiting for the applicant to pick a time, interviews with no scorecard, unsent drafts, references that came in, offers waiting on an answer, and how many applications the retention period deletes in the next 30 days. " +
       "Reach for it for 'what's on today', 'catch me up', 'what needs me'. Lead with what needs a decision or is time-bound; skip empty sections; give times in the person's time zone. Read-only.",
     inputSchema: object({ since: str("Count new things from this moment, ISO 8601. Defaults to 24 hours ago.") }),
     annotations: READ,

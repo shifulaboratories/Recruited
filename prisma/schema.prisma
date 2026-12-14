@@ -397,6 +397,8 @@ model Application {
   /// An unlisted read-only link to this applicant (/s/<slug>). Null when not shared.
   shareSlug      String?   @unique
   sharedAt       DateTime?
+  /// When the applicant withdrew from their status page. They're moved to REJECTED at the same time.
+  withdrawnAt    DateTime?
   archivedAt     DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
@@ -574,6 +576,8 @@ model Message {
   interviewId   String?
   /// A REPLY's Message-ID header, so the same email is read in once.
   externalId    String?
+  /// A draft the person said to send later: the loop sends it from the mailbox at this time.
+  sendAt        DateTime?
   sentAt        DateTime?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt

@@ -449,6 +449,8 @@ export async function getApplication(userId: string, applicationId: string, opts
     /** Off Today and the daily brief until then; null when awake. */
     snoozedUntil: a.snoozedUntil && a.snoozedUntil > new Date() ? a.snoozedUntil : null,
     appliedAt: a.createdAt,
+    /** Set when the applicant withdrew from their status page; they were moved to REJECTED then. */
+    withdrawnAt: a.withdrawnAt,
     job: { id: a.job.id, title: a.job.title },
     listing: a.listing,
     source: a.source,
@@ -501,6 +503,8 @@ export async function getApplication(userId: string, applicationId: string, opts
       interviewId: m.interviewId,
       createdAt: m.createdAt,
       sentAt: m.sentAt,
+      /** A draft scheduled to go from the mailbox by itself at this time. */
+      sendAt: m.sendAt,
     })),
   };
 }

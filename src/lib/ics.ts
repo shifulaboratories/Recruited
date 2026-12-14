@@ -113,3 +113,30 @@ export function readableTime(at: Date, timeZone: string, durationMin?: number | 
   const end = durationMin ? ` to ${f(new Date(at.getTime() + durationMin * 60_000), { hour: "numeric", minute: "2-digit" })}` : "";
   return `${day}, ${start}${end} (${zone.replace(/_/g, " ")})`;
 }
+
+/** The UTC instant of hour:00 on the given local date (YYYY-MM-DD) in timeZone. */
+function localToUtc(date: string, hour: number, timeZone: string): Date {
+  const [y, m, d] = date.split("-").map(Number);
+  const guess = Date.UTC(y, m - 1, d, hour, 0);
+  // How far the zone is from UTC at that moment, read back through Intl.
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(new Date(guess))
+      .map((p) => [p.type, p.value]),
+  );
+  const shown = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour) % 24, Number(parts.minute));
+  return new Date(guess - (shown - guess));
+}
+
+/**
+ * The next 9:00 in the morning where the applicant is (UTC when their zone
+ * isn't known): today's if it's still ahead by at least ten minutes, else
+ * tomorrow's. For "send it in the morning, their time".
+ */
+export function nextMorning(timeZone: string, now = new Date(), hour = 9): Date {
+  const zone = validTimeZone(timeZone) || "UTC";
+  const day = (t: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(t);
+  const today = localToUtc(day(now), hour, zone);
+  if (today.getTime() - now.getTime() >= 10 * 60_000) return today;
+  return localToUtc(day(new Date(now.getTime() + 24 * 3600_000)), hour, zone);
+}
