@@ -1121,3 +1121,14 @@ because export_workspace can hand rows to an assistant. demographics_report is o
 lives on the status page rather than the apply form, so it's plainly separate from the
 application and can be answered after the fact; the apply response carries the link back
 to the thank-you screen. Off by default, per job, since the categories are US EEO ones.
+
+## 14 Dec 2026: CI runs where it earns it
+
+The repository is public, so GitHub-hosted minutes cost nothing; the waste was wall time and
+queue. The gate no longer re-runs on the push to main (the merge is what the pull request
+already tested, and Railway deploys before a second run would finish), and prose-only pull
+requests skip it, except the files `npm run check` reads. The two-platform image build (about
+16 minutes, arm64 under emulation) ran on every merge; it now runs on tags and nightly for
+`:main` when main changed, and pull requests run the image test only when they touch
+packaging. Load and screens stay in the gate: together they take about 12 seconds. Next's build
+cache and Chromium are cached. If the repository ever goes private, look here first.

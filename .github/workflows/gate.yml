@@ -1,14 +1,32 @@
-# The gate from CLAUDE.md, on every pull request and every push to main:
-# typecheck, lint, the pure rules, the probe against a throwaway Postgres, the
-# production build, the browser tests against that build, a load test on the
-# apply route and screenshot comparisons of the four app screens. Railway builds main the moment it lands, so this is the
-# last place a broken change can be stopped before a self-hoster pulls it.
+# The gate from CLAUDE.md, on every pull request that touches code: typecheck,
+# lint, the pure rules, the probe against a throwaway Postgres, the production
+# build, the browser tests against that build, a load test on the apply route
+# and screenshot comparisons of the four app screens. Railway builds main the
+# moment it lands, so this is the last place a broken change can be stopped
+# before a self-hoster pulls it.
+#
+# It doesn't run again on the push to main: the merge is the commit the pull
+# request already tested with main merged in, and by the time a second run
+# finished Railway would have deployed it anyway. A pull request that only
+# changes prose (the manual, the brand kit, the landing page, the decision log)
+# skips it, except the files `npm run check` reads: the generated tool pages,
+# the README's tool count and the changelog's version.
 name: Gate
 
 on:
   pull_request:
-  push:
-    branches: [main]
+    paths:
+      - "**"
+      - "!**.md"
+      - "!**.mdx"
+      - "!docs/**"
+      - "!brand/**"
+      - "!site/**"
+      - "!.claude/**"
+      - "docs/tools/**"
+      - "docs/docs.json"
+      - "README.md"
+      - "CHANGELOG.md"
   workflow_dispatch:
 
 permissions:
@@ -49,9 +67,26 @@ jobs:
       - run: npm run check
       - run: npx prisma migrate deploy
       - run: npm run probe
+      # Next's build cache, keyed on the lockfile; a hit roughly halves the build.
+      - uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: next-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: next-${{ hashFiles('package-lock.json') }}-
       - run: npm run build
+      # Chromium is cached per Playwright version; the system libraries it needs are installed either way.
+      - id: pw
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - id: pwcache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ steps.pw.outputs.version }}
       # After the probe, which deletes everything it made: the browser tests need an instance with nobody on it.
-      - run: npx playwright install --with-deps chromium
+      - if: steps.pwcache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - if: steps.pwcache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
       - run: npm run browser
       # The apply route under a burst, at its rate limits and in races.
       - run: npm run load

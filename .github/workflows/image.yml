@@ -1,8 +1,8 @@
 # Publishes the self-hosting image to ghcr.io/shifulaboratories/recruited for
 # amd64 and arm64 (a Raspberry Pi, an Apple-silicon Mac, a cheap ARM server).
 #
-#   main     -> :main and :latest until the first release, then :main only
 #   v1.2.3   -> :1.2.3, :1.2 and :latest
+#   nightly  -> :main, when main changed in the last day
 #
 # docker-compose.yml runs :latest, so upgrading is
 #   docker compose pull && docker compose up -d
@@ -10,13 +10,33 @@
 # on an empty Postgres; it must answer /api/health with every migration
 # applied, print a setup code, and list its tools over MCP, so a broken image
 # never reaches :latest. Pull requests run that test and push nothing.
+#
+# The two-platform build is the slow part (arm64 runs under emulation, about a
+# quarter of an hour), so it doesn't run on every merge: tags publish a release
+# and a nightly run publishes :main. Pull requests run the test only when they
+# touch what goes into the image's packaging; anything else is still tested
+# here before it's published.
 name: Image
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
+  schedule:
+    - cron: "0 7 * * *"
   pull_request:
+    paths:
+      - docker/**
+      - docker-compose.yml
+      - package.json
+      - package-lock.json
+      - prisma/**
+      - prisma.config.ts
+      - next.config.ts
+      - src/lib/provision.ts
+      - src/lib/db.ts
+      - src/instrumentation.ts
+      - tools/image-test.sh
+      - .github/workflows/image.yml
   workflow_dispatch:
 
 permissions:
@@ -35,26 +55,37 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      # The nightly run does nothing when main hasn't changed in the last day.
+      - id: fresh
+        run: |
+          if [ "${{ github.event_name }}" = schedule ] && [ $(( $(date +%s) - $(git log -1 --format=%ct) )) -gt 90000 ]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"; echo "main hasn't changed in a day."
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.fresh.outputs.build == 'true'
+        uses: docker/setup-qemu-action@v3
+      - if: steps.fresh.outputs.build == 'true'
+        uses: docker/setup-buildx-action@v3
 
-      - name: Start it with compose on an empty database (amd64)
+      - if: steps.fresh.outputs.build == 'true'
+        name: Start it with compose on an empty database (amd64)
         run: sh tools/image-test.sh
 
-      - if: github.event_name != 'pull_request'
+      - if: github.event_name != 'pull_request' && steps.fresh.outputs.build == 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - if: github.event_name != 'pull_request'
+      - if: github.event_name != 'pull_request' && steps.fresh.outputs.build == 'true'
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=ref,event=branch
+            type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
@@ -63,22 +94,14 @@ jobs:
             org.opencontainers.image.description=An applicant tracking system you run from a conversation.
             org.opencontainers.image.licenses=AGPL-3.0-only
 
-      # Until the first v* tag, :latest follows main so compose has something to pull.
-      - if: github.event_name != 'pull_request'
-        id: first
-        run: |
-          if git ls-remote --tags origin 'v*' | grep -q .; then echo "latest=" >> "$GITHUB_OUTPUT"; else echo "latest=${IMAGE}:latest" >> "$GITHUB_OUTPUT"; fi
-
-      - if: github.event_name != 'pull_request'
+      - if: github.event_name != 'pull_request' && steps.fresh.outputs.build == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            ${{ steps.meta.outputs.tags }}
-            ${{ github.ref == 'refs/heads/main' && steps.first.outputs.latest || '' }}
+          tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
