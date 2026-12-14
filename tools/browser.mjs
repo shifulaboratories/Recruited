@@ -19,7 +19,13 @@
  *   - a second application from the same email is refused;
  *   - sign-in works; a search narrows Applicants, and J and K walk from one applicant to
  *     the next; a tier click and a stage move on the decision bar both undo; every
+<<<<<<< HEAD
  *     Settings tab renders without a console error; a template drafts a message;
+=======
+ *     Settings tab renders without a console error;
+ *   - a missing job, applicant or public link answers 404 with its own page,
+ *     and a click shows the next page's skeleton while it loads;
+>>>>>>> b846c55 (Show a page's outline while it loads, and say so when one fails)
  *   - without Claude, a role made with pay gets a form from the editor and a listing
  *     from the dialog, and its apply page shows both; a role starts from a starter;
  *     Jobs shows the report;
@@ -571,6 +577,40 @@ try {
     await pg.click("button:has-text('Turn off')");
     await pg.getByText(/^Off\. Turn it on/).waitFor();
     for (const c of [ctx, ctx2]) await c.close();
+  });
+
+  await check("a missing job, applicant or public link answers 404 with its own page, never a server error, and a slow page shows its skeleton", async () => {
+    const ctx = await browser.newContext();
+    const pg = await ctx.newPage();
+    await pg.goto(`${BASE}/login`);
+    await pg.fill("input[name=email]", email);
+    await pg.fill("input[name=password]", password);
+    await pg.click("button:has-text('Sign in')");
+    await pg.waitForURL("**/jobs");
+    for (const path of ["/jobs/no-such-job", "/applications/no-such-applicant"]) {
+      const res = await pg.goto(`${BASE}${path}`);
+      ok(res.status() === 404, `${path} answered ${res.status()}`);
+      await pg.getByRole("heading", { name: "Nothing here" }).waitFor();
+      ok((await pg.getByRole("link", { name: "Back to jobs" }).count()) === 1, `${path} has no way back`);
+    }
+    // A slow page: hold the next page's data back and the skeleton stands in for it.
+    await pg.goto(`${BASE}/jobs`);
+    await pg.route(/\/applications\?_rsc=/, async (r) => {
+      await new Promise((done) => setTimeout(done, 1500));
+      await r.continue();
+    });
+    await pg.click("nav a[href='/applications']");
+    await pg.getByRole("status").filter({ hasText: "Loading applicants" }).waitFor({ state: "attached" });
+    await pg.getByRole("heading", { name: "Everyone who applied" }).waitFor();
+    ok((await pg.getByText("Loading applicants").count()) === 0, "the skeleton stayed after the page came");
+    await pg.unroute(/\/applications\?_rsc=/);
+    const pub = await ctx.newPage();
+    for (const path of ["/apply/no-such-listing", "/status/no-such-token"]) {
+      const res = await pub.goto(`${BASE}${path}`);
+      ok(res.status() === 404, `${path} answered ${res.status()}`);
+      await pub.getByRole("heading", { name: "This link doesn't go anywhere" }).waitFor();
+    }
+    await ctx.close();
   });
 
   await check("no page logged a console error", async () => {

@@ -20,3 +20,17 @@ export async function register() {
     setInterval(tick, 5 * 60_000).unref();
   }
 }
+
+/**
+ * A page or route that throws while it renders lands here, as well as on the
+ * console: it goes into the same ErrorEvent table instance health reads, under
+ * the digest the error page shows, so "Reference 1234" can be looked up.
+ */
+export async function onRequestError(err: unknown, request: { path: string }, context: { routePath: string; routeType: string }) {
+  // Inside the branch, not after an early return, for the reason at the top of this file.
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { recordError } = await import("@/lib/data/system");
+    const digest = (err as { digest?: string } | null)?.digest;
+    await recordError(`${digest ? `#${digest} ` : ""}${context.routeType} ${context.routePath}`, err, { quiet: true });
+  }
+}

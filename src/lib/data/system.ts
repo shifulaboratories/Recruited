@@ -15,8 +15,9 @@ const KEEP = 1000;
  * Keep a caught server error for the owner to read later. Never throws: a
  * failure to log must not turn into a second failure for the person waiting.
  */
-export async function recordError(where: string, error: unknown) {
-  console.error(`[${where}]`, error);
+export async function recordError(where: string, error: unknown, opts: { quiet?: boolean } = {}) {
+  // quiet: Next has already printed it (a render error), so don't print it twice.
+  if (!opts.quiet) console.error(`[${where}]`, error);
   try {
     const message = (error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 500);
     await db.errorEvent.create({ data: { where: where.slice(0, 80), message } });

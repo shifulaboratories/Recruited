@@ -831,3 +831,29 @@ Not done: a cancelled or moved interview doesn't send a CANCEL or an update by i
 That's a message the person should see first, and the next invite they send for the
 new time updates the event. The eval wasn't run for the changed descriptions (no API
 key in this session).
+## 2026-12-14: Skeletons without loading.tsx; error and not-found pages
+
+The idea list asked for loading.tsx skeletons. They went in and came straight back out:
+in a production build, any loading.tsx above a page makes a server action's
+revalidatePath miss the page some of the time. The save lands and the action's
+response carries the new tree, but the screen keeps the old render until a reload;
+even `router.refresh()` doesn't repaint it. It reproduces on main plus a one-line
+`loading.tsx` (Settings, Set it up: two of three tries stuck), not in `next dev`, not
+with fonts or prefetches blocked, and not because of `dynamic = "force-dynamic"`
+(removing it looked like a fix once, then failed three of three). Next 15.5.29 is the
+newest 15. The browser tests caught it as flakes in the tier Undo, the two-factor setup
+and Sign out everywhere else, all of which depend on that in-place refresh.
+
+So the skeletons are shown by `NavPending` in the app layout: a capture-phase click
+listener on in-app links (and an `rt:navigate` event from J and K) swaps the page for
+the target's skeleton, and new layout children (the navigation committed) or ten
+seconds put the page back. No Suspense boundary wraps a page. Worth retrying
+loading.tsx after the move to Next 16, with the browser test run three times.
+
+Error pages: `(app)/error.tsx` inside the sidebar, `app/error.tsx` for public pages in
+words for an applicant, `global-error.tsx` in plain HTML. `onRequestError` in
+instrumentation records render failures in ErrorEvent under the digest the page shows,
+so "Reference 123" can be found in health. Its import sits inside the nodejs branch;
+after an early return it pulls nodemailer into the edge bundle and `next dev` fails.
+Pages that read one record by id wrap the read in `found()`, so a missing or archived
+job or applicant is a 404 page, not a server error (it was a 500 before).

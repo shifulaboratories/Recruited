@@ -14,6 +14,7 @@ export function KeyNav({ prev, next }: { prev: string | null; next: string | nul
       const href = e.key === "j" ? next : e.key === "k" ? prev : null;
       if (href) {
         e.preventDefault();
+        window.dispatchEvent(new CustomEvent("rt:navigate", { detail: href }));
         router.push(href);
       }
     };

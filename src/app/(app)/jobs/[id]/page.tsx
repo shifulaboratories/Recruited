@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { found } from "@/lib/found";
 import { baseUrl, requireSeat } from "@/lib/auth";
 import { isConnected } from "@/lib/data/connections";
 import { reaches } from "@/lib/data/team";
@@ -32,7 +33,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   if (!(await reaches(seat, { jobId: id }))) notFound();
   // Owners and recruiters run the job; a hiring manager sees it and moves applicants.
   const full = seesEverything(seat.role);
-  const job = await getJob(userId, id);
+  const job = await found(getJob(userId, id));
   const base = await baseUrl();
   const connected = await isConnected(person.id);
   const report = await listingReport(userId, job.id);
