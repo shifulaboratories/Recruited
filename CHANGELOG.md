@@ -7,6 +7,13 @@ says so.
 
 ## Unreleased
 
+- Applicants filters by role, stage, tier, must-haves and order, comes back to your last
+  filters in this browser, and saves a filter as a named view ("A tier, not yet
+  screened"). J and K on an applicant's page walk the filtered list. A migration adds
+  one column for the views.
+- ⌘K or Ctrl+K opens a quick switcher: find an applicant, a job, a page or a Settings
+  tab by typing, and open it with Enter. A moon or sun in the sidebar switches between
+  light and dark, kept per browser. Both are in a new manual page, Getting around the app.
 - Duplicate a job from its page, or ask Claude to copy it (`create_job` with `copy_from`):
   the description, rubric, stages, form and draft listings come across, nobody who
   applied does.

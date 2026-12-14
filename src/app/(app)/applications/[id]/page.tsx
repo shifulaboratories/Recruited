@@ -5,6 +5,7 @@ import { listTeam, reaches } from "@/lib/data/team";
 import { ROLE_LABEL, seesEverything } from "@/lib/team";
 import { listReferences } from "@/lib/data/references";
 import { applicationNeighbors, getApplication, TIERS } from "@/lib/data/applications";
+import { readFilters } from "@/lib/data/views";
 import { KeyNav } from "@/components/key-nav";
 import { DecisionBar } from "@/components/decision-bar";
 import { boardByKey } from "@/lib/boards";
@@ -47,9 +48,10 @@ function minutes(ms: number) {
   return m < 1 ? "under a minute" : `${m} minute${m === 1 ? "" : "s"}`;
 }
 
-export default async function ApplicationPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string }> }) {
+export default async function ApplicationPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { id } = await params;
-  const q = ((await searchParams).q ?? "").trim().slice(0, 100);
+  // The filters the list was opened with, so J and K walk the same list.
+  const { query, options: filtered } = readFilters(await searchParams);
   const { seat, userId } = await requireSeat();
   if (seat.panelId) redirect("/interviews");
   if (!(await reaches(seat, { applicationId: id }))) notFound();
@@ -65,8 +67,8 @@ export default async function ApplicationPage({ params, searchParams }: { params
   const board = a.listing ? `${boardByKey(a.listing.board)?.name ?? a.listing.board} · listing ${a.listing.variant}` : a.source || "added by hand";
   const tone = tierTone(a.effectiveTier);
   // The same order as the Applicants list (A tier first), narrowed by its search when you came from one.
-  const near = await applicationNeighbors(userId, id, { sort: "tier", jobIds: seat.jobIds, search: q || undefined });
-  const hrefOf = (other: string | null) => (other ? (q ? `/applications/${other}?q=${encodeURIComponent(q)}` : `/applications/${other}`) : null);
+  const near = await applicationNeighbors(userId, id, { ...filtered, jobIds: seat.jobIds });
+  const hrefOf = (other: string | null) => (other ? (query ? `/applications/${other}?${query}` : `/applications/${other}`) : null);
   const prevHref = hrefOf(near.prev);
   const nextHref = hrefOf(near.next);
   return (
@@ -80,7 +82,15 @@ export default async function ApplicationPage({ params, searchParams }: { params
           <nav aria-label="Other applicants" className="flex items-center gap-1 text-[12.5px] text-rt-muted">
             <span className="mr-1" title="J and K move between applicants">
               {near.position} of {near.count}
-              {q ? ` matching "${q}"` : ""}
+              {query ? (
+                <>
+                  {" "}
+                  in{" "}
+                  <Link href={`/applications?${query}`} className="underline decoration-rt-border underline-offset-2 hover:text-rt-foreground">
+                    your filter
+                  </Link>
+                </>
+              ) : null}
             </span>
             {prevHref ? (
               <Link href={prevHref} className="btn btn-quiet text-xs" aria-label="Previous applicant (K)">

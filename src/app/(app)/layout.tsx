@@ -6,6 +6,13 @@ import { Lockup } from "@/components/brand";
 import { Nav } from "@/components/nav";
 import { Icon } from "@/components/ui";
 import { claudeLink } from "@/lib/claude-link";
+import { QuickSwitcher, QuickSwitcherButton } from "@/components/quick-switcher";
+import { ThemeToggle } from "@/components/theme";
+import { seesEverything } from "@/lib/team";
+import { SETTINGS_TABS, visibleSettingsTabs } from "@/lib/settings-tabs";
+
+const PLACE_LABEL: Record<string, string> = { "/jobs": "Jobs", "/applications": "Applicants", "/interviews": "Your interviews", "/settings": "Settings" };
+const SETTINGS_LABEL = Object.fromEntries(SETTINGS_TABS.map((t) => [t.key, t.label])) as Record<string, string>;
 
 export const dynamic = "force-dynamic";
 
@@ -15,12 +22,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const { open, applicants } = panel ? { open: 0, applicants: 0 } : await navCounts(userId, { jobIds: seat.jobIds });
   // An interviewer sees only their interviews; everyone else the jobs and applicants they reach.
   const only = panel ? ["/interviews", "/settings"] : ["/jobs", "/applications", "/settings"];
+  // The Settings tabs this role sees, as the Settings page decides them.
+  const settingsTabs = visibleSettingsTabs(seat.role, seat.role === "OWNER" && user.role === "OWNER");
   return (
     <div className="min-h-screen md:grid md:grid-cols-[232px_1fr]">
       <aside className="sticky top-0 z-20 md:h-screen flex md:flex-col items-center md:items-stretch gap-3 md:gap-6 px-4 py-3 md:p-4 md:pt-5 bg-[color-mix(in_oklch,var(--rt-canvas)_85%,transparent)] backdrop-blur md:backdrop-blur-none border-b md:border-b-0 border-rt-border">
         <Link href={panel ? "/interviews" : "/jobs"} className="px-1.5">
           <Lockup />
         </Link>
+        <QuickSwitcherButton />
         <Nav counts={{ "/jobs": open, "/applications": applicants }} only={only} />
         <div className="hidden md:block mt-auto space-y-4">
           {!panel && (
@@ -38,6 +48,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <span className="text-xs text-rt-faint truncate flex-1" title={user.email}>
               {user.email}
             </span>
+            <ThemeToggle />
             <button className="text-rt-faint hover:text-rt-foreground" title="Sign out" aria-label="Sign out">
               <Icon name="out" size={14} />
             </button>
@@ -49,6 +60,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </button>
         </form>
       </aside>
+      {/* Outside the sidebar: its backdrop blur on phones would trap a fixed overlay inside it. */}
+      <QuickSwitcher
+        places={only.map((href) => ({ href, label: PLACE_LABEL[href] }))}
+        settings={settingsTabs.map((key) => ({ key, label: SETTINGS_LABEL[key] }))}
+        canCreate={seesEverything(seat.role)}
+      />
       <main className="min-w-0 p-4 sm:p-6 md:p-10 md:pl-6">
         <div className="mx-auto max-w-[1180px]">{children}</div>
       </main>
