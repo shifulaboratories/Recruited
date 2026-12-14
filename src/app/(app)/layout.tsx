@@ -9,9 +9,10 @@ import { claudeLink } from "@/lib/claude-link";
 import { QuickSwitcher, QuickSwitcherButton } from "@/components/quick-switcher";
 import { ThemeToggle } from "@/components/theme";
 import { seesEverything } from "@/lib/team";
+import { SETTINGS_TABS, visibleSettingsTabs } from "@/lib/settings-tabs";
 
 const PLACE_LABEL: Record<string, string> = { "/jobs": "Jobs", "/applications": "Applicants", "/interviews": "Your interviews", "/settings": "Settings" };
-const SETTINGS_LABEL: Record<string, string> = { claude: "Claude", company: "Company", mailbox: "Mailbox", team: "Team", account: "Account", advanced: "Advanced" };
+const SETTINGS_LABEL = Object.fromEntries(SETTINGS_TABS.map((t) => [t.key, t.label])) as Record<string, string>;
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // An interviewer sees only their interviews; everyone else the jobs and applicants they reach.
   const only = panel ? ["/interviews", "/settings"] : ["/jobs", "/applications", "/settings"];
   // The Settings tabs this role sees, as the Settings page decides them.
-  const settingsTabs = seat.role === "OWNER" ? ["claude", "company", "mailbox", "team", "account", "advanced"] : seat.role === "RECRUITER" ? ["claude", "team", "account"] : ["claude", "account"];
+  const settingsTabs = visibleSettingsTabs(seat.role, seat.role === "OWNER" && user.role === "OWNER");
   return (
     <div className="min-h-screen md:grid md:grid-cols-[232px_1fr]">
       <aside className="sticky top-0 z-20 md:h-screen flex md:flex-col items-center md:items-stretch gap-3 md:gap-6 px-4 py-3 md:p-4 md:pt-5 bg-[color-mix(in_oklch,var(--rt-canvas)_85%,transparent)] backdrop-blur md:backdrop-blur-none border-b md:border-b-0 border-rt-border">
