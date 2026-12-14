@@ -25,6 +25,7 @@ import {
   resetTeammateTwoFactorAction,
   saveReceiptAction,
   saveBriefEmailAction,
+  saveRepliesAction,
   addWebhookAction,
   updateWebhookAction,
   removeWebhookAction,
@@ -339,6 +340,30 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                   <input className="field" name="subject" placeholder={mail.defaultReceipt.subject} defaultValue={mail.receipt.subject} />
                   <textarea className="field min-h-28" name="body" placeholder={mail.defaultReceipt.body} defaultValue={mail.receipt.body} />
                 </ActionForm>
+                <div className="border-t border-rt-border pt-4 space-y-2" id="replies">
+                  <h3 className="font-medium text-[13px]">Replies</h3>
+                  <p className="text-[12.5px] text-rt-faint">
+                    {mail.replies.on
+                      ? `On: every fifteen minutes Recruited reads ${mail.replies.host} and files what applicants write back under their application.`
+                      : "Read what applicants write back into each applicant's messages. Recruited checks this account's inbox every fifteen minutes, read-only, with the same sign-in, and keeps only mail from applicants."}
+                    {mail.replies.on && mail.replies.checkedAt && !mail.replies.error ? " Last checked " : ""}
+                    {mail.replies.on && mail.replies.checkedAt && !mail.replies.error ? <LocalTime iso={mail.replies.checkedAt.toISOString()} /> : null}
+                  </p>
+                  {mail.replies.error && <p className="text-xs text-rt-destructive">The last check failed: {mail.replies.error}</p>}
+                  <ActionForm action={saveRepliesAction} submit={mail.replies.on ? "Save" : "Turn on"}>
+                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_90px] gap-3">
+                      <label className="block space-y-1">
+                        <span className="text-rt-muted">IMAP server</span>
+                        <input className="field" name="host" placeholder="imap.gmail.com" defaultValue={mail.replies.host} autoComplete="off" />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-rt-muted">Port</span>
+                        <input className="field" name="port" inputMode="numeric" defaultValue={mail.replies.port} />
+                      </label>
+                    </div>
+                    <p className="text-[12.5px] text-rt-faint">Gmail: imap.gmail.com. Microsoft 365: outlook.office365.com. Leave it empty and save to stop.</p>
+                  </ActionForm>
+                </div>
                 <form action={disconnectMailboxAction}>
                   <button className="btn btn-quiet text-xs">Disconnect the mailbox</button>
                 </form>

@@ -78,7 +78,8 @@ export async function applicantTimeline(userId: string, applicationId: string, o
   for (const n of row.notes) out.push({ at: n.createdAt, kind: "note", text: "Note", detail: n.body, by: by(n.writtenBy) || undefined });
   for (const m of row.messages || []) {
     const label = KIND_LABEL[m.kind as keyof typeof KIND_LABEL] ?? m.kind;
-    if (m.status === "SENT")
+    if (m.status === "RECEIVED") out.push({ at: m.sentAt ?? m.createdAt, kind: "message", text: "They replied", detail: m.subject || undefined, anchor: "messages" });
+    else if (m.status === "SENT")
       out.push({ at: m.sentAt ?? m.createdAt, kind: "message", text: `${label} sent${m.sentVia === "mailbox" ? " from the mailbox" : ""}`, detail: m.subject || undefined, anchor: "messages" });
     else out.push({ at: m.createdAt, kind: "message", text: `${label} drafted`, detail: m.subject || undefined, by: by(m.writtenBy) || undefined, pending: true, anchor: "messages" });
   }

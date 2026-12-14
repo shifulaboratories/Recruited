@@ -28,7 +28,7 @@ export async function dailyBrief(userId: string, opts: { since?: string; now?: D
   const awake: Prisma.ApplicationWhereInput = { OR: [{ snoozedUntil: null }, { snoozedUntil: { lte: now } }] };
 
   const arrivedCount = await db.application.count({ where: { userId, ...LIVE, createdAt: { gte: since } } });
-  const [arrived, proposals, screening, upcoming, awaitingPick, needScorecard, drafts, references, offers, withProbes] = await Promise.all([
+  const [arrived, proposals, screening, upcoming, awaitingPick, needScorecard, drafts, references, offers, withProbes, replies] = await Promise.all([
     db.application.findMany({
       where: { userId, ...LIVE, createdAt: { gte: since } },
       orderBy: { createdAt: "desc" },
@@ -83,6 +83,12 @@ export async function dailyBrief(userId: string, opts: { since?: string; now?: D
       where: { userId, application: OPEN, status: "SCHEDULED", scheduledAt: { gte: now, lte: soon } },
       select: { application: { select: { id: true, probes: true } } },
     }),
+    db.message.findMany({
+      where: { userId, application: LIVE, status: "RECEIVED", sentAt: { gte: since } },
+      orderBy: { sentAt: "desc" },
+      take: 25,
+      select: { id: true, subject: true, sentAt: true, application: { select: { id: true, ...who } } },
+    }),
   ]);
 
   const app = (a: { id: string; candidate: { name: string }; job: { id: string; title: string } }) => ({ applicationId: a.id, candidate: a.candidate.name, job: a.job.title });
@@ -91,6 +97,7 @@ export async function dailyBrief(userId: string, opts: { since?: string; now?: D
   const brief = {
     now,
     since,
+    repliesFromApplicants: { count: replies.length, items: replies.map((m) => ({ messageId: m.id, subject: m.subject, at: m.sentAt, ...app(m.application) })) },
     newApplicants: { count: arrivedCount, items: arrived.map((a) => ({ ...app(a), qualified: a.qualified, at: a.createdAt })) },
     proposalsToDecide: { count: proposals.length, items: proposals.map((a) => ({ ...app(a), proposedTier: a.proposedTier, rank: a.proposedRank })) },
     screeningNotAnswered: { count: screening.length, items: screening.map((a) => ({ ...app(a), inviteSentAt: a.messages[0]?.sentAt ?? null })) },
@@ -104,7 +111,7 @@ export async function dailyBrief(userId: string, opts: { since?: string; now?: D
     referencesAnswered: { count: references.length, items: references.map((r) => ({ referee: r.name, at: r.submittedAt, ...app(r.application) })) },
     offersOut: { count: offers.length, items: offers.map((o) => ({ offerId: o.id, version: o.version, respondBy: o.respondBy, ...app(o.application) })) },
   };
-  const quiet = [brief.newApplicants, brief.proposalsToDecide, brief.screeningNotAnswered, brief.interviewsNext48h, brief.waitingForApplicantToPickATime, brief.scorecardsMissing, brief.unsentDrafts, brief.referencesAnswered, brief.offersOut].every((x) => x.count === 0);
+  const quiet = [brief.repliesFromApplicants, brief.newApplicants, brief.proposalsToDecide, brief.screeningNotAnswered, brief.interviewsNext48h, brief.waitingForApplicantToPickATime, brief.scorecardsMissing, brief.unsentDrafts, brief.referencesAnswered, brief.offersOut].every((x) => x.count === 0);
   const [retention, snoozed] = await Promise.all([retentionDue(userId, 30), db.application.count({ where: { userId, ...LIVE, snoozedUntil: { gt: now } } })]);
   return {
     ...brief,

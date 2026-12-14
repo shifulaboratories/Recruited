@@ -7,6 +7,10 @@ says so.
 
 ## Unreleased
 
+- Replies. Give the mailbox's IMAP server (Settings, Mailbox, Replies, or `set_mailbox`
+  with `imap_host`) and what applicants write back is filed under their application
+  every fifteen minutes, quoted history cut, beside what you sent them. Recruited reads
+  the inbox read-only and keeps only mail from applicants. The daily brief lists them.
 - The daily brief can come by email. Under Settings, Account, or with `set_brief_email`,
   each person picks the hour in their own time zone, and gets what needs them that day
   from the workspace's mailbox. Hiring managers and interviewers get their own
