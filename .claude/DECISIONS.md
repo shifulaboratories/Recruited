@@ -799,3 +799,35 @@ from the app goes through the same `draftMany`, so one person and fifty are the 
 code. Templates are content: they're in the backup (an empty workspace may already have
 some, so a name it has keeps its own words) and narrow roles don't get the tool, as
 they don't get messages.
+
+## 2026-12-14: Calendar invites, booking confirmations and reminders
+
+`src/lib/ics.ts` writes one VEVENT by hand (about 100 lines, RFC 5545 escaping and
+75-octet folding, tested in rules.test.mjs) rather than a dependency. Times go out in
+UTC, so no zone tables. The UID is the interview's, so a second invite for a new time
+updates the event; SEQUENCE is how many went before. nodemailer's `icalEvent` attaches
+it as METHOD:REQUEST, which mail clients show as an invite.
+
+A message is tied to an interview by `Message.interviewId`. An INTERVIEW_INVITE with no
+interview_id takes the applicant's one upcoming interview with a time, if there's
+exactly one; otherwise the assistant names it. Only a send from the mailbox can carry
+the file; "Open in email" can't attach, which is why the applicant page and Your
+interviews have an Add to calendar download.
+
+What goes out without a press, and why it doesn't break the rule that nothing reaches
+an applicant without a yes: the booking confirmation is a receipt for what the
+applicant just did (picked a time), tied to the same switch as the application receipt
+and sent after the response, like it. The reminder repeats an agreed time and place,
+and is off until the owner turns it on, which is their yes to every one. It goes
+between two and twenty-four hours ahead, once per time (`Interview.remindedFor`,
+claimed with an updateMany so two replicas can't both send), and isn't retried: a
+retried reminder would be late. Both count against the 150 a day.
+
+The applicant's time zone (`Candidate.timeZone`) comes from their browser on the apply
+and booking pages, checked against Intl. A time in an email is written in it, or in UTC
+saying so; the attached invite is right either way.
+
+Not done: a cancelled or moved interview doesn't send a CANCEL or an update by itself.
+That's a message the person should see first, and the next invite they send for the
+new time updates the event. The eval wasn't run for the changed descriptions (no API
+key in this session).

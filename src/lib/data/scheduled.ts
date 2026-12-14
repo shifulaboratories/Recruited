@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { errorAlert, recordError } from "@/lib/data/system";
 import { retentionSweep } from "@/lib/data/privacy";
-import { retryReceipts } from "@/lib/data/mailbox";
+import { retryReceipts, sendReminders } from "@/lib/data/mailbox";
 import { runDueOffsiteBackups } from "@/lib/data/offsite";
 
 /**
@@ -22,6 +22,7 @@ export const JOBS = {
   retention: { every: 24 * 60 * MINUTE, run: (now: Date) => retentionSweep(now) },
   receipts: { every: 15 * MINUTE, run: (now: Date) => retryReceipts(now) },
   alerts: { every: 15 * MINUTE, run: (now: Date) => errorAlert(now) },
+  reminders: { every: 15 * MINUTE, run: (now: Date) => sendReminders(now) },
   // Hourly, so each workspace's nightly upload lands within an hour of its time; each runs once a day.
   offsite: { every: 60 * MINUTE, run: (now: Date) => runDueOffsiteBackups(now) },
   prune: {

@@ -6,7 +6,7 @@ import { classifyOrigin, readTelemetry, styleSignals } from "@/lib/provenance";
 import { secret } from "@/lib/ids";
 import { publicStatusOf } from "@/lib/applicant-status";
 import { privacyNotice } from "@/lib/privacy";
-import { addScorecard } from "@/lib/data/interviews";
+import { addScorecard, bookingCalendar } from "@/lib/data/interviews";
 import { checkReferenceAnswers, REFERENCE_QUESTIONS } from "@/lib/references";
 import { accepts, acceptLabel, cleanFilename, isVideo, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_VIDEO_BYTES, sniffMime } from "@/lib/files";
 
@@ -35,6 +35,8 @@ export type PublicPayload = {
   files?: Record<string, { filename: string; bytes: Uint8Array }>;
   /** An id the page made once, sent with every try of the same send. A repeat finds the first post. */
   requestId?: string;
+  /** The applicant's time zone, from their browser (already checked). */
+  timeZone?: string;
 };
 
 /** A unique-constraint failure on requestId: a second tap of the same send got there at the same moment. */
@@ -216,6 +218,7 @@ export async function submitApplication(listingSlug: string, p: PublicPayload) {
   if (prior) return prior;
 
   const candidate = await upsertCandidate(userId, { name: p.name!, email: p.email! });
+  if (p.timeZone && p.timeZone !== candidate.timeZone) await db.candidate.update({ where: { id: candidate.id }, data: { timeZone: p.timeZone } });
   const existing = await db.application.findUnique({ where: { jobId_candidateId: { jobId: l.jobId, candidateId: candidate.id } } });
   if (existing && !existing.archivedAt) throw new UserError("You've already applied for this role with that email address. We have your application.");
 
@@ -422,8 +425,11 @@ export async function publicBooking(token: string) {
   };
 }
 
-export async function bookSlot(token: string, slot: string) {
-  const i = await db.interview.findUnique({ where: { bookToken: token }, include: { application: { select: { archivedAt: true, job: { select: { archivedAt: true } } } } } });
+/** The booked time as a calendar file, for /api/book/<token>. */
+export const bookingIcs = bookingCalendar;
+
+export async function bookSlot(token: string, slot: string, timeZone = "") {
+  const i = await db.interview.findUnique({ where: { bookToken: token }, include: { application: { select: { archivedAt: true, candidateId: true, job: { select: { archivedAt: true } } } } } });
   if (!i || i.application.archivedAt || i.application.job.archivedAt || i.status !== "SCHEDULED") throw new UserError("This booking link isn't valid any more.");
   if (i.scheduledAt) throw new UserError("You've already picked a time. If you need to change it, reply to the email you got this link in.");
   const t = new Date(slot).getTime();
@@ -433,7 +439,8 @@ export async function bookSlot(token: string, slot: string) {
   // Clearing the slots in the same write means a second pick, even a racing one, finds none.
   const r = await db.interview.updateMany({ where: { id: i.id, scheduledAt: null }, data: { scheduledAt: pick, slots: [] } });
   if (!r.count) throw new UserError("You've already picked a time.");
-  return { scheduledAt: pick.toISOString() };
+  if (timeZone) await db.candidate.update({ where: { id: i.application.candidateId }, data: { timeZone } });
+  return { scheduledAt: pick.toISOString(), userId: i.userId, interviewId: i.id };
 }
 
 // ---------------------------------------------------------------------------

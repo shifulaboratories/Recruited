@@ -624,7 +624,13 @@ export async function saveReceiptAction(_: ActionState, form: FormData): Promise
   const r = await attempt(
     () =>
       mailbox
-        .setReceipt(userId, { on: form.get("on") === "on", subject: String(form.get("subject") ?? ""), body: String(form.get("body") ?? ""), siteUrl })
+        .setReceipt(userId, {
+          on: form.get("on") === "on",
+          reminders: form.get("reminders") === "on",
+          subject: String(form.get("subject") ?? ""),
+          body: String(form.get("body") ?? ""),
+          siteUrl,
+        })
         .then(() => {}),
     "Saved.",
   );

@@ -2,7 +2,18 @@ import { db } from "@/lib/db";
 import { notFound, UserError } from "@/lib/data/errors";
 import { recordError } from "@/lib/data/system";
 import { SECURITY, sendSmtp, smtpReason, verifySmtp, type SmtpConfig } from "@/lib/smtp";
-import { BULK_LIMIT, DEFAULT_RECEIPT_BODY, DEFAULT_RECEIPT_SUBJECT, renderReceipt } from "@/lib/messages";
+import {
+  BULK_LIMIT,
+  CONFIRMATION_BODY,
+  CONFIRMATION_SUBJECT,
+  DEFAULT_RECEIPT_BODY,
+  DEFAULT_RECEIPT_SUBJECT,
+  REMINDER_BODY,
+  REMINDER_SUBJECT,
+  renderPlaceholders,
+  renderReceipt,
+} from "@/lib/messages";
+import { interviewIcs, readableTime } from "@/lib/ics";
 import { statusPath } from "@/lib/applicant-status";
 import { publicAddress } from "@/lib/data/settings";
 
@@ -44,6 +55,8 @@ function view(m: Awaited<ReturnType<typeof db.mailbox.findUnique>>, sentLast24h:
     fromName: m.fromName,
     verifiedAt: m.verifiedAt,
     receipt: { on: m.receiptOn, subject: m.receiptSubject, body: m.receiptBody },
+    /** A reminder to each applicant the day before an interview with a time. Off until turned on. */
+    remindersOn: m.reminderOn,
     ...base,
   };
 }
@@ -113,7 +126,7 @@ export async function disconnectMailbox(userId: string) {
 }
 
 /** Turn the receipt on or off, or change its words. Empty words go back to the built-in ones. */
-export async function setReceipt(userId: string, input: { on?: boolean; subject?: string; body?: string; siteUrl?: string }) {
+export async function setReceipt(userId: string, input: { on?: boolean; subject?: string; body?: string; reminders?: boolean; siteUrl?: string }) {
   const m = await db.mailbox.findUnique({ where: { userId } });
   if (!m) throw new UserError("Connect a mailbox first; the receipt goes out from it.");
   const subject = input.subject?.trim().slice(0, 200);
@@ -124,6 +137,7 @@ export async function setReceipt(userId: string, input: { on?: boolean; subject?
       ...(input.on !== undefined ? { receiptOn: input.on } : {}),
       ...(subject !== undefined ? { receiptSubject: subject } : {}),
       ...(body !== undefined ? { receiptBody: body } : {}),
+      ...(input.reminders !== undefined ? { reminderOn: input.reminders } : {}),
       ...siteUrlData(input.siteUrl),
     },
   });
@@ -133,10 +147,34 @@ export async function setReceipt(userId: string, input: { on?: boolean; subject?
 async function deliver(userId: string, mailbox: NonNullable<Awaited<ReturnType<typeof db.mailbox.findUnique>>>, messageId: string) {
   const m = await db.message.findFirst({
     where: { id: messageId, userId },
-    include: { application: { select: { candidate: { select: { name: true, email: true } } } } },
+    include: {
+      application: { select: { candidate: { select: { name: true, email: true } }, job: { select: { title: true } } } },
+      interview: { select: { id: true, title: true, status: true, scheduledAt: true, durationMin: true, interviewers: true, location: true } },
+    },
   });
   if (!m) notFound("message");
   const to = m.application.candidate;
+  const iv = m.interview;
+  let ics: { method: "REQUEST"; content: string } | undefined;
+  if (iv?.scheduledAt && iv.status === "SCHEDULED") {
+    // Each invite for the same interview updates the one before it in their calendar.
+    const sequence = await db.message.count({ where: { userId, interviewId: iv.id, status: "SENT", sentVia: "mailbox" } });
+    ics = {
+      method: "REQUEST",
+      content: interviewIcs({
+        uid: `${iv.id}@recruited.tools`,
+        start: iv.scheduledAt,
+        durationMin: iv.durationMin ?? 0,
+        title: `${iv.title}: ${m.application.job.title}`,
+        description: iv.interviewers ? `With ${iv.interviewers}` : "",
+        location: iv.location,
+        organizer: { name: mailbox.fromName, email: mailbox.fromEmail },
+        attendee: { name: to.name, email: to.email },
+        method: "REQUEST",
+        sequence,
+      }),
+    };
+  }
   try {
     await sendSmtp(mailbox, {
       fromEmail: mailbox.fromEmail,
@@ -145,6 +183,7 @@ async function deliver(userId: string, mailbox: NonNullable<Awaited<ReturnType<t
       toName: to.name,
       subject: m.subject || "(no subject)",
       text: m.body,
+      ics,
     });
   } catch (e) {
     const reason = smtpReason(e);
@@ -293,4 +332,104 @@ export async function retryReceipts(now = new Date()) {
     await recordError("receipt-retry", e);
   }
   return { tried, sent };
+}
+
+type Box = NonNullable<Awaited<ReturnType<typeof db.mailbox.findUnique>>>;
+
+/** What a confirmation or a reminder says about one interview, filled in for the applicant. */
+async function interviewNote(userId: string, mailbox: Box, interviewId: string, subject: string, body: string) {
+  const i = await db.interview.findFirst({
+    where: { id: interviewId, userId, status: "SCHEDULED", scheduledAt: { not: null }, application: { archivedAt: null, job: { archivedAt: null } } },
+    include: { application: { include: { candidate: true, job: { select: { title: true } }, user: { select: { name: true, companyName: true } } } } },
+  });
+  if (!i?.scheduledAt) return null;
+  const a = i.application;
+  const company = a.user.companyName || "our company";
+  const vars = {
+    first_name: a.candidate.name.trim().split(/\s+/)[0] || "there",
+    job: a.job.title,
+    company,
+    sender: mailbox.fromName || a.user.name || company,
+    title: i.title.charAt(0).toLowerCase() + i.title.slice(1),
+    when: readableTime(i.scheduledAt, a.candidate.timeZone, i.durationMin),
+    where: i.location || (i.format === "phone" ? "a phone call" : ""),
+    with: i.interviewers,
+  };
+  return { interview: i, applicationId: a.id, subject: renderPlaceholders(subject, vars), body: renderPlaceholders(body, vars) };
+}
+
+/**
+ * The booking confirmation, after an applicant picks a time. Sent like the
+ * receipt: only while receipts are on, never twice for the same time, and it
+ * never throws, since the applicant has already booked.
+ */
+export async function sendBookingConfirmation(userId: string, interviewId: string) {
+  try {
+    const mailbox = await db.mailbox.findUnique({ where: { userId } });
+    if (!mailbox?.receiptOn) return null;
+    const note = await interviewNote(userId, mailbox, interviewId, CONFIRMATION_SUBJECT, CONFIRMATION_BODY);
+    if (!note) return null;
+    if (await db.message.findFirst({ where: { userId, interviewId, kind: "CONFIRMATION", status: "SENT", createdAt: { gte: note.interview.updatedAt } }, select: { id: true } })) return null;
+    const message = await db.message.create({
+      data: { userId, applicationId: note.applicationId, interviewId, kind: "CONFIRMATION", subject: note.subject, body: note.body, writtenBy: "app" },
+    });
+    return await tryReceipt(userId, mailbox, message.id);
+  } catch (e) {
+    await recordError("booking-confirmation", e);
+    return null;
+  }
+}
+
+/** How far ahead a reminder goes, and the least notice worth reminding about. */
+export const REMINDER_AHEAD_MS = 24 * 60 * 60 * 1000;
+export const REMINDER_MIN_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * The day-before reminders, run by the background loop. Only workspaces whose
+ * owner turned reminders on; only interviews with a time between two and
+ * twenty-four hours away; once per time (a new time is reminded again). A
+ * reminder that can't go is a draft with the reason, like a receipt, and isn't
+ * retried: by the next day it would be late. Never throws.
+ */
+export async function sendReminders(now = new Date()) {
+  let sent = 0;
+  try {
+    const boxes = await db.mailbox.findMany({ where: { reminderOn: true } });
+    for (const mailbox of boxes) {
+      const due = await db.interview.findMany({
+        where: {
+          userId: mailbox.userId,
+          status: "SCHEDULED",
+          scheduledAt: { gt: new Date(now.getTime() + REMINDER_MIN_MS), lte: new Date(now.getTime() + REMINDER_AHEAD_MS) },
+          application: { archivedAt: null, job: { archivedAt: null }, stage: { notIn: ["REJECTED", "HIRED"] } },
+        },
+        select: { id: true, scheduledAt: true, remindedFor: true },
+        take: 100,
+      });
+      for (const i of due) {
+        if (i.remindedFor && i.scheduledAt && i.remindedFor.getTime() === i.scheduledAt.getTime()) continue;
+        // Claim it first, so two replicas can't both remind.
+        const won = await db.interview.updateMany({ where: { id: i.id, OR: [{ remindedFor: null }, { remindedFor: { not: i.scheduledAt! } }] }, data: { remindedFor: i.scheduledAt } });
+        if (!won.count) continue;
+        const note = await interviewNote(mailbox.userId, mailbox, i.id, REMINDER_SUBJECT, REMINDER_BODY);
+        if (!note) continue;
+        const message = await db.message.create({
+          data: { userId: mailbox.userId, applicationId: note.applicationId, interviewId: i.id, kind: "REMINDER", subject: note.subject, body: note.body, writtenBy: "app", attempts: 1 },
+        });
+        if ((await sentLast24h(mailbox.userId)) >= DAILY_LIMIT) {
+          await db.message.update({ where: { id: message.id }, data: { sendError: `Held: ${DAILY_LIMIT} already sent in the last 24 hours.` } });
+          continue;
+        }
+        try {
+          await deliver(mailbox.userId, mailbox, message.id);
+          sent++;
+        } catch {
+          // deliver kept the reason on the draft.
+        }
+      }
+    }
+  } catch (e) {
+    await recordError("reminders", e);
+  }
+  return { sent };
 }

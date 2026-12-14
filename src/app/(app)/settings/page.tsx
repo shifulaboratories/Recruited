@@ -311,11 +311,19 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </ActionForm>
             {mail.connected && (
               <>
-                <ActionForm action={saveReceiptAction} submit="Save receipt" className="border-t border-rt-border pt-4">
+                <ActionForm action={saveReceiptAction} submit="Save" className="border-t border-rt-border pt-4">
                   <label className="flex items-center gap-2">
                     <input type="checkbox" name="on" defaultChecked={mail.receipt.on} />
-                    <span>Send a receipt to everyone who applies</span>
+                    <span>Send a receipt to everyone who applies, and a confirmation with a calendar invite when someone picks an interview time</span>
                   </label>
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" name="reminders" defaultChecked={mail.remindersOn} />
+                    <span>Remind applicants by email the day before an interview</span>
+                  </label>
+                  <p className="text-[12.5px] text-rt-faint">
+                    These go out without you pressing send, so they only state what was already agreed: the time, the place, who they&apos;ll meet.
+                    Everything else waits for you.
+                  </p>
                   <p className="text-[12.5px] text-rt-faint">
                     Leave these empty for the wording shown. You can use {"{first_name}"}, {"{job}"}, {"{company}"}, {"{sender}"} and {"{status_link}"}, the applicant&apos;s own page showing where their application stands. A receipt says the
                     application arrived; promise a reply only if you mean to keep it.
@@ -692,7 +700,7 @@ function utc(d: Date) {
   return `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
-const JOB_LABEL: Record<string, string> = { retention: "retention sweep", receipts: "receipt retries", alerts: "error alert check", prune: "pruning" };
+const JOB_LABEL: Record<string, string> = { retention: "retention sweep", receipts: "receipt retries", alerts: "error alert check", reminders: "interview reminders", offsite: "nightly backups", prune: "pruning" };
 
 function HealthRow({ ok, neutral, label, detail }: { ok: boolean; neutral?: boolean; label: string; detail: string }) {
   return (
