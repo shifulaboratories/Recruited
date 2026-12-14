@@ -31,6 +31,13 @@ import * as timeline from "@/lib/data/timeline";
 import * as briefMail from "@/lib/data/brief-mail";
 import * as notifyData from "@/lib/data/notify";
 import * as replies from "@/lib/data/replies";
+import * as approvals from "@/lib/data/approvals";
+import * as checkins from "@/lib/data/checkins";
+import * as funnel from "@/lib/data/funnel";
+import * as plan from "@/lib/data/plan";
+import * as texting from "@/lib/data/texting";
+import { DEBRIEF_CALLS } from "@/lib/scorecards";
+import { payTransparencyWarning } from "@/lib/pay";
 import { STARTERS } from "@/lib/starters";
 import { UserError } from "@/lib/data/errors";
 import { careersPath } from "@/lib/data/public";
@@ -103,6 +110,12 @@ function list(args: Json, key: string): string[] | undefined {
   if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) throw new UserError(`${key} must be a list of ids.`);
   return v as string[];
 }
+/** Whether a name given for an interviewer is the connected person's own. */
+function sameName(given: string, person: { name: string; email: string }) {
+  const g = given.trim().toLowerCase();
+  return !!g && (g === person.name.trim().toLowerCase() || g === person.email.trim().toLowerCase() || g === person.name.trim().split(/\s+/)[0]?.toLowerCase());
+}
+
 function n(args: Json, key: string): number | undefined {
   const v = args[key];
   if (v === undefined || v === null) return undefined;
@@ -132,7 +145,8 @@ const QUESTION_SCHEMA = {
     "short_text and long_text answers are recorded for provenance (typed, pasted, likely AI), so ask open questions in those types. " +
     "file takes one attachment up to 10 MB; accept is image, pdf or image_or_pdf (default). Use it for a work-setup photo, a speed-test or typing-test screenshot, a portfolio PDF; say in help exactly what the picture should show. " +
     "task is a work sample: brief (markdown, the scenario and what to hand in, with every fact they need) and minutes (how long it should take, shown to them); the answer is written and recorded like long_text. " +
-    "video is a short answer on camera, recorded in the browser (or a file they attach), up to maxSeconds (15 to 300, default 90). Use it for a hello or a spoken-English check, and make it optional unless speaking is the job.",
+    "video is a short answer on camera, recorded in the browser (or a file they attach), up to maxSeconds (15 to 300, default 90). Use it for a hello or a spoken-English check, and make it optional unless speaking is the job. " +
+    "points gives answers to yes_no, choice and number questions a score toward a starting rank: [{ answer, points }] per option for yes_no and choice (multi_choice adds up), [{ min, max, points }] bands for number. Only from the person's rubric; ask what each answer is worth rather than invent it. Points are a starting order, never a verdict.",
   items: {
     type: "object",
     properties: {
@@ -148,6 +162,11 @@ const QUESTION_SCHEMA = {
       brief: { type: "string", description: "task only: the scenario, markdown." },
       minutes: { type: "number", description: "task only: how long it should take." },
       maxSeconds: { type: "number", description: "video only: the recording limit in seconds." },
+      points: {
+        type: "array",
+        description: "yes_no, choice and number only: what each answer is worth toward a starting rank.",
+        items: { type: "object", properties: { answer: { type: "string" }, min: { type: "number" }, max: { type: "number" }, points: { type: "number" } }, required: ["points"] },
+      },
     },
     required: ["id", "label", "type"],
   },
@@ -174,6 +193,25 @@ const JOB_FIELDS = {
   after_apply: str(
     "What happens after someone applies, one step per line, up to six: 'We reply within three working days', 'A 30-minute written task', 'A call with the founder'. Shown on the thank-you screen. Only steps the person has told you; ask rather than invent a timeline.",
   ),
+  interview_kits: {
+    type: "array",
+    description:
+      "Interview kits: for each round, the questions every interviewer asks and what a strong answer has in it. Shown beside the scorecard in the app, on interviewers' scorecard links and in get_application, so the panel asks the same things. " +
+      "REPLACES the job's kits: read get_job's kits first and send them all back. Round 1 is the first conversation. Write from what the person says matters; derive questions from the rubric and must-haves, and ask before adding a bar they didn't set.",
+    items: {
+      type: "object",
+      properties: {
+        round: { type: "number", description: "Which round: 1, 2, 3." },
+        title: { type: "string", description: "What the round is: 'screening call', 'work sample review'." },
+        questions: {
+          type: "array",
+          items: { type: "object", properties: { question: { type: "string" }, listen_for: { type: "string", description: "What a strong answer has in it." } }, required: ["question"] },
+        },
+      },
+      required: ["round", "questions"],
+    },
+  },
+  plan_line_id: str("The hiring-plan line this job fills (hiring_plan). A job opened from a line the owner signed off doesn't ask for sign-off again."),
 };
 
 function jobInput(args: Json): jobs.JobInput {
@@ -193,7 +231,27 @@ function jobInput(args: Json): jobs.JobInput {
     status: s(args, "status") as JobStatus | undefined,
     evergreen: typeof args.evergreen === "boolean" ? args.evergreen : undefined,
     demographicsSurvey: typeof args.demographics_survey === "boolean" ? args.demographics_survey : undefined,
+    kits: Array.isArray(args.interview_kits)
+      ? (args.interview_kits as Json[]).map((k) => ({
+          round: k.round,
+          title: k.title ?? "",
+          questions: Array.isArray(k.questions) ? (k.questions as Json[]).map((q) => ({ question: q.question, listenFor: q.listen_for ?? q.listenFor ?? "" })) : k.questions,
+        }))
+      : args.interview_kits === undefined
+        ? undefined
+        : args.interview_kits,
+    planLineId: s(args, "plan_line_id"),
   };
+}
+
+/** Who is asking, for the owner's sign-off (approvals.ts). Always from the connection, never from arguments. */
+function actorOf(ctx: McpContext): approvals.Actor {
+  return { personId: ctx.person.id, owner: ctx.seat.role === "OWNER", name: ctx.person.name || ctx.person.email };
+}
+
+/** A tool's answer when something waits for the owner. */
+function waiting(kind: approvals.ApprovalKind, a: { id: string } | null) {
+  return a ? { pendingApproval: { id: a.id, note: approvals.waitingSentence(kind) } } : {};
 }
 
 function withUrls(ctx: McpContext, l: { slug: string }) {
@@ -265,7 +323,9 @@ export const TOOLS: McpTool[] = [
       "Starts as DRAFT. Next steps are usually set_application_form, then create_listing once per board. " +
       `starter begins from a ready role instead (${STARTERS.map((s) => `${s.key}: ${s.name}`).join("; ")}): it also writes the description, what makes an A, a short application form with no must-haves marked, and draft listings for the careers page and the usual boards, in one step. ` +
       "Anything you pass wins over the starter's. A starter's description says pay and hours are to be set: ask the person for them and set them with update_job, and ask which questions are must-haves, before anything goes live. " +
-      "copy_from duplicates one of the workspace's own jobs instead, for a second opening of a role they've hired for: its fields, rubric, stages, forms and listings come across, the listings as drafts with new apply links, and no applicants. Fields you pass win; the title defaults to the original's with (copy).",
+      "copy_from duplicates one of the workspace's own jobs instead, for a second opening of a role they've hired for: its fields, rubric, stages, kits, forms and listings come across, the listings as drafts with new apply links, and no applicants. Fields you pass win; the title defaults to the original's with (copy). " +
+      "When the owner has approvals on and you're connected as a teammate, status OPEN waits for the owner's sign-off: the job is saved as a draft and pendingApproval says so; tell the person it's with the owner. " +
+      "payWarning, when present, says the job's location likely requires a pay range in postings and none is set: ask the person for the range.",
     inputSchema: object(
       {
         ...JOB_FIELDS,
@@ -304,8 +364,9 @@ export const TOOLS: McpTool[] = [
           next: "Ask for pay, hours and which questions are must-haves; then update_job and update_form, and update_listing to put a listing live.",
         };
       }
-      const j = await jobs.createJob(ctx.userId, { ...input, title: need(args, "title") });
-      return { id: j.id, title: j.title, status: j.status, next: "set_application_form, then create_listing for each board" };
+      const j = await jobs.createJob(ctx.userId, { ...input, title: need(args, "title") }, actorOf(ctx));
+      const pay = payTransparencyWarning(j);
+      return { id: j.id, title: j.title, status: j.status, ...waiting("JOB", j.pendingApproval), ...(pay ? { payWarning: pay } : {}), next: "set_application_form, then create_listing for each board" };
     },
   },
   {
@@ -316,7 +377,9 @@ export const TOOLS: McpTool[] = [
       "status OPEN makes its listings' apply pages accept applications; CLOSED stops them. " +
       "stages gives the job its own pipeline steps, like 'Phone screen' and 'Trial task', each inside one of the six fixed stages (NEW, SCREEN, INTERVIEW, OFFER, HIRED, REJECTED). " +
       "It REPLACES the job's steps: read get_job's steps first and send every one back with its id, or applicants on a step you leave out drop to the first step of its stage. " +
-      "A stage you give no step keeps its usual name; an empty list goes back to the six. Applicants never change stage because of this.",
+      "A stage you give no step keeps its usual name; an empty list goes back to the six. Applicants never change stage because of this. " +
+      "When the owner has approvals on and you're connected as a teammate, status OPEN waits for the owner's sign-off; the other changes save, and pendingApproval says so. " +
+      "payWarning, when present, says the job's location likely requires a pay range in postings and none is set.",
     inputSchema: object(
       {
         job_id: str("The job's id."),
@@ -342,13 +405,97 @@ export const TOOLS: McpTool[] = [
     handler: async (args, ctx) => {
       const id = need(args, "job_id");
       const input = jobInput(args);
-      const j = Object.values(input).some((v) => v !== undefined) || args.stages === undefined ? await jobs.updateJob(ctx.userId, id, input) : await jobs.requireJob(ctx.userId, id);
-      const out: Json = { id: j.id, title: j.title, status: j.status, pay: jobs.formatPay(j) };
+      const j = Object.values(input).some((v) => v !== undefined) || args.stages === undefined ? await jobs.updateJob(ctx.userId, id, input, actorOf(ctx)) : { ...(await jobs.requireJob(ctx.userId, id)), pendingApproval: null };
+      const pay = payTransparencyWarning(j);
+      const out: Json = { id: j.id, title: j.title, status: j.status, pay: jobs.formatPay(j), ...waiting("JOB", j.pendingApproval), ...(pay ? { payWarning: pay } : {}) };
       if (args.stages !== undefined) {
         if (!Array.isArray(args.stages)) throw new UserError("stages is a list of { label, stage }.");
         out.steps = await jobs.setJobSteps(ctx.userId, id, args.stages as { id?: string; label: string; stage: string }[]);
       }
       return out;
+    },
+  },
+  {
+    name: "hiring_plan",
+    title: "Read or change the hiring plan",
+    description:
+      "The roles the team means to hire this year, each with a quarter, target start, budget, headcount and where it stands: PLANNED, WAITING_FOR_APPROVAL, DECLINED, OPEN (its job is open), FILLED (hires reached the headcount) or DROPPED. Also returns requests waiting for the owner's sign-off. " +
+      "Reach for it for 'what are we hiring for next quarter', 'add a support lead for Q2', or before opening a role that was planned. " +
+      "With lines it adds or changes lines: a line with id changes only what you send; one without id is added. status DROPPED takes a line out of the plan; delete true removes it for good. " +
+      "To open a planned role, create_job with plan_line_id. Write the budget and dates the person gives; never invent them. While approvals are on, a teammate's new line waits for the owner.",
+    inputSchema: object({
+      lines: {
+        type: "array",
+        description: "Lines to add or change, up to 50.",
+        items: {
+          type: "object",
+          properties: {
+            id: { type: "string", description: "A line's id, to change it. Leave out to add one." },
+            title: { type: "string", description: "The role, as a job title." },
+            team: { type: "string" },
+            quarter: { type: "string", description: "When, as the person says it: '2027-Q1'." },
+            target_start: { type: "string", description: "ISO date the hire should start." },
+            budget: { type: "number", description: "The most the hire may cost per period, a whole number." },
+            currency: { type: "string", description: "ISO code, e.g. USD, PHP." },
+            period: { type: "string", enum: ["hour", "month", "year"] },
+            headcount: { type: "number", description: "How many people, default 1." },
+            notes: { type: "string" },
+            status: { type: "string", enum: ["PLANNED", "DROPPED"] },
+            delete: { type: "boolean", description: "true with id removes the line for good." },
+          },
+        },
+      },
+    }),
+    annotations: SET,
+    handler: async (args, ctx) => {
+      let saved: Json = {};
+      if (args.lines !== undefined) {
+        if (!Array.isArray(args.lines)) throw new UserError("lines is a list.");
+        const rows = args.lines as Json[];
+        const removals = rows.filter((l) => l.delete === true);
+        for (const r of removals) await plan.deletePlanLine(ctx.userId, need(r, "id"));
+        const edits = rows.filter((l) => l.delete !== true);
+        if (edits.length)
+          saved = await plan.savePlanLines(
+            ctx.userId,
+            edits.map((l) => ({
+              id: s(l, "id"),
+              title: s(l, "title"),
+              team: s(l, "team"),
+              quarter: s(l, "quarter"),
+              targetStart: typeof l.target_start === "string" ? l.target_start : undefined,
+              budget: l.budget === null ? null : n(l, "budget"),
+              currency: s(l, "currency"),
+              period: s(l, "period"),
+              headcount: n(l, "headcount"),
+              notes: s(l, "notes"),
+              status: s(l, "status"),
+            })),
+            actorOf(ctx),
+          );
+        if (removals.length) saved.deleted = removals.length;
+      }
+      const [lines, waitingFor] = await Promise.all([plan.hiringPlan(ctx.userId), approvals.listApprovals(ctx.userId, { status: "PENDING" })]);
+      return { ...saved, approvals: await approvals.approvalsOn(ctx.userId), lines, waitingForApproval: waitingFor };
+    },
+  },
+  {
+    name: "decide_approval",
+    title: "Approve or decline a request",
+    description:
+      "The owner answers a teammate's request for sign-off: opening a job, extending an offer, or a hiring-plan line. A yes applies it (the job opens, the offer is marked extended, the line joins the plan); a no leaves it as it was. Either way the reason is kept. " +
+      "Only when the owner says which and why: read them the request first (hiring_plan or daily_brief lists what's waiting). Never decide on their behalf. Without approval_id it lists requests, pending first.",
+    inputSchema: object({
+      approval_id: str("The request's id."),
+      approve: bool("true to approve, false to decline."),
+      reason: str("The owner's reason, in their words. Kept either way."),
+    }),
+    annotations: SET,
+    handler: async (args, ctx) => {
+      const id = s(args, "approval_id");
+      if (!id) return { pending: await approvals.listApprovals(ctx.userId, { status: "PENDING" }), recent: (await approvals.listApprovals(ctx.userId, { take: 20 })).filter((a) => a.status !== "PENDING") };
+      if (typeof args.approve !== "boolean") throw new UserError("Say approve true or false.");
+      return approvals.decideApproval(ctx.userId, ctx.person.name || ctx.person.email, id, args.approve, s(args, "reason") ?? "");
     },
   },
   {
@@ -455,6 +602,7 @@ export const TOOLS: McpTool[] = [
       "Reach for it for 'which board is working', 'did variant B beat A', 'where should I spend', or 'how many people has Ana referred' (referrals: applicants, A tier and hires per teammate whose referral link they used). Judge on A-tier and qualified applicants, not raw volume. " +
       "Tier counts include assistant proposals the person hasn't decided on (tiers.proposalsOnly says how many); say so. Small numbers are small: say so before calling a winner. " +
       "best names the leading listing, what it leads on, and whether there's enough to be confident. " +
+      "retention counts, per listing, the hires with a check-in, how many left and how many were still there at 90 days (record_check_in): the board that brings people who stay can beat the one with the most A tiers. " +
       "nextTest is the one change to make next, or null: wait (too early to call), pause (a listing on the leader's board costing twice as much per A-tier, or ten applicants and no A; pausing is update_listing, so ask first), or write_variant (copy `from` and change ONE thing: the title, the pay line, the opening or the must-haves; say which, then create_listing with the same board and no variant letter). Pass its why on in your own words; never invent pay or must-haves the job doesn't have.",
     inputSchema: object({ job_id: str("The job's id.") }, ["job_id"]),
     annotations: READ,
@@ -523,10 +671,15 @@ export const TOOLS: McpTool[] = [
   {
     name: "get_form",
     title: "Get a form",
-    description: "One form's questions, kind and name.",
+    description:
+      "One form's questions, kind and name, and dropOff: how far people got through it in the last 30 days, counted anonymously (opened, started, reached each question, sent), with the question that loses the most people. " +
+      "Reach for it for 'why aren't people finishing the form' or before cutting questions. Under 20 opens is too few to judge; say so.",
     inputSchema: object({ form_id: str("The form's id.") }, ["form_id"]),
     annotations: READ,
-    handler: async (args, ctx) => forms.getForm(ctx.userId, need(args, "form_id")),
+    handler: async (args, ctx) => {
+      const f = await forms.getForm(ctx.userId, need(args, "form_id"));
+      return { ...f, dropOff: await funnel.formFunnel(ctx.userId, f.id) };
+    },
   },
   {
     name: "question_bank",
@@ -610,6 +763,8 @@ export const TOOLS: McpTool[] = [
       "Also returns interviews with their scorecards and any booking link, where the panel stands, every offer version, saved follow-up questions (probes), reference checks with what referees said, the read-only share link if it's on, " +
       "alsoAppliedTo (the same email's applications to other roles), signals (answers word for word the same as another applicant's, the same phone or email inbox as someone under another name, and earlier names this email applied as; notes says each in a sentence; mention them as things to ask about, never as proof, since templates and shared phones are common), and statusPage: the applicant's own page (received, under review, closed, plus forms and times waiting on them). It's personal to them; put it only in mail to this applicant. " +
       "referredBy names the teammate whose referral link they used. Once they're HIRED, handoff lists what's left (offer accepted, start date, welcome sent, job closed, everyone else told), each with how to finish it; offer to do the next one. " +
+      "Interviews carry kit (the round's questions and what to listen for) and debrief: on a panel, verdicts stay hidden until everyone on it has filed, so scorecards shows only yours until then and debrief.waitingOn names who's left. Use the debrief tool once they have. " +
+      "points is the forms' points per answer, a starting rank; poolConsent is the apply form's talent-pool box; checkIns, once HIRED, are the 30, 60 and 90-day check-ins; offers carry warnings when the pay is outside the job's band. " +
       "timeline true adds their history as one list, oldest first: applied, forms, stage moves, tier decisions, messages, notes, interviews, scorecards, offers and references, each with when. Use it for 'where are we with them' or 'what happened since'.",
     inputSchema: object(
       { application_id: str("The application's id."), timeline: bool("true to add the applicant's history as one dated list.") },
@@ -619,7 +774,7 @@ export const TOOLS: McpTool[] = [
     handler: async (args, ctx) => {
       const id = need(args, "application_id");
       const { screenToken, sharePath, ...rest } = await applications.getApplication(ctx.userId, id, { jobIds: ctx.seat.panelId ? [] : ctx.seat.jobIds });
-      const io = await interviews.interviewsAndOffers(ctx.userId, id);
+      const io = await interviews.interviewsAndOffers(ctx.userId, id, ctx.person.id);
       if (ctx.seat.panelId) {
         // An interviewer: the application and their own rounds, without anyone's verdict, tier, notes, messages or offers.
         const mine = new Set((await interviews.listInterviews(ctx.userId, { memberId: ctx.seat.panelId })).filter((i) => i.applicationId === id).map((i) => i.id));
@@ -658,7 +813,8 @@ export const TOOLS: McpTool[] = [
       "Before calling: get_job for the rubric and must-haves, then get_application for every applicant you rank. Use the job's rubric when it has one; otherwise " +
       TIER_MEANING +
       " Each reason names what in their application put them there, in a sentence the person can check. Provenance alone never moves anyone down a tier: weigh what they said, and suggest a follow-up question where an answer was pasted or likely written with AI. " +
-      "Rank everyone you've read, not just the top. Returns which applicants already have a decided tier, so you can mention where you disagree.",
+      "Rank everyone you've read, not just the top. Returns which applicants already have a decided tier, so you can mention where you disagree. " +
+      "When the job's forms give points per answer, list_applications and get_application carry points { score, max }: a starting order from the person's own rubric. Start from it, then move people up or down on what their written answers show, and say where you departed from it.",
     inputSchema: object(
       {
         job_id: str("The job's id."),
@@ -776,6 +932,7 @@ export const TOOLS: McpTool[] = [
     description:
       "People who applied to your other jobs and did well there (tier A or B, decided or proposed, or reached an interview) but weren't hired, and whose application there is over: rejected, or the job closed. One row per person, their strongest past application first. " +
       "Reach for it when a new role opens, or the person asks 'anyone from before who'd fit?'. Leaves out anyone already in this job, anyone hired, and anyone who withdrew. " +
+      "Only people who didn't untick the apply form's talent-pool box: consent yes means they ticked it; not asked means they applied before the box or were added by hand, so tell the person and let them decide whether to reach out. " +
       "Nothing is sent and nobody is added. Read get_application before suggesting someone; to bring one in, add_applicant with their email (source 'talent pool'), then prep_message for a note inviting them to apply, which the person approves.",
     inputSchema: object(
       {
@@ -855,6 +1012,7 @@ export const TOOLS: McpTool[] = [
       "Record an interview with an applicant: the screening call, the work sample review, the final. With application_id it adds the next round; with interview_id it changes only the fields you send, including status (DONE, CANCELLED, NO_SHOW). " +
       "This keeps the record; it doesn't send an invite or touch anyone's calendar. To invite them, prep_message with kind INTERVIEW_INVITE, which reads what you saved here; sent from the mailbox, the invite carries a calendar file for the time. If you have the person's calendar connector, create the event there too, only when they ask. " +
       "Never invent a time or an interviewer: ask. Give scheduled_at in ISO 8601 with the time zone offset the person means. It doesn't move the applicant's stage; use move_stage if the person wants them in INTERVIEW. " +
+      "When they didn't show: interview_id, status NO_SHOW and offer_times marks the no-show and opens the next round with the same details on a fresh booking link (bookingLink). It sends nothing; offer to draft a short note with the link (prep_message INTERVIEW_INVITE), which the person approves. " +
       "To let the applicant choose instead, pass offer_times: the times the person said they're free. That returns a booking link where the applicant sees those times in their own time zone and picks one, which becomes scheduled_at and, while receipts are on, sends them a confirmation with the calendar invite; no calendar needed. Offering again replaces the times; an empty list withdraws them. The invite then carries the link (prep_message INTERVIEW_INVITE).",
     inputSchema: object({
       application_id: str("The application, to add a new round."),
@@ -891,6 +1049,11 @@ export const TOOLS: McpTool[] = [
         if (input.scheduledAt && offer.length) throw new UserError("Give either scheduled_at or offer_times, not both.");
       }
       const id = s(args, "interview_id");
+      if (id && input.status === "NO_SHOW" && Array.isArray(offer) && offer.length) {
+        const next = await interviews.rebookNoShow(ctx.userId, id, offer as string[]);
+        const { userId: _u, bookToken, ...rest } = next;
+        return { noShow: id, ...rest, bookingLink: bookToken ? `${ctx.baseUrl}${interviews.bookingPath(bookToken)}` : null };
+      }
       let i = id ? await interviews.updateInterview(ctx.userId, id, input) : await interviews.addInterview(ctx.userId, need(args, "application_id"), input);
       if (offer !== undefined) i = await interviews.offerTimes(ctx.userId, i.id, offer as string[]);
       const { userId: _u, bookToken, ...rest } = i;
@@ -918,7 +1081,7 @@ export const TOOLS: McpTool[] = [
     name: "list_interviews",
     title: "List interviews",
     description:
-      "Interviews across every open job, earliest first, with the applicant, the job, and how many scorecards say yes or no. Reach for it for 'what's on this week', 'who still needs a scorecard' (status DONE with no scorecards), or one job's interview loop. " +
+      "Interviews across every open job, earliest first, with the applicant, the job, and how many scorecards say yes or no (filed says how many of the panel have filed; verdicts stay hidden until all have). Reach for it for 'what's on this week', 'who still needs a scorecard' (status DONE with no scorecards), or one job's interview loop. " +
       "Times are stored in UTC; say them in the person's time zone.",
     inputSchema: object({
       from: str("Start of the window, ISO 8601. Leave out for no start."),
@@ -935,6 +1098,7 @@ export const TOOLS: McpTool[] = [
         status: s(args, "status"),
         jobIds: ctx.seat.jobIds,
         memberId: ctx.seat.panelId,
+        viewerId: ctx.person.id,
       }),
   },
   {
@@ -943,11 +1107,12 @@ export const TOOLS: McpTool[] = [
     description:
       "Save one interviewer's verdict on one interview: a recommendation (STRONG_YES, YES, NO, STRONG_NO), optional ratings per criterion from 1 (well below the bar) to 4 (above it), and a summary. " +
       "Write it from what the interviewer told you, in their words, and attribute it to them; never fill in a rating they didn't give. Use the job's rubric (get_job) for the criteria when they rate against it. " +
+      "On an interview with a panel, the connected person's own card counts as filed and nobody sees the verdicts until everyone has (blind debrief). " +
       "Adds; several interviewers each get their own scorecard. Marks a SCHEDULED interview DONE. It decides nothing: the person still decides the tier and the stage.",
     inputSchema: object(
       {
         interview_id: str("The interview's id, from get_application or list_interviews."),
-        interviewer: str("Whose verdict this is."),
+        interviewer: str("Whose verdict this is. Leave out when it's the connected person's own."),
         recommendation: oneOf(RECOMMENDATIONS, "Their overall call."),
         ratings: {
           type: "array",
@@ -956,19 +1121,43 @@ export const TOOLS: McpTool[] = [
         },
         summary: str("What they said, briefly: evidence, not adjectives."),
       },
-      ["interview_id", "interviewer", "recommendation"],
+      ["interview_id", "recommendation"],
     ),
     annotations: ADD,
     handler: async (args, ctx) => {
       const c = await interviews.addScorecard(ctx.userId, need(args, "interview_id"), {
-        // An interviewer writes only their own card, under their own name.
-        interviewer: ctx.seat.panelId ? ctx.person.name || ctx.person.email : need(args, "interviewer"),
+        // An interviewer writes only their own card, under their own name; anyone else leaving it out means their own too.
+        interviewer: ctx.seat.panelId || !s(args, "interviewer") ? ctx.person.name || ctx.person.email : s(args, "interviewer")!,
         recommendation: need(args, "recommendation"),
         ratings: args.ratings,
         summary: s(args, "summary"),
         writtenBy: "mcp",
+        // Their own card counts toward the panel's debrief; one recorded for someone else doesn't.
+        memberId: ctx.seat.panelId || !s(args, "interviewer") || sameName(s(args, "interviewer")!, ctx.person) ? ctx.person.id : undefined,
       });
       return { id: c.id, interviewId: c.interviewId, recommendation: c.recommendation };
+    },
+  },
+  {
+    name: "debrief",
+    title: "Debrief an applicant's interviews",
+    description:
+      "The panel's verdicts on one applicant side by side, once everyone has filed: each round's recommendations and summaries, and a grid of every rated criterion by interviewer. " +
+      "On an interview with a panel (teammates on it, or scorecard links handed out), verdicts stay hidden from everyone until the whole panel has filed, so nobody's call leans on anyone else's; until then this returns who has filed and who it's waiting on. " +
+      "Reach for it for 'how did Ana's interviews go', 'are we ready to decide on her', or 'debrief'. Lead with where the panel agrees and where it splits, and read any strong no in full. " +
+      "With call (HIRE or NO_HIRE) and reason it records the team's decision, in their words, on the application; refused while anyone is still filing. Only when the person says what the call is. It moves nothing: the stage and the offer stay their next step.",
+    inputSchema: object(
+      {
+        application_id: str("The application's id."),
+        call: oneOf(DEBRIEF_CALLS, "Record the team's call: HIRE or NO_HIRE. Only when the person makes it."),
+        reason: str("Why, in the team's words. Required with call."),
+      },
+      ["application_id"],
+    ),
+    annotations: SET,
+    handler: async (args, ctx) => {
+      const call = s(args, "call");
+      return interviews.debrief(ctx.userId, need(args, "application_id"), ctx.person.id, call ? { call, reason: s(args, "reason") ?? "", by: ctx.person.name || ctx.person.email } : undefined);
     },
   },
   {
@@ -979,6 +1168,7 @@ export const TOOLS: McpTool[] = [
       "With offer_id and status it changes only that version's status: EXTENDED once it has gone to them, then ACCEPTED, DECLINED or WITHDRAWN. " +
       "Only the terms the person gave you; never fill a gap with a plausible number. Returns pay formatted and which terms changed from the last version. " +
       "It sends nothing: to write the offer email, prep_message with kind OFFER, which reads the latest version. It doesn't move the stage. " +
+      "warnings says when the pay is over (or under) the band set on the job; read it to the person before the offer goes out. When the owner has approvals on and you're connected as a teammate, EXTENDED waits for the owner's sign-off (pendingApproval). " +
       "Each version has link, the applicant's own page where they read the terms and accept (typing their name) or decline. The page shows the terms only once the version is EXTENDED, and only the latest version can be answered; their answer shows as the status, with answeredBy applicant.",
     inputSchema: object({
       application_id: str("The application, to save a new version."),
@@ -997,8 +1187,8 @@ export const TOOLS: McpTool[] = [
     handler: async (args, ctx) => {
       const offerId = s(args, "offer_id");
       if (offerId) {
-        const o = await interviews.setOfferStatus(ctx.userId, offerId, need(args, "status"));
-        return { id: o.id, version: o.version, status: o.status };
+        const o = await interviews.setOfferStatus(ctx.userId, offerId, need(args, "status"), actorOf(ctx));
+        return { id: o.id, version: o.version, status: o.status, ...waiting("OFFER", o.pendingApproval) };
       }
       const { userId: _u, ...o } = await interviews.recordOffer(ctx.userId, need(args, "application_id"), {
         title: s(args, "title"),
@@ -1010,10 +1200,30 @@ export const TOOLS: McpTool[] = [
         terms: s(args, "terms"),
         respondBy: s(args, "respond_by"),
         status: s(args, "status"),
-      });
-      const { token, ...rest } = o;
-      return { ...rest, link: token ? `${ctx.baseUrl}${interviews.offerPath(token)}` : null };
+      }, actorOf(ctx));
+      const { token, pendingApproval, ...rest } = o;
+      return { ...rest, ...waiting("OFFER", pendingApproval), link: token ? `${ctx.baseUrl}${interviews.offerPath(token)}` : null };
     },
+  },
+  {
+    name: "record_check_in",
+    title: "Record a 30, 60 or 90-day check-in",
+    description:
+      "How a hire is going, 30, 60 or 90 days after they started (the accepted offer's start date, or when they were moved to HIRED): STAYING, AT_RISK or LEFT, and a note in the person's words. " +
+      "The daily brief lists check-ins that are due; get_application shows a hire's three. Recording one feeds listing_report's retention, which shows which boards bring people who stay. " +
+      "Only from what the person tells you; never guess how a hire is doing. Recording the same day again replaces it. Only for applicants who are HIRED.",
+    inputSchema: object(
+      {
+        application_id: str("The hire's application id."),
+        day: num("30, 60 or 90."),
+        outcome: oneOf(checkins.CHECK_IN_OUTCOMES, "STAYING (going well), AT_RISK (a concern worth acting on) or LEFT."),
+        note: str("What the person said, briefly."),
+      },
+      ["application_id", "day", "outcome"],
+    ),
+    annotations: SET,
+    handler: async (args, ctx) =>
+      checkins.recordCheckIn(ctx.userId, need(args, "application_id"), { day: n(args, "day") ?? 0, outcome: need(args, "outcome"), note: s(args, "note") }),
   },
   {
     name: "move_stage",
@@ -1136,6 +1346,7 @@ export const TOOLS: McpTool[] = [
       body: str("The whole message, plain text, as the applicant will read it. Replaces the draft's body when message_id is given."),
       status: oneOf(["DRAFT", "SENT"], "DRAFT (default) or SENT once it has actually gone out."),
       interview_id: str("The interview this message is about, from prep_message's interviews, when adding. Its calendar invite goes with it from the mailbox."),
+      channel: oneOf(["email", "whatsapp", "sms"], "email (default), or whatsapp or sms when the workspace has a Twilio account (set_text_messaging) and the applicant asked to be reached there or doesn't read email. Text messages have no subject, stay under 1,600 characters, and go to the phone on their record."),
     }),
     annotations: ADD,
     handler: async (args, ctx) => {
@@ -1151,6 +1362,7 @@ export const TOOLS: McpTool[] = [
             status,
             interviewId: s(args, "interview_id"),
             writtenBy: "mcp",
+            channel: s(args, "channel"),
           });
       const all = await messages.listMessages(ctx.userId, m.applicationId);
       const saved = all.find((x) => x.id === m.id)!;
@@ -1242,7 +1454,7 @@ export const TOOLS: McpTool[] = [
     description:
       "SENDS A REAL EMAIL to an applicant from the person's own connected mailbox, and it can't be recalled. " +
       "Call it ONLY after the person has seen this exact draft, subject and body, in this conversation and said send. Approval of a plan, a template or a different draft is not approval of this one; when sending to several applicants, show each draft (or one in full and the rest as a list) and get a yes for the batch first. " +
-      "It sends a draft saved with save_message, to the address on the applicant's record (there is no way to give another address), and marks it SENT. " +
+      "It sends a draft saved with save_message, to the address on the applicant's record (there is no way to give another address), and marks it SENT. A WhatsApp or SMS draft goes the same way through the workspace's Twilio account to the phone on their record, under the same rule: only after the person said send. " +
       "It refuses when no mailbox is connected (then send through the person's mail connector or their app, and mark it with save_message status SENT), when the draft was already sent, and past 150 sends in 24 hours. " +
       "If their mail server refuses, nothing is marked sent and the server's reason comes back: tell the person in plain words. " +
       "message_ids sends a batch the person approved (from draft_messages), up to 50: the daily limit is checked for the whole batch first, then each is sent; one that fails is reported and the rest still go. " +
@@ -1326,6 +1538,26 @@ export const TOOLS: McpTool[] = [
     },
   },
   {
+    name: "set_text_messaging",
+    title: "Connect WhatsApp and SMS (Twilio)",
+    description:
+      "The workspace's own Twilio account, so drafts can go to applicants by WhatsApp or SMS: for people who don't read email, which is common for OnlineJobs.ph applicants. Off until the owner connects one; Recruited signs up for nothing and pays for nothing. " +
+      "With no arguments it shows what's connected (never the token) and today's sends against the limit of 150. To connect: account_sid and auth_token from the Twilio console, and the sender numbers they set up there (whatsapp_from for an approved WhatsApp sender, sms_from for a Twilio number). It checks them with Twilio before saving. account_sid '' disconnects. " +
+      "Only the owner, and only with their own credentials: never suggest a provider plan or sign them up. WhatsApp allows free-form messages only within 24 hours of the applicant writing to that number; outside it Twilio refuses and the reason comes back. Receipts stay email.",
+    inputSchema: object({
+      account_sid: str("The Twilio account SID, starting AC. Empty string disconnects."),
+      auth_token: str("The account's auth token. Leave out to keep the saved one."),
+      whatsapp_from: str("The WhatsApp sender, international form, e.g. +14155550100. Empty string removes it."),
+      sms_from: str("The SMS sender number, international form. Empty string removes it."),
+    }),
+    annotations: SET,
+    handler: async (args, ctx) => {
+      const sid = s(args, "account_sid");
+      if (sid === undefined) return texting.textingStatus(ctx.userId);
+      return texting.setTexting(ctx.userId, { accountSid: sid, authToken: s(args, "auth_token"), whatsappFrom: s(args, "whatsapp_from"), smsFrom: s(args, "sms_from") });
+    },
+  },
+  {
     name: "set_brief_email",
     title: "Email me the daily brief",
     description:
@@ -1399,7 +1631,7 @@ export const TOOLS: McpTool[] = [
     name: "daily_brief",
     title: "Daily brief",
     description:
-      "Everything that needs the person today, in one read: replies from applicants (when the mailbox reads them), applicants who passed every must-have and are ready for the screening form (suggest drafting the invites; draft only when the person says yes), anyone who withdrew, who applied since yesterday (or since), tier proposals waiting for a decision, applicants in SCREEN who haven't answered their screening form, interviews in the next 48 hours (with how many follow-up questions are still unasked), interviews waiting for the applicant to pick a time, interviews with no scorecard, unsent drafts, references that came in, offers waiting on an answer, and how many applications the retention period deletes in the next 30 days. " +
+      "Everything that needs the person today, in one read: replies from applicants (when the mailbox reads them), applicants who passed every must-have and are ready for the screening form (suggest drafting the invites; draft only when the person says yes), anyone who withdrew, who applied since yesterday (or since), tier proposals waiting for a decision, applicants in SCREEN who haven't answered their screening form, interviews in the next 48 hours (with how many follow-up questions are still unasked), interviews waiting for the applicant to pick a time, interviews with no scorecard, unsent drafts, references that came in, offers waiting on an answer, requests waiting for the owner's sign-off, hires whose 30, 60 or 90-day check-in is due, and how many applications the retention period deletes in the next 30 days. " +
       "Reach for it for 'what's on today', 'catch me up', 'what needs me'. Lead with what needs a decision or is time-bound; skip empty sections; give times in the person's time zone. Read-only.",
     inputSchema: object({ since: str("Count new things from this moment, ISO 8601. Defaults to 24 hours ago.") }),
     annotations: READ,
@@ -1517,6 +1749,7 @@ export const TOOLS: McpTool[] = [
       "careers_slug sets the careers page's address, /careers/<slug>: a public page listing every open job that has a LIVE listing on the careers board, which is also the only kind of apply page search engines and Google for Jobs may index. Ask the person what they want it called; their company name in lowercase is the usual choice. Empty string takes the page down. " +
       "retention_months and privacy_email set what every apply form's privacy notice tells applicants: how long their data is kept after the role closes (default 12; 0 keeps it until someone deletes it) and where to write to see or delete it. Recruited enforces the period itself: once a day it deletes applications whose job closed longer ago than that, except hires, and the daily brief warns 30 days ahead. Ask the person for both rather than choosing; laws differ by country. " +
       "public_address is the address applicants reach this instance at, like https://hire.acme.com: every link Recruited hands out (apply, screening, status, booking, careers, receipts) starts with it. Set it when the person moves to their own domain or says links show the wrong address; only the instance's owner can. Empty string goes back to whatever address the request came in on. " +
+      "approvals turns the owner's sign-off on or off: while on, a teammate opening a job, extending an offer or adding a hiring-plan line asks the owner first. " +
       "Returns the careers page's full URL once a slug is set, the privacy settings, and the public address with a warning if applicants can't use it.",
     inputSchema: object({
       company_name: str("The company's name."),
@@ -1526,6 +1759,7 @@ export const TOOLS: McpTool[] = [
       retention_months: num("Months to keep an applicant's data after their role closes, 0 to 120. 0 keeps it until deleted."),
       privacy_email: str("The address applicants write to about their data, shown on every apply form. Empty string falls back to the connected mailbox's address, if any."),
       public_address: str("Where applicants reach this instance, e.g. 'https://hire.acme.com'. Empty string clears it. Owner only."),
+      approvals: bool("Owner sign-off: true makes a teammate's new job, offer and hiring-plan line wait for the owner's approval (decide_approval) before it opens, goes out or joins the plan. Only when the owner asks."),
     }),
     annotations: SET,
     handler: async (args, ctx) => {
@@ -1536,6 +1770,7 @@ export const TOOLS: McpTool[] = [
         careersSlug: s(args, "careers_slug"),
       });
       const p = await privacy.setRetention(ctx.userId, { months: n(args, "retention_months"), privacyEmail: s(args, "privacy_email") });
+      if (typeof args.approvals === "boolean") await approvals.setApprovals(ctx.userId, args.approvals);
       const addressGiven = s(args, "public_address");
       const address = addressGiven !== undefined ? await settings.setPublicAddress(ctx.person.id, addressGiven) : null;
       const current = address?.publicAddress ?? (await settings.publicAddress());
@@ -1550,6 +1785,7 @@ export const TOOLS: McpTool[] = [
         privacyEmail: p.privacyEmail,
         publicAddress: current,
         publicAddressWarning: settings.addressWarning(current),
+        approvals: await approvals.approvalsOn(ctx.userId),
       };
     },
   },

@@ -6,7 +6,9 @@ import { arrivalsByDay, formatPay, listJobs } from "@/lib/data/jobs";
 import { applicationCounts, mentionsFor, STAGES } from "@/lib/data/applications";
 import { listInterviews } from "@/lib/data/interviews";
 import { boardByKey } from "@/lib/boards";
-import { createJob, dismissChecklistAction, loadSampleAction } from "@/server/actions";
+import { createJob, decideApprovalAction, dismissChecklistAction, loadSampleAction, savePlanLineAction, setPlanLineStatusAction } from "@/server/actions";
+import { hiringPlan } from "@/lib/data/plan";
+import { listApprovals } from "@/lib/data/approvals";
 import { gettingStarted, teammateWelcome } from "@/lib/data/onboarding";
 import { WelcomeCard } from "@/components/welcome-card";
 import { isConnected } from "@/lib/data/connections";
@@ -48,6 +50,8 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     // Notes that @mention you: yours alone, so every seat that sees applicants gets them.
     mentionsFor(userId, user.id, { jobIds: seat.jobIds, now }),
   ]);
+  const [plan, waiting] = await Promise.all([full ? hiringPlan(userId) : [], owner ? listApprovals(userId, { status: "PENDING" }) : []]);
+  const planOpen = plan.filter((l) => l.state === "PLANNED");
   const today = [
     ...mentions.map((m) => ({
       icon: "note" as const,
@@ -114,10 +118,20 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         </section>
       )}
 
+      {waiting.length > 0 && <Approvals rows={waiting} />}
+
       <section className="space-y-3">
         <div className="flex items-center gap-3">
           <h2 className="h-section">Roles</h2>
           <div className="flex-1" />
+          {full && plan.length === 0 && (
+            <details className="relative">
+              <summary className="btn btn-quiet text-xs cursor-pointer">Plan a hire</summary>
+              <div className="card absolute right-0 z-30 mt-2 w-[min(420px,calc(100vw-32px))] p-4 shadow-[var(--rt-shadow-raised)]">
+                <PlanForm />
+              </div>
+            </details>
+          )}
           {full && (
           <details className="relative group" open={opening || undefined}>
             <summary className="btn text-xs cursor-pointer">New role</summary>
@@ -167,6 +181,16 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                   </select>
                 </fieldset>
                 <textarea className="field min-h-24" name="description" placeholder="Description (markdown). Claude can write this for you." />
+                {planOpen.length > 0 && (
+                  <select className="field" name="planLineId" defaultValue="" aria-label="From the hiring plan">
+                    <option value="">Not on the hiring plan</option>
+                    {planOpen.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        Plan: {l.title}{l.quarter ? ` (${l.quarter})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </ActionForm>
             </div>
           </details>
@@ -253,6 +277,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         )}
       </section>
 
+      {plan.length > 0 && <Plan lines={plan} />}
       {report && report.applied > 0 && <Report r={report} />}
       {recent.length > 0 && <Recent calls={recent} />}
     </div>
@@ -476,6 +501,142 @@ function Checklist({ steps, connected }: { steps: { key: keyof typeof STEP_COPY;
           );
         })}
       </ol>
+    </section>
+  );
+}
+
+type PlanLines = Awaited<ReturnType<typeof hiringPlan>>;
+type Waiting = Awaited<ReturnType<typeof listApprovals>>;
+
+const PLAN_STATE: Record<string, string> = {
+  PLANNED: "Planned",
+  OPEN: "Open",
+  FILLED: "Filled",
+  WAITING_FOR_APPROVAL: "Waiting for sign-off",
+  DECLINED: "Declined",
+  DROPPED: "Dropped",
+};
+
+/** The add-a-line form, shared by the empty state and the plan section. */
+function PlanForm() {
+  return (
+    <ActionForm action={savePlanLineAction} submit="Add to the plan">
+      <input className="field" name="title" placeholder="The hire, e.g. Second support VA" required aria-label="Hire" />
+      <div className="grid grid-cols-2 gap-2">
+        <input className="field" name="team" placeholder="Team" aria-label="Team" />
+        <input className="field" name="quarter" placeholder="Quarter, e.g. 2027 Q1" aria-label="Quarter" />
+      </div>
+      <div className="grid grid-cols-[1fr_76px_1fr] gap-2">
+        <input className="field" name="budget" inputMode="numeric" placeholder="Budget" aria-label="Budget" />
+        <input className="field uppercase" name="currency" defaultValue="USD" maxLength={3} aria-label="Currency" />
+        <select className="field" name="period" defaultValue="month" aria-label="Per">
+          <option value="hour">per hour</option>
+          <option value="month">per month</option>
+          <option value="year">per year</option>
+        </select>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <input className="field" name="headcount" inputMode="numeric" defaultValue="1" aria-label="How many" />
+        <input className="field" name="targetStart" type="date" aria-label="Target start" />
+      </div>
+      <textarea className="field min-h-16" name="notes" placeholder="Why this hire, in a line or two" aria-label="Notes" />
+    </ActionForm>
+  );
+}
+
+function Plan({ lines }: { lines: PlanLines }) {
+  return (
+    <section className="space-y-3" aria-labelledby="hiring-plan">
+      <div className="flex items-center gap-3">
+        <h2 id="hiring-plan" className="h-section">Hiring plan</h2>
+        <AskClaude prompt="How are we doing against the hiring plan?" compact />
+        <div className="flex-1" />
+        <details className="relative">
+          <summary className="btn btn-quiet text-xs cursor-pointer">Add a hire</summary>
+          <div className="card absolute right-0 z-30 mt-2 w-[min(420px,calc(100vw-32px))] p-4 shadow-[var(--rt-shadow-raised)]">
+            <PlanForm />
+          </div>
+        </details>
+      </div>
+      <ul className="card divide-y divide-rt-border overflow-hidden">
+        {lines.map((l) => (
+          <li key={l.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-[13px]">
+            <span className="flex-1 min-w-0">
+              <span className="block font-medium truncate">{l.title}</span>
+              <span className="block text-[12px] text-rt-muted truncate">
+                {[l.team, l.quarter, l.budget != null ? `${l.currency} ${l.budget.toLocaleString("en-US")} per ${l.period}` : "", `${l.hired} of ${l.headcount} hired`].filter(Boolean).join(" · ")}
+                {l.jobs.length > 0 && (
+                  <>
+                    {" · "}
+                    {l.jobs.map((j, i) => (
+                      <span key={j.id}>
+                        {i > 0 && ", "}
+                        <Link href={`/jobs/${j.id}`} className="underline underline-offset-2">
+                          {j.title}
+                        </Link>
+                      </span>
+                    ))}
+                  </>
+                )}
+                {l.approval?.status === "DECLINED" && l.approval.reason ? ` · Declined: ${l.approval.reason}` : ""}
+              </span>
+            </span>
+            <span className="chip">{PLAN_STATE[l.state] ?? l.state}</span>
+            {l.state !== "DROPPED" && l.state !== "FILLED" && (
+              <form action={setPlanLineStatusAction.bind(null, l.id, "DROPPED")}>
+                <button className="btn btn-quiet text-xs">Drop</button>
+              </form>
+            )}
+            {l.state === "DROPPED" && (
+              <form action={setPlanLineStatusAction.bind(null, l.id, "PLANNED")}>
+                <button className="btn btn-quiet text-xs">Bring back</button>
+              </form>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Requests from teammates while approvals are on. Only the owner sees these. */
+function Approvals({ rows }: { rows: Waiting }) {
+  return (
+    <section className="space-y-3" aria-labelledby="approvals">
+      <h2 id="approvals" className="h-section">Waiting for your sign-off</h2>
+      <ul className="card divide-y divide-rt-border overflow-hidden">
+        {rows.map((r) => {
+          const a = r.about as Record<string, unknown> | null;
+          const what =
+            r.kind === "JOB"
+              ? `Open ${a?.title ?? "a job"}`
+              : r.kind === "OFFER"
+                ? `Extend offer v${a?.version ?? ""} to ${a?.applicant ?? "an applicant"} for ${a?.job ?? ""}${a?.pay ? `, ${a.pay}` : ""}`
+                : `Add ${a?.title ?? "a hire"} to the plan${a?.budget ? `, ${a.budget}` : ""}`;
+          const href = r.kind === "JOB" && a?.jobId ? `/jobs/${a.jobId}` : r.kind === "OFFER" && a?.applicationId ? `/applications/${a.applicationId}` : null;
+          return (
+            <li key={r.id} className="px-4 py-3 space-y-2 text-[13px]">
+              <div>
+                <span className="font-medium">{href ? <Link href={href} className="underline underline-offset-2">{what}</Link> : what}</span>
+                <span className="block text-[12px] text-rt-muted">
+                  Asked by {r.requestedBy || "a teammate"} · <When date={r.requestedAt} />
+                </span>
+              </div>
+              <ActionForm action={decideApprovalAction.bind(null, r.id)} submit="Send">
+                <div className="flex flex-wrap gap-2 items-center">
+                  <label className="inline-flex items-center gap-1.5">
+                    <input type="radio" name="decision" value="approve" defaultChecked /> Approve
+                  </label>
+                  <label className="inline-flex items-center gap-1.5">
+                    <input type="radio" name="decision" value="decline" /> Decline
+                  </label>
+                  <input className="field flex-1 min-w-40" name="reason" placeholder="A reason, kept with it (optional)" aria-label="Reason" />
+                </div>
+              </ActionForm>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }

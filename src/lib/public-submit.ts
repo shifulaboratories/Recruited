@@ -63,6 +63,7 @@ export async function handlePublicSubmit(request: Request, route: Route, target:
     requestId: typeof raw.requestId === "string" && /^[A-Za-z0-9-]{8,64}$/.test(raw.requestId) ? raw.requestId : undefined,
     timeZone: validTimeZone(raw.timeZone) || undefined,
     ref: typeof raw.ref === "string" && /^[a-z0-9]{4,16}$/.test(raw.ref) ? raw.ref : undefined,
+    poolConsent: typeof raw.poolConsent === "boolean" ? raw.poolConsent : undefined,
   };
   try {
     const extra = await run(payload);

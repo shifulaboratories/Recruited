@@ -93,10 +93,13 @@ export async function prepMessage(userId: string, applicationId: string, kind: s
 
 export async function saveMessage(
   userId: string,
-  input: { applicationId: string; kind: string; subject?: string; body: string; status?: MessageStatus; interviewId?: string; writtenBy: "app" | "mcp" },
+  input: { applicationId: string; kind: string; subject?: string; body: string; status?: MessageStatus; interviewId?: string; writtenBy: "app" | "mcp"; channel?: string },
 ) {
   const a = await requireApplication(userId, input.applicationId);
   if (!input.body.trim()) throw new UserError("The message is empty.");
+  const channel = input.channel ?? "email";
+  if (!["email", "whatsapp", "sms"].includes(channel)) throw new UserError("channel is email, whatsapp or sms.");
+  if (channel !== "email" && input.body.length > 1600) throw new UserError("A WhatsApp or SMS message is at most 1,600 characters. Shorten it, or email it.");
   const status = input.status ?? "DRAFT";
   if (status === "RECEIVED") throw new UserError("Only the inbox files replies. Save a draft, or mark one sent.");
   const kind = checkKind(input.kind);
@@ -108,8 +111,9 @@ export async function saveMessage(
       kind,
       interviewId,
       status,
-      subject: (input.subject ?? "").trim(),
+      subject: channel === "email" ? (input.subject ?? "").trim() : "",
       body: input.body.trim(),
+      channel,
       writtenBy: input.writtenBy,
       sentAt: status === "SENT" ? new Date() : null,
     },

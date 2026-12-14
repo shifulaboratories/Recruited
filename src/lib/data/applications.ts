@@ -4,6 +4,7 @@ import { jobScope } from "@/lib/team";
 import { notFound, UserError } from "@/lib/data/errors";
 import { requireJob } from "@/lib/data/jobs";
 import { hireHandoff } from "@/lib/data/handoff";
+import { checkInsFor } from "@/lib/data/checkins";
 import { notify, notifyMoves } from "@/lib/data/notify";
 import { secret } from "@/lib/ids";
 import { styleLabel, timeOnAnswer } from "@/lib/provenance";
@@ -411,7 +412,7 @@ export async function listApplications(userId: string, opts: ApplicationListOpti
         candidate: { select: { name: true, email: true } },
         job: { select: { title: true, steps: true } },
         listing: { select: { board: true, variant: true } },
-        submissions: { select: { answers: { select: { origin: true, styleScore: true, value: true, telemetry: true } } } },
+        submissions: { select: { points: true, pointsMax: true, answers: { select: { origin: true, styleScore: true, value: true, telemetry: true } } } },
       },
     }),
   ]);
@@ -421,6 +422,7 @@ export async function listApplications(userId: string, opts: ApplicationListOpti
     total,
     nextCursor: more ? shown[shown.length - 1].id : null,
     applications: shown.map((a) => ({
+      points: sumPoints(a.submissions),
       id: a.id,
       jobId: a.jobId,
       job: a.job.title,
@@ -480,6 +482,13 @@ export async function listApplicationsCompact(userId: string, opts: ApplicationL
   };
 }
 
+/** Points across an application's forms, or null when none of its questions score. A starting rank, never a verdict. */
+export function sumPoints(subs: { points: number | null; pointsMax: number | null }[]) {
+  const scored = subs.filter((s) => s.points != null && s.pointsMax != null);
+  if (!scored.length) return null;
+  return { score: scored.reduce((n, s) => n + s.points!, 0), max: scored.reduce((n, s) => n + s.pointsMax!, 0) };
+}
+
 /**
  * One application whole: the candidate, where they came from, every form they
  * filled in with every answer and how it arrived, knockouts missed, and notes.
@@ -518,6 +527,7 @@ export async function getApplication(userId: string, applicationId: string, opts
     a.referredById ? db.user.findUnique({ where: { id: a.referredById }, select: { name: true, email: true } }) : null,
     a.stage === "HIRED" ? hireHandoff(userId, a.id) : null,
   ]);
+  const checkIns = a.stage === "HIRED" ? await checkInsFor(userId, a.id) : null;
   return {
     id: a.id,
     stage: a.stage,
@@ -540,6 +550,14 @@ export async function getApplication(userId: string, applicationId: string, opts
     referredBy: a.referredById ? (referrer ? referrer.name || referrer.email : "A former teammate") : null,
     /** Only once HIRED: what's left after the hire, worked out from the record (offer, start date, welcome, job closed, others told). */
     handoff,
+    /** Only once HIRED: the 30, 60 and 90-day check-ins, recorded or due. */
+    checkIns,
+    /** The talent-pool box on the apply form: true ticked, false left unticked, null never asked. */
+    poolConsent: a.poolConsent,
+    /** The debrief's call, once the team made it (debrief tool). */
+    debriefCall: a.debriefCall ? { call: a.debriefCall, reason: a.debriefReason, by: a.debriefBy, at: a.debriefAt } : null,
+    /** Points from the forms' points per answer: a starting rank from the rubric, never a verdict. */
+    points: sumPoints(a.submissions),
     candidate: { id: a.candidate.id, name: a.candidate.name, email: a.candidate.email, phone: a.candidate.phone, links: a.candidate.links, otherEmails: a.candidate.otherEmails },
     /** Things worth a closer look: answers word for word the same as another applicant's, and contact details shared with someone under another name. Observations, never a verdict. */
     signals,
@@ -561,6 +579,7 @@ export async function getApplication(userId: string, applicationId: string, opts
         durationMs: s.durationMs,
         recorded: s.recorded,
         failedKnockouts: s.failed,
+        points: s.points != null ? { score: s.points, max: s.pointsMax } : null,
         answers: s.answers.map((x) => ({
           questionId: x.questionId,
           question: x.label,
@@ -585,6 +604,8 @@ export async function getApplication(userId: string, applicationId: string, opts
       writtenBy: m.writtenBy,
       sentVia: m.sentVia,
       sendError: m.sendError,
+      /** email, whatsapp or sms. */
+      channel: m.channel,
       /** The interview it's about; sent from the mailbox, it carried the calendar invite. */
       interviewId: m.interviewId,
       createdAt: m.createdAt,
@@ -979,6 +1000,9 @@ export async function talentPool(userId: string, jobId: string, opts: { limit?: 
       withdrawnAt: null,
       job: { archivedAt: null },
       AND: [
+        // They unticked the talent-pool box on that application: not offered again.
+        // Spelled out because `not: false` in SQL also drops the NULLs (never asked).
+        { OR: [{ poolConsent: null }, { poolConsent: true }] },
         { OR: [{ stage: "REJECTED" }, { job: { status: "CLOSED" }, stage: { not: "HIRED" } }] },
         {
           OR: [
@@ -1002,6 +1026,7 @@ export async function talentPool(userId: string, jobId: string, opts: { limit?: 
       proposedTier: true,
       stage: true,
       createdAt: true,
+      poolConsent: true,
       job: { select: { title: true } },
       candidate: { select: { id: true, name: true, email: true } },
       stageChanges: { where: { to: { in: ["INTERVIEW", "OFFER"] } }, select: { to: true }, take: 2 },
@@ -1032,6 +1057,8 @@ export async function talentPool(userId: string, jobId: string, opts: { limit?: 
       tier: r.tier ?? r.proposedTier,
       tierDecided: r.tier !== null,
       reached: r.stageChanges.some((x) => x.to === "OFFER") ? "OFFER" : r.stageChanges.length ? "INTERVIEW" : r.stage,
+      /** yes: they ticked the box to be considered for later roles. not asked: added by hand, imported, or before the box; ask before reaching out. */
+      consent: r.poolConsent ? "yes" : "not asked",
     })),
   };
 }
