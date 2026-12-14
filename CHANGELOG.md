@@ -7,6 +7,9 @@ says so.
 
 ## Unreleased
 
+- Jobs: a two-week sparkline of who applied on each role's card, and the report and
+  Recent from Claude fold away and stay folded. Dates show the full date and time in your
+  time zone on hover, and every provenance mark explains itself on hover.
 - The bar for ticked applicants also sets a tier and archives, and a bulk move, tier or
   archive can be undone for a few seconds. Claude can do the same: `set_tier` takes
   `application_ids`, and a new `archive_applications` takes people out of every list
