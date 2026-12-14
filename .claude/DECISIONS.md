@@ -984,3 +984,12 @@ HIRED is the person's call, and it's what fires the hired webhook. Plain form po
 under the public rate limit; error codes, not text, travel in the redirect, so the page
 can't be made to show arbitrary words. No new tool: record_offer returns link, and
 prep_message's offer carries it with guidance to mark the version EXTENDED when it goes.
+
+## 2026-12-14 — Activity CSV and the careers job feed
+
+Recent from Claude gets a CSV download (/files/activity, owner and recruiter only, like the
+list), capped at the last 100; every cell is formula-defused because tool names and record
+titles come from applicants and assistants. The careers feed is Indeed's XML at
+/careers/<slug>/feed.xml: the format most aggregators accept, built from the same query as
+the careers page, so a job leaves the feed the moment it leaves the page. No new tool:
+update_company returns careersFeedUrl.

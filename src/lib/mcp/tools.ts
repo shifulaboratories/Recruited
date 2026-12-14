@@ -1443,6 +1443,8 @@ export const TOOLS: McpTool[] = [
         about: u.companyAbout,
         website: u.companyWebsite,
         careersUrl: u.careersSlug ? `${ctx.baseUrl}${careersPath(u.careersSlug)}` : null,
+        /** The same jobs as a job feed (Indeed's XML format), for a board or aggregator that takes one. */
+        careersFeedUrl: u.careersSlug ? `${ctx.baseUrl}${careersPath(u.careersSlug)}/feed.xml` : null,
         retentionMonths: p.retentionMonths,
         privacyEmail: p.privacyEmail,
         publicAddress: current,

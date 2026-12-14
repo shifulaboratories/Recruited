@@ -78,6 +78,7 @@ const timelineData = await load("data/timeline.ts");
 const notifyData = await load("data/notify.ts");
 const briefMailData = await load("data/brief-mail.ts");
 const repliesData = await load("data/replies.ts");
+const activityData = await load("data/activity.ts");
 const messagesData = await load("data/messages.ts");
 const twoFactorData = await load("data/two-factor.ts");
 const totp = await load("totp.ts");
@@ -931,6 +932,9 @@ try {
     await call("update_listing", a, { listing_id: live.id, status: "LIVE" });
     const page = await publicData.publicCareers(`probe-${stamp}`);
     ok(page.jobs.length === 1 && page.jobs[0].title === "Careers Probe Role", `careers lists ${JSON.stringify(page.jobs.map((j) => j.title))}`);
+    const feed = await publicData.careersFeed(`probe-${stamp}`);
+    ok(feed.jobs.length === 1 && feed.jobs[0].body === "Do the work." && feed.jobs[0].applyPath.startsWith("/apply/"), `the job feed: ${JSON.stringify(feed.jobs)}`);
+    ok((await publicData.careersFeed("no-such-careers-page")) === null, "a feed for a careers page that doesn't exist");
     ok((await publicData.publicListing(live.applyUrl.split("/").pop())).indexable === true, "the live careers listing isn't indexable");
     ok((await publicData.publicListing(slug)).indexable === false, "an onlinejobs_ph apply link is indexable");
     await jobsData.archiveJob(a.id, open.id);
@@ -1377,6 +1381,16 @@ try {
     ok(prep.offer.link === v2.link, "prep_message doesn't give the latest version's link");
     await refuses(call("prep_message", b, { application_id: oid, kind: "OFFER" }));
     ok((await publicData.publicOffer("nope")) === null, "a made-up token found an offer");
+  });
+
+  await check("Recent from Claude downloads as CSV, with formulas defused, and only the workspace's own", async () => {
+    await db.toolCall.create({ data: { userId: a.id, personId: a.id, tool: "add_note", ok: true } });
+    await db.toolCall.create({ data: { userId: b.id, personId: b.id, tool: "add_note", ok: true } });
+    const csv = await activityData.toolCallsCsv(a.id, new Map([["add_note", "=HYPERLINK(1)"]]));
+    const lines = csv.trim().split("\r\n");
+    ok(lines[0].startsWith('"When (UTC)"') && lines.length >= 2, "the CSV has no header or rows");
+    ok(csv.includes(`"'=HYPERLINK(1)"`), "a cell starting with = wasn't defused");
+    ok(!csv.includes("Probe b"), "B's activity is in A's CSV");
   });
 
   await check("the owner changes a role, withdraws an invite and removes a teammate, whose connection then stops", async () => {

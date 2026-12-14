@@ -283,7 +283,14 @@ function Recent({ calls }: { calls: Calls }) {
       <Collapsible
         id="recent"
         title={<h2 id="recent-from-claude" className="h-section">Recent from Claude</h2>}
-        aside={<span className="text-[12px] text-rt-faint">The last changes made through a connected assistant, by anyone on the team.</span>}
+        aside={
+          <span className="text-[12px] text-rt-faint">
+            The last changes made through a connected assistant, by anyone on the team.{" "}
+            <a className="link" href="/files/activity" download>
+              Download all as CSV
+            </a>
+          </span>
+        }
       >
       <ul className="card divide-y divide-rt-border overflow-hidden text-[12.5px]">
         {calls.map((c) => {

@@ -7,6 +7,9 @@ says so.
 
 ## Unreleased
 
+- A job feed: your careers page at `/feed.xml`, in Indeed's XML format, for boards and
+  aggregators that read one. Settings shows the address.
+- Recent from Claude downloads as a CSV of the last 100 changes.
 - An offer page for the applicant. Each offer version has a link where they read the
   terms (once it's extended) and accept by typing their name, or decline. The answer
   shows on their page and in the brief; hiring them stays your step.

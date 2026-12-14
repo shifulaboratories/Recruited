@@ -253,6 +253,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                   <a className="text-rt-primary underline" href={`/careers/${user.careersSlug}`} target="_blank" rel="noreferrer">
                     Open your careers page
                   </a>
+                  <span className="text-rt-faint">
+                    {" "}
+                    · Job feed for boards that take one: <code className="text-[11.5px]">{origin}/careers/{user.careersSlug}/feed.xml</code>
+                  </span>
                 </p>
               )}
             </ActionForm>
