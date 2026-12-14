@@ -258,3 +258,46 @@ export function styleLabel(score: number): string {
   if (score >= 0.2) return "Some signs of AI writing";
   return "No signs of AI writing";
 }
+
+// ---------------------------------------------------------------------------
+// Time on an answer
+// ---------------------------------------------------------------------------
+
+export type TimeOnAnswer = {
+  /** Time the answer box had focus. */
+  inFieldMs: number;
+  /** Of that, time spent typing (gaps under two seconds between keys). */
+  typingMs: number;
+  /** Times they left the page while this was the box they were in, and for how long. */
+  awayCount: number;
+  awayMs: number;
+  /** One sentence a reviewer can read beside the answer. */
+  summary: string;
+};
+
+function duration(ms: number) {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} second${s === 1 ? "" : "s"}`;
+  const m = Math.round(s / 60);
+  if (m < 90) return `${m} minute${m === 1 ? "" : "s"}`;
+  const h = Math.round((m / 60) * 10) / 10;
+  return `${h} hours`;
+}
+
+/**
+ * How long someone spent in one answer box, from the recorder's counts. For a
+ * work sample this is the number a reviewer wants beside the answer: a
+ * thousand-word deliverable written in four minutes reads differently from
+ * one written in forty. It is time in the box only; reading the brief, or
+ * drafting somewhere else, doesn't show here, so it is never a verdict.
+ * Null when nothing was recorded.
+ */
+export function timeOnAnswer(raw: unknown): TimeOnAnswer | null {
+  const t = readTelemetry(raw);
+  if (!t.focusMs && !t.typingMs) return null;
+  const parts = [`${duration(t.focusMs)} in the answer box`];
+  if (t.typingMs >= 1000) parts[0] += `, ${duration(t.typingMs)} of it typing`;
+  let summary = `${parts[0]}.`;
+  if (t.awayCount > 0) summary += ` Left the page ${t.awayCount === 1 ? "once" : `${t.awayCount} times`} (${duration(t.awayMs)} away).`;
+  return { inFieldMs: t.focusMs, typingMs: t.typingMs, awayCount: t.awayCount, awayMs: t.awayMs, summary: summary[0].toUpperCase() + summary.slice(1) };
+}
