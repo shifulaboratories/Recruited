@@ -18,7 +18,7 @@ export default function AppError({ error, reset }: { error: Error & { digest?: s
       body={
         <>
           <p>Something failed on the server while it put this page together.</p>
-          <p>Try again in a moment. If it keeps happening, the instance owner can find it under Settings, Advanced, Health, with the reference below.</p>
+          <p>Try again in a moment. If it keeps happening, the instance owner can find it under Settings, Health, with the reference below.</p>
         </>
       }
       reference={error.digest}
