@@ -213,3 +213,26 @@ export function AskClaude({ prompt, connected = true, compact = false }: { promp
     </div>
   );
 }
+
+const FULL: Intl.DateTimeFormatOptions = { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" };
+
+/**
+ * A short date ("Dec 14", or "Dec 14, 3:05 PM" with time) with the full date
+ * and time on hover, both in the viewer's own time zone. The server renders a
+ * UTC guess and the browser corrects it after load.
+ */
+export function When({ date, time = false }: { date: Date | string; time?: boolean }) {
+  const iso = typeof date === "string" ? date : date.toISOString();
+  const fmt = (tz?: string) => {
+    const d = new Date(iso);
+    const short = d.toLocaleString("en-US", { month: "short", day: "numeric", ...(time ? { hour: "numeric", minute: "2-digit" } : {}), ...(tz ? { timeZone: tz } : {}) });
+    return { short, full: d.toLocaleString("en-US", { ...FULL, ...(tz ? { timeZone: tz } : {}) }) };
+  };
+  const [text, setText] = useState(() => fmt("UTC"));
+  useEffect(() => setText(fmt()), [iso, time]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <time dateTime={iso} title={text.full} className="underline decoration-dotted decoration-rt-border underline-offset-2">
+      {text.short}
+    </time>
+  );
+}

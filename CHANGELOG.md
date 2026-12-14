@@ -11,6 +11,15 @@ says so.
   tier decision, message, note, interview, scorecard, offer and reference, in one list,
   newest first. Ask Claude "what's happened with Ana" and `get_application` with
   `timeline` gives it the same list. A hiring manager's leaves out messages and offers.
+- Jobs: a two-week sparkline of who applied on each role's card, and the report and
+  Recent from Claude fold away and stay folded. Dates show the full date and time in your
+  time zone on hover, and every provenance mark explains itself on hover.
+- The bar for ticked applicants also sets a tier and archives, and a bulk move, tier or
+  archive can be undone for a few seconds. Claude can do the same: `set_tier` takes
+  `application_ids`, and a new `archive_applications` takes people out of every list
+  without deleting them, or brings them back.
+- On an applicant's page, 1, 2 and 3 set the tier, S goes to the stage, N to a new
+  note, and ? lists the keys.
 - Interview invites carry a calendar file when they're sent from your mailbox, so the
   applicant's mail app offers to add the time. When an applicant picks a time on their
   booking link they get a confirmation with the same invite (while receipts are on),
