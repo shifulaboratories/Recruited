@@ -228,3 +228,35 @@ export async function reaches(seat: Seat, ids: Parameters<typeof reach>[1]) {
     throw e;
   }
 }
+
+/**
+ * A person's referral code, made the first time it's asked for. Their apply
+ * links carry it as ?ref=<code>, and applications that came by it record who
+ * referred them. Not a secret: it names nobody and opens nothing. Takes the
+ * workspace first; the person must be its owner or one of its teammates.
+ */
+export async function referralCode(userId: string, personId: string) {
+  if (personId !== userId && !(await db.membership.findFirst({ where: { workspaceId: userId, userId: personId }, select: { id: true } })))
+    throw new UserError("That person isn't on this workspace's team.");
+  const u = await db.user.findUniqueOrThrow({ where: { id: personId }, select: { refCode: true } });
+  if (u.refCode) return u.refCode;
+  for (let i = 0; i < 5; i++) {
+    const code = Array.from(randomBytes(8), (b) => "abcdefghjkmnpqrstuvwxyz23456789"[b % 31]).join("");
+    try {
+      const n = await db.user.updateMany({ where: { id: personId, refCode: null }, data: { refCode: code } });
+      if (n.count) return code;
+      return (await db.user.findUniqueOrThrow({ where: { id: personId }, select: { refCode: true } })).refCode!;
+    } catch (e) {
+      if ((e as { code?: string })?.code !== "P2002") throw e;
+    }
+  }
+  throw new Error("Couldn't make a referral code.");
+}
+
+/** Who on this workspace's team a ?ref= code names: their User id, or null for a code that isn't one of theirs. */
+export async function referrerFor(userId: string, code: string | undefined) {
+  if (!code || !/^[a-z0-9]{4,16}$/.test(code)) return null;
+  const u = await db.user.findUnique({ where: { refCode: code }, select: { id: true, membership: { select: { workspaceId: true } } } });
+  if (!u) return null;
+  return u.id === userId || u.membership?.workspaceId === userId ? u.id : null;
+}

@@ -13,7 +13,7 @@ import {
   renderPlaceholders,
   renderReceipt,
 } from "@/lib/messages";
-import { interviewIcs, readableTime } from "@/lib/ics";
+import { interviewIcs, nextMorning, readableTime } from "@/lib/ics";
 import { statusPath } from "@/lib/applicant-status";
 import { publicAddress } from "@/lib/data/settings";
 
@@ -57,6 +57,8 @@ function view(m: Awaited<ReturnType<typeof db.mailbox.findUnique>>, sentLast24h:
     receipt: { on: m.receiptOn, subject: m.receiptSubject, body: m.receiptBody },
     /** A reminder to each applicant the day before an interview with a time. Off until turned on. */
     remindersOn: m.reminderOn,
+    /** Replies read from the inbox over IMAP: off when host is empty. */
+    replies: { on: !!m.imapHost, host: m.imapHost, port: m.imapPort, checkedAt: m.imapCheckedAt, error: m.imapError },
     ...base,
   };
 }
@@ -201,11 +203,60 @@ export async function sendMessage(userId: string, messageId: string) {
   const m = await db.message.findFirst({ where: { id: messageId, userId, application: { archivedAt: null, job: { archivedAt: null } } } });
   if (!m) notFound("message");
   if (m.status === "SENT") throw new UserError("That message was already sent.");
+  if (m.status === "RECEIVED") throw new UserError("That's a reply from the applicant, not something to send.");
   if (!m.body.trim()) throw new UserError("The message is empty.");
   const mailbox = await db.mailbox.findUnique({ where: { userId } });
   if (!mailbox) throw new UserError("No mailbox is connected, so nothing can be sent from here. Connect one in Settings, or send from your own email and mark the message sent.");
   if ((await sentLast24h(userId)) >= DAILY_LIMIT) throw new UserError(`That's ${DAILY_LIMIT} sent in the last 24 hours, the most this workspace sends in a day. The draft is kept; send it later.`);
   return deliver(userId, mailbox, m.id);
+}
+
+/**
+ * Send a draft later, from the mailbox, at a time the person chose: "morning"
+ * is 9:00 where the applicant is (from their browser when they applied or
+ * booked; UTC when unknown). Like sendMessage, only after they saw the draft
+ * and said send. null takes it off the schedule. The loop sends it within
+ * fifteen minutes of the time; editing the draft keeps the time.
+ */
+export async function scheduleSend(userId: string, messageId: string, when: Date | "morning" | null, now = new Date()) {
+  const m = await db.message.findFirst({
+    where: { id: messageId, userId, application: { archivedAt: null, job: { archivedAt: null } } },
+    select: { id: true, status: true, body: true, application: { select: { candidate: { select: { timeZone: true } } } } },
+  });
+  if (!m) notFound("message");
+  if (m.status !== "DRAFT") throw new UserError("Only a draft can be scheduled.");
+  if (when === null) return db.message.update({ where: { id: m.id }, data: { sendAt: null } });
+  if (!m.body.trim()) throw new UserError("The message is empty.");
+  if (!(await db.mailbox.findUnique({ where: { userId }, select: { id: true } })))
+    throw new UserError("No mailbox is connected, so nothing can be sent later from here. Connect one in Settings first.");
+  const at = when === "morning" ? nextMorning(m.application.candidate.timeZone, now) : when;
+  if (Number.isNaN(at.getTime())) throw new UserError("send_at isn't a time. Use ISO 8601 with an offset, e.g. 2026-12-15T09:00:00-05:00.");
+  if (at.getTime() < now.getTime() + 60_000) throw new UserError("That time has passed. To send now, leave send_at out.");
+  if (at.getTime() > now.getTime() + 30 * 86_400_000) throw new UserError("Schedule at most 30 days ahead.");
+  return db.message.update({ where: { id: m.id }, data: { sendAt: at, sendError: "" } });
+}
+
+/** The loop's job: drafts whose time came. Each is claimed before it goes, so two replicas can't both send. Never throws. */
+export async function sendScheduled(now = new Date()) {
+  let sent = 0;
+  try {
+    const due = await db.message.findMany({ where: { status: "DRAFT", sendAt: { lte: now } }, select: { id: true, userId: true, sendAt: true }, take: 200, orderBy: { sendAt: "asc" } });
+    for (const d of due) {
+      const won = await db.message.updateMany({ where: { id: d.id, status: "DRAFT", sendAt: d.sendAt }, data: { sendAt: null } });
+      if (!won.count) continue;
+      try {
+        await sendMessage(d.userId, d.id);
+        sent++;
+      } catch (e) {
+        // The draft stays, with the reason, for the person to see.
+        const reason = e instanceof Error ? e.message : String(e);
+        await db.message.updateMany({ where: { id: d.id, status: "DRAFT" }, data: { sendError: `Scheduled send didn't go: ${reason}`.slice(0, 500) } });
+      }
+    }
+  } catch (e) {
+    await recordError("send-later", e);
+  }
+  return { sent };
 }
 
 /**
@@ -228,6 +279,7 @@ export async function sendMany(userId: string, messageIds: string[]) {
     try {
       const m = await db.message.findFirst({ where: { id, userId }, select: { status: true, body: true } });
       if (m?.status === "SENT") throw new UserError("Already sent.");
+      if (m?.status === "RECEIVED") throw new UserError("That's a reply from the applicant, not something to send.");
       if (!m?.body.trim()) throw new UserError("The message is empty.");
       await deliver(userId, mailbox, id);
       results.push({ id, sent: true });

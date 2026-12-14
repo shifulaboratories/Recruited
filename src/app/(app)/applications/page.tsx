@@ -6,10 +6,13 @@ import { listApplications } from "@/lib/data/applications";
 import { boardByKey } from "@/lib/boards";
 import { ProvenanceBar, QualifiedChip, STAGE_LABEL, StageChip, TierChip, tierTone } from "@/components/provenance";
 import { Avatar, Empty, Icon, PageHeader } from "@/components/ui";
+import { BlindToggle } from "@/components/blind-toggle";
+import { isBlind, maskedName } from "@/lib/blind";
 import { BulkBar } from "@/components/bulk-bar";
 import { getMailbox } from "@/lib/data/mailbox";
 import { listTemplates } from "@/lib/data/templates";
 import { seesEverything } from "@/lib/team";
+import { UserError } from "@/lib/data/errors";
 import { listJobs } from "@/lib/data/jobs";
 import { listViews, readFilters } from "@/lib/data/views";
 import { ApplicantFilters, SavedViews } from "@/components/applicant-filters";
@@ -23,23 +26,37 @@ function sourceLabel(source: string) {
   return b ? `${b.name}${variant ? ` · ${variant}` : ""}` : source;
 }
 
+/** Rows a page; past that, Next page walks on with the last row as the cursor. */
+const PAGE = 200;
+
 export default async function ApplicationsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const { filters: f, query, options } = readFilters(await searchParams);
+  const params = await searchParams;
+  const { filters: f, query, options } = readFilters(params);
+  // after: the last applicant of the page before; from: how many came before this page, for the count.
+  const after = (params.after ?? "").slice(0, 40) || undefined;
+  const from = after ? Math.max(0, Math.floor(Number(params.from) || 0)) : 0;
   const q = f.q;
   const { person, seat, userId } = await requireSeat();
   const connected = await isConnected(person.id);
   if (seat.panelId) redirect("/interviews");
-  const [{ applications, total }, jobs, views] = await Promise.all([
-    listApplications(userId, { ...options, limit: 200, jobIds: seat.jobIds }),
+  const [{ applications, total, nextCursor }, jobs, views] = await Promise.all([
+    // A stale or foreign cursor starts the list again rather than failing the page.
+    listApplications(userId, { ...options, limit: PAGE, jobIds: seat.jobIds, cursor: after }).catch((e) => {
+      if (after && e instanceof UserError) return listApplications(userId, { ...options, limit: PAGE, jobIds: seat.jobIds });
+      throw e;
+    }),
     listJobs(userId, { jobIds: seat.jobIds }),
     listViews(person.id),
   ]);
   const full = seesEverything(seat.role);
+  const blind = await isBlind();
+  // Blind review shows a stand-in for each name; nothing else in a row names them.
+  const rows = blind ? applications.map((a) => ({ ...a, candidate: maskedName(a.id) })) : applications;
   const canSend = full && !!(await getMailbox(userId)).connected;
   const templates = full ? (await listTemplates(userId)).map(({ id, name, kind, subject, body }) => ({ id, name, kind, subject, body })) : [];
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow={`Applicants · ${total}`} title="Everyone who applied" sub="Across every role, A tier first. Proposed tiers are striped until you decide." />
+      <PageHeader eyebrow={`Applicants · ${total}`} title="Everyone who applied" sub="Across every role, A tier first. Proposed tiers are striped until you decide." actions={<BlindToggle on={blind} />} />
       <div className="space-y-3">
         <ApplicantFilters key={query} filters={f} jobs={jobs.map((j) => ({ id: j.id, title: j.title }))} query={query} />
         <SavedViews views={views} query={query} />
@@ -47,12 +64,18 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
       {applications.length === 0 && query ? (
         <p className="text-rt-muted text-[13.5px]">{q ? `Nobody matches "${q}" with these filters.` : "Nobody matches these filters."}</p>
       ) : applications.length === 0 ? (
-        <Empty icon="people" title="Nobody yet" ask="Import the applicants from this LinkedIn export." connected={connected} />
+        <Empty
+          icon="people"
+          title="Nobody yet"
+          ask="Import the applicants from this LinkedIn export."
+          connected={connected}
+          action={full ? (jobs[0] ? { href: `/jobs/${jobs[0].id}?add=1#add`, label: `Add someone to ${jobs[0].title} by hand` } : { href: "/jobs?new=1", label: "Open your first role" }) : undefined}
+        />
       ) : (
         <>
-        <BulkBar canMessage={full} canSend={canSend} templates={templates} />
+        <BulkBar canMessage={full} canSend={canSend} templates={templates} canArchive={full} />
         <ul className="card divide-y divide-rt-border overflow-hidden">
-          {applications.map((a, i) => (
+          {rows.map((a, i) => (
             <li key={a.id} className="rise flex items-center" style={{ ["--i" as string]: Math.min(i, 12) }}>
               <label className="pl-4 py-3.5 self-stretch flex items-center cursor-pointer">
                 <input type="checkbox" data-bulk value={a.id} aria-label={`Tick ${a.candidate}`} />
@@ -83,6 +106,24 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
             </li>
           ))}
         </ul>
+        {(nextCursor || after) && (
+          <nav className="flex flex-wrap items-center gap-3 text-[13px]" aria-label="Pages of applicants">
+            <span className="text-rt-muted tabular">
+              {from + 1}–{from + applications.length} of {total}
+            </span>
+            <span className="flex-1" />
+            {after && (
+              <Link href={query ? `/applications?${query}` : "/applications"} className="btn btn-quiet">
+                Back to the top
+              </Link>
+            )}
+            {nextCursor && (
+              <Link href={`/applications?${new URLSearchParams([...new URLSearchParams(query), ["after", nextCursor], ["from", String(from + applications.length)]])}`} className="btn">
+                Next {Math.min(PAGE, total - from - applications.length)}
+              </Link>
+            )}
+          </nav>
+        )}
         </>
       )}
     </div>

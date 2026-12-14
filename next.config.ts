@@ -46,8 +46,11 @@ const nextConfig: NextConfig = {
   // Railway and `npm start` run the ordinary one.
   ...(process.env.STANDALONE ? { output: "standalone" as const } : {}),
   typescript: { ignoreBuildErrors: false },
-  serverExternalPackages: ["@prisma/client"],
+  serverExternalPackages: ["@prisma/client", "imapflow", "mailparser"],
   poweredByHeader: false,
+  // A fully prefetched page (the next applicant, for J) is reused for 30 seconds,
+  // not Next's default five minutes, so a teammate's change shows soon after.
+  experimental: { staleTimes: { static: 30 } },
   async headers() {
     return [
       { source: "/:path*", headers: [...common, { key: "Permissions-Policy", value: noDevices }] },

@@ -5,8 +5,9 @@ import { navCounts } from "@/lib/data/jobs";
 import { Lockup } from "@/components/brand";
 import { Nav } from "@/components/nav";
 import { Icon } from "@/components/ui";
+import { NavPending } from "@/components/nav-pending";
 import { claudeLink } from "@/lib/claude-link";
-import { QuickSwitcher, QuickSwitcherButton } from "@/components/quick-switcher";
+import { QuickSwitcher, QuickSwitcherButton, QuickSwitcherIcon } from "@/components/quick-switcher";
 import { ThemeToggle } from "@/components/theme";
 import { seesEverything } from "@/lib/team";
 import { SETTINGS_TABS, visibleSettingsTabs } from "@/lib/settings-tabs";
@@ -54,7 +55,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </button>
           </form>
         </div>
-        <form action={logout} className="ml-auto md:hidden">
+        <form action={logout} className="ml-auto md:hidden flex items-center gap-3">
+          <QuickSwitcherIcon />
+          <ThemeToggle />
           <button className="text-rt-faint hover:text-rt-foreground" title="Sign out" aria-label="Sign out">
             <Icon name="out" size={15} />
           </button>
@@ -67,7 +70,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         canCreate={seesEverything(seat.role)}
       />
       <main className="min-w-0 p-4 sm:p-6 md:p-10 md:pl-6">
-        <div className="mx-auto max-w-[1180px]">{children}</div>
+        <div className="mx-auto max-w-[1180px]">
+          <NavPending>{children}</NavPending>
+        </div>
       </main>
     </div>
   );

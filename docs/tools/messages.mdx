@@ -1,6 +1,6 @@
 ---
 title: "Messages"
-description: "6 tools. Everything sent to an applicant starts as a draft a person reads."
+description: "8 tools. Everything sent to an applicant starts as a draft a person reads."
 icon: "envelope"
 ---
 
@@ -70,18 +70,19 @@ Save wording the person wants to reuse for a kind of message: their rejection, t
 
 **Send a draft from the person's mailbox.** Deletes or overwrites. The owner and recruiters can call it.
 
-SENDS A REAL EMAIL to an applicant from the person's own connected mailbox, and it can't be recalled. Call it ONLY after the person has seen this exact draft, subject and body, in this conversation and said send. Approval of a plan, a template or a different draft is not approval of this one; when sending to several applicants, show each draft (or one in full and the rest as a list) and get a yes for the batch first. It sends a draft saved with save_message, to the address on the applicant's record (there is no way to give another address), and marks it SENT. It refuses when no mailbox is connected (then send through the person's mail connector or their app, and mark it with save_message status SENT), when the draft was already sent, and past 150 sends in 24 hours. If their mail server refuses, nothing is marked sent and the server's reason comes back: tell the person in plain words. message_ids sends a batch the person approved (from draft_messages), up to 50: the daily limit is checked for the whole batch first, then each is sent; one that fails is reported and the rest still go.
+SENDS A REAL EMAIL to an applicant from the person's own connected mailbox, and it can't be recalled. Call it ONLY after the person has seen this exact draft, subject and body, in this conversation and said send. Approval of a plan, a template or a different draft is not approval of this one; when sending to several applicants, show each draft (or one in full and the rest as a list) and get a yes for the batch first. It sends a draft saved with save_message, to the address on the applicant's record (there is no way to give another address), and marks it SENT. It refuses when no mailbox is connected (then send through the person's mail connector or their app, and mark it with save_message status SENT), when the draft was already sent, and past 150 sends in 24 hours. If their mail server refuses, nothing is marked sent and the server's reason comes back: tell the person in plain words. message_ids sends a batch the person approved (from draft_messages), up to 50: the daily limit is checked for the whole batch first, then each is sent; one that fails is reported and the rest still go. send_at sends message_id later instead, the same approval needed: 'morning' is 9:00 the next morning where the applicant is (their time zone comes from their browser; UTC when unknown), or an ISO 8601 time with an offset, up to 30 days ahead. It goes within a few minutes of that time; send_at '' takes it off the schedule. A draft that couldn't go at its time stays a draft with the reason.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `message_id` | string |  | The draft's id, from save_message. |
 | `message_ids` | array of string |  | Several drafts' ids, up to 50, instead of message_id. Only drafts the person saw and said send to. |
+| `send_at` | string |  | Send message_id later: 'morning' (9:00 their time) or an ISO 8601 time. '' cancels a scheduled send. |
 
 ### `set_mailbox`
 
 **Connect the mailbox Recruited sends from.** Saves; the same call twice changes nothing more. The owner can call it.
 
-The person's own email account, over SMTP, which is how Recruited sends: send_message for drafts they approve, and an automatic receipt to each person who applies through an apply link. Mail always goes from their address; the server never sends as itself. With no arguments it shows what's connected (never the password), today's sends against the daily limit of 150, and the receipt's wording. To connect: host, port, security, username, password and from_email. For Gmail that's smtp.gmail.com, 587, starttls, their address, and an app password from their Google account (Security, App passwords; it needs 2-step verification on); for Microsoft 365, smtp.office365.com, 587, starttls. Ask for every value; never guess a server or a password. A password typed into a conversation stays in its history, so offer Settings in the Recruited app as the place to type it; send it here only if they prefer. It signs in to the server before saving and saves nothing if that fails. disconnect: true removes the mailbox. receipt_on turns the automatic receipt on or off (it's on once a mailbox is connected); while it's on, an applicant who picks a time on a booking link also gets a confirmation with a calendar invite. reminders true emails each applicant the day before an interview that has a time, repeating the agreed time and place with the invite; it's off until the person asks for it, because it goes out without them pressing send. receipt_subject and receipt_body replace its wording and may use &#123;first_name&#125;, &#123;job&#125;, &#123;company&#125;, &#123;sender&#125; and &#123;status_link&#125; (the applicant's own status page); an empty string goes back to the built-in wording. A receipt says the application arrived. Don't let it promise a reply, a timeline or a decision unless the person wrote that promise themselves.
+The person's own email account, over SMTP, which is how Recruited sends: send_message for drafts they approve, and an automatic receipt to each person who applies through an apply link. Mail always goes from their address; the server never sends as itself. With no arguments it shows what's connected (never the password), today's sends against the daily limit of 150, and the receipt's wording. To connect: host, port, security, username, password and from_email. For Gmail that's smtp.gmail.com, 587, starttls, their address, and an app password from their Google account (Security, App passwords; it needs 2-step verification on); for Microsoft 365, smtp.office365.com, 587, starttls. Ask for every value; never guess a server or a password. A password typed into a conversation stays in its history, so offer Settings in the Recruited app as the place to type it; send it here only if they prefer. It signs in to the server before saving and saves nothing if that fails. disconnect: true removes the mailbox. receipt_on turns the automatic receipt on or off (it's on once a mailbox is connected); while it's on, an applicant who picks a time on a booking link also gets a confirmation with a calendar invite. imap_host turns on replies: every fifteen minutes Recruited reads the same account's inbox (read-only, same username and password) and files each email FROM an applicant under their application, quoted history cut; mail from anyone else is never stored. For Gmail that's imap.gmail.com, for Microsoft 365 outlook.office365.com. replies false stops it. reminders true emails each applicant the day before an interview that has a time, repeating the agreed time and place with the invite; it's off until the person asks for it, because it goes out without them pressing send. receipt_subject and receipt_body replace its wording and may use &#123;first_name&#125;, &#123;job&#125;, &#123;company&#125;, &#123;sender&#125; and &#123;status_link&#125; (the applicant's own status page); an empty string goes back to the built-in wording. A receipt says the application arrived. Don't let it promise a reply, a timeline or a decision unless the person wrote that promise themselves.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -97,3 +98,32 @@ The person's own email account, over SMTP, which is how Recruited sends: send_me
 | `receipt_subject` | string |  | The receipt's subject. Empty string for the built-in one. |
 | `receipt_body` | string |  | The receipt's text. Empty string for the built-in one. |
 | `reminders` | boolean |  | true to remind applicants the day before each interview with a time; false to stop. Only when the person asked for it. |
+| `imap_host` | string |  | To read applicants' replies: the account's IMAP server, e.g. imap.gmail.com or outlook.office365.com. |
+| `imap_port` | number |  | The IMAP port, usually 993. |
+| `replies` | boolean |  | false stops reading replies. To turn it on, give imap_host. |
+
+### `set_brief_email`
+
+**Email me the daily brief.** Saves; the same call twice changes nothing more. The owner, recruiters, hiring managers and interviewers can call it.
+
+The connected person's own daily email, sent to their own address from the workspace's mailbox, once a day at the hour they pick in their time zone. Anyone on the team can set their own; it never changes anyone else's. An owner or recruiter gets what daily_brief returns; a hiring manager or interviewer gets their interviews in the next two days and the ones still waiting for a scorecard. A day with nothing in it sends nothing, and it never goes to an applicant. With no arguments it shows the current setting. Ask for the hour and time zone rather than guessing; a time zone is an IANA name such as America/New_York or Asia/Manila. It needs a mailbox connected to the workspace (set_mailbox, the owner's).
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `on` | boolean |  | true to start the email, false to stop it. |
+| `hour` | number |  | The hour to send it, 0 to 23, in time_zone. Defaults to 8. |
+| `time_zone` | string |  | The person's IANA time zone, e.g. Europe/London. |
+
+### `set_webhooks`
+
+**Tell Slack or another system what happens.** Saves; the same call twice changes nothing more. The owner can call it.
+
+Post to a Slack channel (an incoming webhook URL from their Slack workspace) or send JSON to any https address when something happens in hiring. Events: applied (someone applies through an apply link), a_tier (someone is put in A tier, or Claude proposes A), stage (someone moves stage), hired, booked (an applicant picks an interview time). With no arguments it lists the hooks, their events and how the last delivery went. url adds one (events default to applied, a_tier and hired; a hooks.slack.com URL is sent as Slack text, anything else as signed JSON with an X-Recruited-Signature header). webhook_id with events replaces that hook's events; with remove true it deletes it; with test true it sends a test line now and says what the other end answered. What leaves is the applicant's name, the job, the stage or tier and a link into Recruited, never an email, phone, answer or note. Only https to a public address. Ask the person for the URL; never make one up.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `url` | string |  | To add a hook: the https URL, e.g. a Slack incoming webhook. |
+| `events` | array of one of `applied`, `a_tier`, `stage`, `hired`, `booked` |  | Which events it gets. |
+| `webhook_id` | string |  | An existing hook, to change, test or remove. |
+| `test` | boolean |  | true sends a test line to webhook_id now. |
+| `remove` | boolean |  | true deletes webhook_id. |

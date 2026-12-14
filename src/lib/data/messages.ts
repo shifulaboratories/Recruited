@@ -5,7 +5,7 @@ import { requireApplication, screeningPath } from "@/lib/data/applications";
 import { readQuestions } from "@/lib/forms";
 import { BULK_KINDS, BULK_LIMIT, KIND_GUIDANCE, MESSAGE_KINDS, mailtoLink, renderReceipt, unknownPlaceholders, type MessageKindName } from "@/lib/messages";
 import { formatOfferPay } from "@/lib/scorecards";
-import { bookingPath } from "@/lib/data/interviews";
+import { bookingPath, offerLink } from "@/lib/data/interviews";
 import { statusPath } from "@/lib/applicant-status";
 import { listTemplates, requireTemplate } from "@/lib/data/templates";
 
@@ -77,7 +77,12 @@ export async function prepMessage(userId: string, applicationId: string, kind: s
     })),
     /** The latest offer version: the only terms an offer message may state. Null when none is recorded. */
     offer: full.offers[0]
-      ? (({ userId: _u, applicationId: _a, ...o }) => ({ ...o, pay: formatOfferPay(o) }))(full.offers[0])
+      ? await (async ({ userId: _u, applicationId: _a, token: _t, ...o }) => ({
+          ...o,
+          pay: formatOfferPay(o),
+          /** Their page to read and accept it. It shows the terms once this version is EXTENDED. */
+          link: `${baseUrl}${await offerLink(userId, o.id)}`,
+        }))(full.offers[0])
       : null,
     kind: k,
     guidance: KIND_GUIDANCE[k],
@@ -93,6 +98,7 @@ export async function saveMessage(
   const a = await requireApplication(userId, input.applicationId);
   if (!input.body.trim()) throw new UserError("The message is empty.");
   const status = input.status ?? "DRAFT";
+  if (status === "RECEIVED") throw new UserError("Only the inbox files replies. Save a draft, or mark one sent.");
   const kind = checkKind(input.kind);
   const interviewId = await inviteFor(userId, a.id, kind, input.interviewId);
   return db.message.create({
@@ -221,6 +227,7 @@ async function requireMessage(userId: string, messageId: string) {
 /** Change a draft's words, or mark it sent. A sent message can't be edited: it is the record. */
 export async function updateMessage(userId: string, messageId: string, input: { subject?: string; body?: string; status?: MessageStatus }) {
   const m = await requireMessage(userId, messageId);
+  if (m.status === "RECEIVED" || input.status === "RECEIVED") throw new UserError("That's the applicant's reply, read from the inbox. It stays as they wrote it.");
   if (m.status === "SENT" && (input.subject !== undefined || input.body !== undefined))
     throw new UserError("That message was already sent, so it stays as it was. Save a new one instead.");
   if (m.status === "SENT" && input.status === "DRAFT") throw new UserError("That message was already sent; it can't go back to being a draft.");
@@ -238,7 +245,7 @@ export async function updateMessage(userId: string, messageId: string, input: { 
 /** Drafts can be thrown away; sent messages are the record and stay. */
 export async function deleteDraft(userId: string, messageId: string) {
   const m = await requireMessage(userId, messageId);
-  if (m.status === "SENT") throw new UserError("Sent messages stay in the record.");
+  if (m.status !== "DRAFT") throw new UserError("Sent messages and replies stay in the record.");
   await db.message.delete({ where: { id: m.id } });
 }
 

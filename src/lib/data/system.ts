@@ -1,4 +1,4 @@
-import { db } from "@/lib/db";
+import { db, SLOW_MS } from "@/lib/db";
 import { UserError } from "@/lib/data/errors";
 import { addressWarning, publicAddress, spamCheckStatus } from "@/lib/data/settings";
 
@@ -15,8 +15,9 @@ const KEEP = 1000;
  * Keep a caught server error for the owner to read later. Never throws: a
  * failure to log must not turn into a second failure for the person waiting.
  */
-export async function recordError(where: string, error: unknown) {
-  console.error(`[${where}]`, error);
+export async function recordError(where: string, error: unknown, opts: { quiet?: boolean } = {}) {
+  // quiet: Next has already printed it (a render error), so don't print it twice.
+  if (!opts.quiet) console.error(`[${where}]`, error);
   try {
     const message = (error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 500);
     await db.errorEvent.create({ data: { where: where.slice(0, 80), message } });
@@ -39,7 +40,7 @@ export async function instanceHealth(userId: string) {
     SELECT migration_name, finished_at FROM "_prisma_migrations" ORDER BY started_at DESC LIMIT 1`;
   const week = new Date(Date.now() - 7 * 86400_000);
   const { lastRuns } = await import("@/lib/data/scheduled");
-  const [users, jobs, applications, errorsThisWeek, recentErrors, spam, address, loop, alerted] = await Promise.all([
+  const [users, jobs, applications, errorsThisWeek, recentErrors, spam, address, loop, alerted, slowThisWeek, slowest] = await Promise.all([
     db.user.count(),
     db.job.count({ where: { archivedAt: null } }),
     db.application.count({ where: { archivedAt: null, job: { archivedAt: null } } }),
@@ -49,6 +50,8 @@ export async function instanceHealth(userId: string) {
     publicAddress(),
     lastRuns(),
     lastErrorAlert(),
+    db.slowQuery.count({ where: { createdAt: { gte: week } } }),
+    db.slowQuery.findMany({ where: { createdAt: { gte: week } }, orderBy: { ms: "desc" }, take: 10, select: { ms: true, query: true, createdAt: true } }),
   ]);
   return {
     database: { ok: true, roundTripMs: dbMs, latestMigration: migrations[0]?.migration_name ?? null, migrationFinished: !!migrations[0]?.finished_at },
@@ -57,6 +60,7 @@ export async function instanceHealth(userId: string) {
     publicAddress: { address, warning: address ? addressWarning(address) : "Not set: links use whatever address each request came in on." },
     errors: { lastSevenDays: errorsThisWeek, recent: recentErrors, alertAt: `${ALERT_AT} in an hour, mailed to the owner at most once a day`, lastAlertSent: alerted },
     backgroundJobs: loop,
+    slowQueries: { thresholdMs: SLOW_MS, lastSevenDays: slowThisWeek, slowest: slowest.map((q) => ({ ms: q.ms, query: q.query.slice(0, 240), at: q.createdAt })) },
   };
 }
 

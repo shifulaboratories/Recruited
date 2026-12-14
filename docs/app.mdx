@@ -21,3 +21,113 @@ Applicants filters by role, stage, tier, must-haves and order, as well as by a n
 When the filters are worth keeping, **Save this view** names them, like "A tier, not yet screened", and the view sits above the list from then on. Views are yours: teammates each keep their own, and a view only ever shows what your role can see. The × on a view removes it.
 
 Applicants also remembers the last filters you used in this browser, so coming back to it picks up where you left off. **Clear** forgets them.
+
+The list shows 200 people at a time, A tier first. Past that, **Next** below the list carries on from the last one shown with the same filters, and **Back to the top** returns to the start. J and K walk the whole list, however long. A job's board shows its first 500 by tier and links to the rest on Applicants. An assistant pages the same way: `list_applications` returns `nextCursor` when there are more, and `compact` trims each row to who, which role, stage, tier and when.
+
+## Keys on an applicant's page
+
+| Key | Does |
+| --- | --- |
+| J and K | Next and previous applicant, in the list you came from |
+| 1, 2, 3 | Tier A, B or C; the same key again clears it |
+| S | Puts you on the stage menu |
+| N | Jumps to a new note |
+| ? | Shows these keys |
+
+Keys do nothing while you're typing in a box. A tier or a stage change from a key can be undone for a few seconds, like a click.
+
+## Acting on several at once
+
+Tick applicants on Applicants and a bar appears: move them to a stage, give them all a tier, archive them, or write one message to all of them. A move, a tier and an archive each offer **Undo** for a few seconds. Archiving takes someone out of every list without deleting anything; it's for duplicates, test entries and spam. To turn someone down, move them to Not this time instead, so the reports and their status page count it.
+
+## Small things on Jobs and an applicant's page
+
+- Each role's card on Jobs shows who applied each day for the last two weeks, a bar a day with today last.
+- The report and Recent from Claude fold to their headings with the arrow beside each, and stay folded in this browser.
+- Dates show short, like "Dec 14". Hover one for the full date and time in your own time zone.
+- On a phone, a role's pipeline is a list, one stage under the next, and each card's **Move to…** menu moves it. The header has Find and the light and dark switch.
+- An **Undo** stays while your pointer or keyboard focus is on it, and Esc dismisses it. A panel you open from a button, like the list of keys, gives focus back to that button when it closes.
+- Hover a provenance mark (typed, pasted, partly pasted, filled in without typing, likely AI) to read what it means. Every one is what the applicant's browser saw, never a verdict; [How provenance works](/provenance) has the detail.
+
+## Adding someone by hand
+
+When someone reaches you outside a listing, a referral by email or a person you met, open their role and use **Add someone by hand**, or the link in an empty pipeline. Paste their resume or profile text and the name, email, phone and links fill in from it; check them, then add. The pasted text is kept as a note if you tick the box. They start at Applied with "added by hand" as the source unless you give another. Claude does the same with `add_applicant`.
+
+## Snoozing someone
+
+When an applicant is waiting on something outside the process, like travel or a budget sign-off, snooze them from their page for a few days or weeks. They leave Today and the daily brief until then, and come back on their own. They stay in every list, on their stage and with their tier, and booked interviews still show. **Wake** brings them back early. Claude can do it for several at once with `snooze_applicants`: "hold Ben and Ada until the 20th".
+
+## Mentioning a teammate
+
+Write @ and a teammate's first name in a note, like "@Sam can you call her?", and the note shows on Sam's Today with a link to the applicant. Only people who can open that applicant can be mentioned, so an interviewer or a hiring manager on another role won't match. Notes added through Claude mention the same way, and Claude is told about any @name that matched nobody.
+
+## Comparing two or three
+
+Tick two or three applicants on Applicants and press **Compare** in the bar. They sit side by side: where each one stands, how their answers arrived, the interview panel's yes and no, then every question with their answers lined up beneath it. Each name opens that applicant.
+
+## Printing an applicant
+
+**Print packet** at the top of an applicant's page opens everything on one page: their details, every answer with how it arrived, the scorecards and the notes. Press **Print or save as PDF**, and pick Save as PDF in the print dialog for a file to send ahead of a debrief. It needs a sign-in, and it shows what the applicant's page shows you, nothing more.
+
+## Sending later
+
+A draft can wait for a better hour. **Send at 9am their time** on a draft in an applicant's messages schedules it for nine the next morning where the applicant is (their browser gives the time zone when they apply or book; without one it's 9:00 UTC). It still needs your connected mailbox, and it's still you pressing send: the draft just waits. **Don't send later** takes it off. Claude does the same with `send_message` and `send_at`, as "morning" or an exact time up to 30 days ahead. A scheduled draft that can't go at its time stays a draft with the reason.
+
+## Marking a listing posted
+
+When you've pasted a listing onto a board, **I posted it** on the job's page marks it live and keeps the board's address, so the listing card links to it. Claude does the same with `update_listing`.
+
+## When an applicant withdraws
+
+Each applicant's status page has **Withdraw my application**. It moves them to Rejected, cancels interviews still to come, and shows **Withdrew** on their page and in their history. The daily brief lists who withdrew, and webhooks that take stage moves hear about it. Nothing is sent to them; their status page says it's done.
+
+## Ready for screening
+
+When someone passes every must-have question on a job that has a screening form, the daily brief suggests them for screening until an invite is drafted. It's a suggestion: Claude drafts the invites when you say so, and nothing goes out until you send it.
+
+## The offer page
+
+Each offer version has its own page for the applicant, linked under the offer on their page and returned by `record_offer`. Claude puts the link in the offer email. The page shows the terms once you mark that version extended; a draft shows "not ready yet", and an older version's link says it was replaced. The applicant accepts by typing their full name, or declines. Their answer becomes the offer's status, marked as theirs, and shows on the applicant's page and in the daily brief. Accepting doesn't move them to Hired: that stays your step. Nothing is emailed when they answer.
+
+## The careers page as a job feed
+
+Your careers page has a feed at its address plus `/feed.xml`, in Indeed's XML format, which most job aggregators also read. It lists the same jobs as the page: every open job with a live careers listing, with its title, text, location, pay when you set it, and apply link. Settings, under Company, shows the address, and `update_company` returns it as `careersFeedUrl`. Give it to a board that asks for a feed; nothing is sent anywhere until a board fetches it.
+
+## Past applicants worth another look
+
+An open job's page lists people from your other jobs who did well there, tier A or B or reached an interview, weren't hired, and aren't in this job yet: the talent pool. Add to this job puts one in its pipeline with the source "talent pool" and sends nothing; invite them from their page when you're ready. Ask Claude for the talent pool for a job to see the whole list (`talent_pool`). Anyone who withdrew from an earlier job is left out.
+
+## Merging two applicants who are one person
+
+When someone applies under two addresses, the applicant page's Worth a closer look names the other record (same phone or same inbox). If you know it's one person, open Same person as … and merge: the other record's applications, answers, notes, messages and interviews move to this one, this applicant's name and email stay, and the other address is kept, so replies from it still file and a new application from it joins this person. It can't be undone, and nothing is ever merged automatically. Claude does the same with `merge_applicants`, and shows you a dry run first.
+
+## After the hire
+
+When you move someone to Hired, their page shows what's left: the offer accepted, a start date on it, a first message sent since the hire, the job closed, and everyone else told. Each item is worked out from what's already recorded, so there's nothing to tick; do the step and it shows done. The daily brief lists hires from the last 30 days with steps left, and `get_application` returns the same list as `handoff`.
+
+## Always-hiring roles
+
+Some roles you fill again and again, like a pool of support agents. Always hiring, on the job's page (or `update_job` with `evergreen`), keeps a hire from counting as filling the job: the page doesn't offer to close it out, and the handoff doesn't ask you to close the job or tell the others.
+
+## Referral links
+
+Every live listing on a job's page has Copy my referral link: the apply link with your own code on the end (`?ref=…`). Share it with your network. Whoever applies through it shows as referred by you on their page, and the job's listings section and `listing_report` count applicants, A tiers and hires per teammate. Each person on the team has their own code; `get_listing` returns it for whoever is connected as `referralUrl`.
+
+## Questions you've asked before
+
+When you edit a job's form, the Add row has a second list: questions from your other jobs' forms, each once. Picking one adds it whole, with its must-have rule, options or brief, and you can reword it before saving. Ask Claude to use the questions from last time and it reads the same list (`question_bank`), most-used first.
+
+## Blind review
+
+Blind review, on Applicants and on each applicant's page, swaps every name on those screens and the job's board for a stand-in like Applicant 7Q2F, and hides email, phone, links and Worth a closer look (which names people). Turn it on while you rank, so you judge the answers. It's for this browser only. It can't hide a name someone wrote into an answer or a file, and messages still use the real address so they reach the person.
+
+## Apply pages in Spanish or Filipino
+
+A listing can show its apply page's own wording in Spanish or Filipino: the buttons, the progress line, the notice about what the form records, the privacy notice, the thank-you screen and the errors a field can show. Ask Claude to write the listing in Spanish (`create_listing` or `update_listing` with `language` set to `es`, or `fil` for Filipino) and write its title, body and questions in that language too; Recruited doesn't translate what you write. Answers are kept the same way in every language, so a yes-or-no must-have works on a Spanish page exactly as on an English one. The pay line, the receipt email and the page that explains what the form records stay in English for now.
+
+## The voluntary demographics survey
+
+For US roles you can offer applicants a short demographics survey (the EEO categories: gender, race or ethnicity, veteran status and disability). Turn it on with Voluntary survey on the job's page, or ask Claude (`update_job` with `demographics_survey`). After applying, the thank-you screen links to it on the applicant's own status page. Every question has "I'd rather not say", and skipping the survey changes nothing.
+
+Answers are kept apart from the application. No screen, list or tool shows what one applicant answered, and they're left out of workspace backups. The owner sees only counts: `demographics_report` gives, for each answer, how many people answered, how many reached an interview and how many were hired, and any group smaller than five shows as "fewer than 5". An applicant who asks for their data gets their own answers back, and deleting their data deletes their answers too.
+

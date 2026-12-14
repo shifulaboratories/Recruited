@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { found } from "@/lib/found";
 import { baseUrl, requireSeat } from "@/lib/auth";
 import { listTeam, reaches } from "@/lib/data/team";
 import { ROLE_LABEL, seesEverything } from "@/lib/team";
@@ -30,12 +31,16 @@ import {
   recordOfferAction,
   saveMessageDraft,
   sendMessageAction,
+  scheduleMessageAction,
   setInterviewStatus,
   setOfferStatusAction,
   setTier,
+  mergeApplicantsAction,
 } from "@/server/actions";
-import { ActionForm, AskClaude, CopyButton, DateTimeInput, LocalTime } from "@/components/forms";
-import { interviewsAndOffers } from "@/lib/data/interviews";
+import { isBlind, maskedName } from "@/lib/blind";
+import { BlindToggle } from "@/components/blind-toggle";
+import { ActionForm, AskClaude, CopyButton, DateTimeInput, LocalTime, When } from "@/components/forms";
+import { interviewsAndOffers, offerPath } from "@/lib/data/interviews";
 import { OFFER_TERM_LABEL, RECOMMENDATION_LABEL, RECOMMENDATIONS } from "@/lib/scorecards";
 import { KIND_LABEL, MAILTO_SAFE_LENGTH, MESSAGE_KINDS, mailtoLink } from "@/lib/messages";
 import { ArrivalBar, OriginBadge, ProvenanceBar, QualifiedChip, StyleBadge, TierChip, tierTone } from "@/components/provenance";
@@ -60,19 +65,27 @@ export default async function ApplicationPage({ params, searchParams }: { params
   if (!(await reaches(seat, { applicationId: id }))) notFound();
   // A hiring manager reads, moves, tiers, notes and interviews; messages, offers, references and sharing are for owners and recruiters.
   const full = seesEverything(seat.role);
-  const a = await getApplication(userId, id, { jobIds: seat.jobIds });
-  const io = await interviewsAndOffers(userId, id);
-  const refs = await listReferences(userId, id);
-  const mail = await getMailbox(userId);
-  const saved = full ? await listTemplates(userId) : [];
-  const history = (await applicantTimeline(userId, id, { full })).reverse();
-  const { members } = await listTeam(userId);
-  const base = await baseUrl();
+  // One round of reads, side by side: none of them needs another's answer.
+  // found(): a missing applicant is a 404, whichever read notices first.
+  const [a, io, refs, mail, saved, timeline, { members }, base, near] = await found(Promise.all([
+    getApplication(userId, id, { jobIds: seat.jobIds }),
+    interviewsAndOffers(userId, id),
+    listReferences(userId, id),
+    getMailbox(userId),
+    full ? listTemplates(userId) : Promise.resolve([]),
+    applicantTimeline(userId, id, { full }),
+    listTeam(userId),
+    baseUrl(),
+    // The same order as the Applicants list (A tier first), narrowed by its filters when you came from one.
+    applicationNeighbors(userId, id, { ...filtered, jobIds: seat.jobIds }),
+  ]));
+  const history = timeline.reverse();
   const latestOffer = io.offers.at(-1);
   const board = a.listing ? `${boardByKey(a.listing.board)?.name ?? a.listing.board} · listing ${a.listing.variant}` : a.source || "added by hand";
   const tone = tierTone(a.effectiveTier);
-  // The same order as the Applicants list (A tier first), narrowed by its search when you came from one.
-  const near = await applicationNeighbors(userId, id, { ...filtered, jobIds: seat.jobIds });
+  // Blind review: a stand-in name and no contact details where you rank; messages and the delete box still use the real ones.
+  const blind = await isBlind();
+  const shownName = blind ? maskedName(a.id) : a.candidate.name;
   const hrefOf = (other: string | null) => (other ? (query ? `/applications/${other}?${query}` : `/applications/${other}`) : null);
   const prevHref = hrefOf(near.prev);
   const nextHref = hrefOf(near.next);
@@ -82,6 +95,9 @@ export default async function ApplicationPage({ params, searchParams }: { params
         <Link href={`/jobs/${a.job.id}`} className="inline-flex items-center gap-1 text-[12.5px] text-rt-muted hover:text-rt-foreground">
           <Icon name="chevron" size={13} className="rotate-180" />
           {a.job.title}
+        </Link>
+        <Link href={`/packet/${a.id}`} className="ml-auto text-[12.5px] text-rt-muted hover:text-rt-foreground" title="Everything on one page, to print or save as a PDF">
+          Print packet
         </Link>
         {near.position && near.count > 1 && (
           <nav aria-label="Other applicants" className="flex items-center gap-1 text-[12.5px] text-rt-muted">
@@ -105,7 +121,9 @@ export default async function ApplicationPage({ params, searchParams }: { params
               <span className="btn btn-quiet text-xs opacity-50" aria-disabled="true">Previous</span>
             )}
             {nextHref ? (
-              <Link href={nextHref} className="btn btn-quiet text-xs" aria-label="Next applicant (J)">
+              // Fetched whole in the background, so J lands at once. Only next: reviews
+              // mostly go forward, and each prefetch is a full page render on the server.
+              <Link href={nextHref} prefetch className="btn btn-quiet text-xs" aria-label="Next applicant (J)">
                 Next
               </Link>
             ) : (
@@ -117,14 +135,17 @@ export default async function ApplicationPage({ params, searchParams }: { params
       </div>
 
       <header className="card rise p-5 sm:p-6 flex flex-wrap items-center gap-5" style={{ boxShadow: tone ? `var(--rt-shadow-card), inset 0 3px 0 ${tone}` : undefined }}>
-        <Avatar name={a.candidate.name} tone={tone} size={52} />
+        <Avatar name={shownName} tone={tone} size={52} />
         <div className="flex-1 min-w-[220px] space-y-1">
-          <h1 className="h-page">{a.candidate.name}</h1>
+          <h1 className="h-page">{shownName}</h1>
           <p className="text-rt-muted text-[13px] flex flex-wrap items-center gap-x-3 gap-y-1">
+            {!blind && (
+              <>
             <a className="hover:text-rt-foreground inline-flex items-center gap-1.5" href={`mailto:${a.candidate.email}`}>
               <Icon name="mail" size={13} />
               {a.candidate.email}
             </a>
+            {a.candidate.otherEmails.length > 0 && <span title="Addresses merged into this applicant">also {a.candidate.otherEmails.join(", ")}</span>}
             {a.candidate.phone && <span>{a.candidate.phone}</span>}
             {a.candidate.links.map((l) => (
               <a key={l} href={l} className="link inline-flex items-center gap-1" target="_blank" rel="noreferrer">
@@ -132,14 +153,23 @@ export default async function ApplicationPage({ params, searchParams }: { params
                 {l.replace(/^https?:\/\//, "").slice(0, 40)}
               </a>
             ))}
+              </>
+            )}
             <a className="hover:text-rt-foreground inline-flex items-center gap-1" href={statusPath(a.screenToken)} target="_blank" rel="noreferrer" title="The page this applicant sees about their own application">
               <Icon name="link" size={12} />
               Their status page
             </a>
           </p>
           <p className="text-[12px] text-rt-faint">
-            Applied {a.appliedAt.toLocaleDateString("en-US", { month: "short", day: "numeric" })} via {board}
+            Applied <When date={a.appliedAt} /> via {board}
+            {a.referredBy ? `, referred by ${a.referredBy}` : ""}
           </p>
+          {a.withdrawnAt && (
+            <p className="text-[12.5px] text-rt-foreground">
+              <span className="chip mr-2">Withdrew</span>
+              They withdrew on {a.withdrawnAt.toLocaleDateString("en-US", { month: "short", day: "numeric" })} from their status page. Interviews still to come were cancelled.
+            </p>
+          )}
           {a.alsoAppliedTo.length > 0 && (
             <p className="text-[12px] text-rt-muted">
               Also applied to{" "}
@@ -158,18 +188,20 @@ export default async function ApplicationPage({ params, searchParams }: { params
         <div className="flex flex-wrap items-center gap-2">
           <TierChip tier={a.effectiveTier} proposal={a.tierIsProposal} rank={a.proposal?.rank} />
           <QualifiedChip qualified={a.qualified} />
+          <BlindToggle on={blind} />
         </div>
       </header>
 
       <DecisionBar
         applicationId={a.id}
-        name={a.candidate.name}
+        name={shownName}
         steps={a.jobSteps}
         stepId={a.stepId}
         tier={a.tier}
         tierReason={a.tierReason}
         tierBy={a.tierBy}
         canMessage={full}
+        snoozedUntil={a.snoozedUntil?.toISOString() ?? null}
       />
 
       <div className="grid lg:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
@@ -231,7 +263,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
           </div>
           {a.probes.length === 0 ? (
             <div className="space-y-1">
-              <AskClaude prompt={`Prepare me for the call with ${a.candidate.name}.`} compact />
+              <AskClaude prompt={`Prepare me for the call with ${shownName}.`} compact />
               <p className="text-[12.5px] text-rt-muted">It writes follow-up questions aimed at the answers worth a second look.</p>
             </div>
           ) : (
@@ -289,6 +321,68 @@ export default async function ApplicationPage({ params, searchParams }: { params
       </aside>
 
       <div className="space-y-10 min-w-0 lg:order-1">
+      {a.handoff && (
+        <section className="card rise p-5 space-y-2" aria-labelledby="handoff" style={{ boxShadow: "var(--rt-shadow-card), inset 3px 0 0 var(--rt-tier-a)" }}>
+          <div className="flex items-baseline gap-3">
+            <h2 id="handoff" className="h-section flex-1">After the hire</h2>
+            <span className="text-[12px] text-rt-faint tabular">
+              {a.handoff.done} of {a.handoff.of} done
+            </span>
+          </div>
+          <ul className="space-y-1.5 text-[13px]">
+            {a.handoff.items.map((i) => (
+              <li key={i.key} className="flex gap-2">
+                <span aria-hidden className={i.done ? "text-rt-tier-a" : "text-rt-faint"}>
+                  {i.done ? "✓" : "○"}
+                </span>
+                <span className={i.done ? "text-rt-muted" : ""}>
+                  {i.label}
+                  {!i.done && <span className="text-rt-muted">. {i.how}</span>}
+                  <span className="sr-only">{i.done ? " (done)" : " (not yet)"}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-[11.5px] text-rt-faint leading-snug">Worked out from what&apos;s recorded: the offer, messages and the job. Nothing here sends anything.</p>
+        </section>
+      )}
+      {blind && a.signals.notes.length > 0 && <p className="text-[12.5px] text-rt-faint">Worth a closer look is hidden in blind review, since it names people.</p>}
+      {!blind && a.signals.notes.length > 0 && (
+        <section className="card rise p-5 space-y-2" aria-labelledby="worth-a-look">
+          <h2 id="worth-a-look" className="h-section">Worth a closer look</h2>
+          <ul className="space-y-1.5 text-[13px]">
+            {a.signals.notes.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+          {(a.signals.copiedAnswers.length > 0 || a.signals.sharedContact.length > 0) && (
+            <p className="text-[12px] text-rt-muted">
+              Compare with{" "}
+              {Array.from(new Map([...a.signals.copiedAnswers.flatMap((c) => c.sameAs), ...a.signals.sharedContact].map((o) => [o.applicationId, o])).values()).map((o, i, all) => (
+                <span key={o.applicationId}>
+                  {i > 0 && (i === all.length - 1 ? " and " : ", ")}
+                  <Link className="link" href={`/applications/${o.applicationId}`}>
+                    {o.name}
+                  </Link>
+                </span>
+              ))}
+              .
+            </p>
+          )}
+          <p className="text-[11.5px] text-rt-faint leading-snug">Observations, not proof. Each has an innocent reading; ask about it on the call.</p>
+          {full &&
+            a.signals.sharedContact.map((o) => (
+              <details key={o.applicationId} className="text-[12.5px]">
+                <summary className="cursor-pointer text-rt-muted">Same person as {o.name}? Merge them</summary>
+                <ActionForm action={mergeApplicantsAction.bind(null, a.id, o.applicationId)} submit={`Merge ${o.name} into ${a.candidate.name}`} className="pt-2">
+                  <p className="text-rt-muted">
+                    Only when you know it&apos;s one person under two addresses. {o.name}&apos;s applications, answers, notes, messages and interviews move here, {a.candidate.name}&apos;s name and email stay, and {o.name}&apos;s address is kept so their replies still file. This can&apos;t be undone.
+                  </p>
+                </ActionForm>
+              </details>
+            ))}
+        </section>
+      )}
       {a.submissions.length === 0 && <p className="card p-5 text-rt-muted">No forms filled in yet.</p>}
 
       {a.submissions.map((s) => {
@@ -298,7 +392,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
             <div className="flex flex-wrap items-baseline gap-x-3">
               <h2 className="h-section">{s.form.name}</h2>
               <span className="text-xs text-rt-faint">
-                {s.submittedAt.toLocaleDateString("en-US", { month: "short", day: "numeric" })} · took {minutes(s.durationMs)}
+                <When date={s.submittedAt} time /> · took {minutes(s.durationMs)}
                 {!s.recorded && " · not recorded (the page's script didn't run)"}
               </span>
             </div>
@@ -324,7 +418,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
                               <RecordedVideo src={filePath(f.id)} className="w-full max-w-[520px] aspect-video rounded-lg bg-black" />
                             ) : f.mimeType.startsWith("image/") && f.mimeType !== "image/heic" ? (
                               // eslint-disable-next-line @next/next/no-img-element
-                              <img src={filePath(f.id)} alt={f.filename} className="max-h-56 max-w-full rounded border border-rt-border" />
+                              <img src={filePath(f.id)} alt={f.filename} loading="lazy" decoding="async" className="max-h-56 max-w-full rounded border border-rt-border" />
                             ) : (
                               <span className="btn text-xs">Open {f.mimeType === "application/pdf" ? "PDF" : "file"}</span>
                             )}
@@ -637,6 +731,20 @@ export default async function ApplicationPage({ params, searchParams }: { params
                 )}
               </dl>
               {o.terms && <p className="text-rt-muted whitespace-pre-wrap">{o.terms}</p>}
+              {o.answeredBy === "applicant" && (
+                <p className="text-[13px] text-rt-foreground">
+                  {o.status === "ACCEPTED" ? `They accepted on their offer page${o.acceptedName ? `, typing "${o.acceptedName}"` : ""}` : "They declined on their offer page"}
+                  {o.statusAt ? `, ${o.statusAt.toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}.
+                </p>
+              )}
+              {latest && o.token && (
+                <p className="text-[12px] text-rt-faint">
+                  <a className="link" href={offerPath(o.token)} target="_blank" rel="noreferrer">
+                    Their offer page
+                  </a>
+                  {o.status === "DRAFT" ? ": it shows the terms once you mark this version extended." : ": where they read it and accept or decline."}
+                </p>
+              )}
               {latest && (
                 <div className="seg" role="group" aria-label="Offer status">
                   {(["DRAFT", "EXTENDED", "ACCEPTED", "DECLINED", "WITHDRAWN"] as const).map((st) => (
@@ -693,15 +801,26 @@ export default async function ApplicationPage({ params, searchParams }: { params
         {a.messages.map((m) => {
           const mailto = mailtoLink(a.candidate.email, m.subject, m.body);
           const draft = m.status === "DRAFT";
-          const day = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+          const received = m.status === "RECEIVED";
           return (
-            <div key={m.id} className={`card p-5 space-y-2 ${draft ? "outline-dashed outline-1 outline-rt-border" : ""}`}>
+            <div key={m.id} className={`card p-5 space-y-2 ${draft ? "outline-dashed outline-1 outline-rt-border" : ""} ${received ? "sm:ml-8" : ""}`}>
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="font-mono uppercase tracking-wide text-rt-muted">{KIND_LABEL[m.kind]}</span>
                 <span className={draft ? "text-rt-muted" : "text-rt-foreground"}>
-                  {draft
-                    ? `Draft${m.writtenBy === "mcp" ? " from Claude" : ""} · ${day(m.createdAt)}`
-                    : `Sent ${day(m.sentAt ?? m.createdAt)}${m.sentVia === "mailbox" ? ` from ${mail.connected ? mail.fromEmail : "your mailbox"}` : ""}`}
+                  {received ? (
+                    <>
+                      From {a.candidate.name.split(" ")[0] || "them"} · <When date={m.sentAt ?? m.createdAt} time />, read from your inbox
+                    </>
+                  ) : draft ? (
+                    <>
+                      Draft{m.writtenBy === "mcp" ? " from Claude" : ""} · <When date={m.createdAt} time />
+                    </>
+                  ) : (
+                    <>
+                      Sent <When date={m.sentAt ?? m.createdAt} time />
+                      {m.sentVia === "mailbox" ? ` from ${mail.connected ? mail.fromEmail : "your mailbox"}` : ""}
+                    </>
+                  )}
                 </span>
               </div>
               {draft && m.sendError && <p className="text-xs text-rt-destructive">Didn&apos;t send: {m.sendError}</p>}
@@ -710,11 +829,23 @@ export default async function ApplicationPage({ params, searchParams }: { params
               )}
               {m.subject && <div className="font-medium">{m.subject}</div>}
               <div className="whitespace-pre-wrap text-rt-muted">{m.body}</div>
+              {draft && m.sendAt && (
+                <p className="text-xs text-rt-foreground">
+                  Goes out by itself <LocalTime iso={m.sendAt.toISOString()} />, from your mailbox.
+                </p>
+              )}
               {draft && mail.connected && (
-                <ActionForm action={sendMessageAction} submit={`Send to ${a.candidate.email}`} className="pt-1">
-                  <input type="hidden" name="messageId" value={m.id} />
-                  <input type="hidden" name="applicationId" value={a.id} />
-                </ActionForm>
+                <div className="flex flex-wrap items-start gap-2 pt-1">
+                  <ActionForm action={sendMessageAction} submit={`Send to ${a.candidate.email}`}>
+                    <input type="hidden" name="messageId" value={m.id} />
+                    <input type="hidden" name="applicationId" value={a.id} />
+                  </ActionForm>
+                  <ActionForm action={scheduleMessageAction} submit={m.sendAt ? "Don't send later" : "Send at 9am their time"}>
+                    <input type="hidden" name="messageId" value={m.id} />
+                    <input type="hidden" name="applicationId" value={a.id} />
+                    {m.sendAt && <input type="hidden" name="cancel" value="1" />}
+                  </ActionForm>
+                </div>
               )}
               {draft && (
                 <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -780,20 +911,20 @@ export default async function ApplicationPage({ params, searchParams }: { params
           <div key={n.id} className="card p-4">
             <div className="whitespace-pre-wrap">{n.body}</div>
             <div className="text-xs text-rt-faint mt-1">
-              {n.writtenBy === "mcp" ? "From Claude" : "You"} · {n.at.toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+              {n.writtenBy === "mcp" ? "From Claude" : "You"} · <When date={n.at} time />
             </div>
           </div>
         ))}
         <ActionForm action={addNote} submit="Add note">
           <input type="hidden" name="applicationId" value={a.id} />
-          <textarea className="field min-h-20" name="body" placeholder="A call summary, a reference, why you moved them." />
+          <textarea id="new-note" className="field min-h-20" name="body" placeholder="A call summary, a reference, why you moved them. (N)" aria-label="New note" />
         </ActionForm>
       </section>
 
       <section id="history" className="space-y-3 scroll-mt-16">
         <div className="flex flex-wrap items-baseline gap-x-3">
           <h2 className="h-section">History</h2>
-          <span className="text-xs text-rt-faint">Everything that happened with {a.candidate.name.split(/\s+/)[0]}, newest first.</span>
+          <span className="text-xs text-rt-faint">Everything that happened with {blind ? shownName : a.candidate.name.split(/\s+/)[0]}, newest first.</span>
         </div>
         <ol className="card p-5 space-y-3">{history.slice(0, 8).map((e, i) => <HistoryItem key={i} e={e} />)}</ol>
         {history.length > 8 && (

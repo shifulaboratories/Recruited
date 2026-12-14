@@ -7,6 +7,7 @@ import { baseUrl } from "@/lib/auth";
 import { formatPay } from "@/lib/data/jobs";
 import { toHtml } from "@/lib/boards";
 import { PublicForm } from "@/components/public-form";
+import { applyStrings } from "@/lib/apply-i18n";
 import { Lockup } from "@/components/brand";
 
 export const dynamic = "force-dynamic";
@@ -23,26 +24,20 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   return { title: l ? `${l.title}${l.company ? ` at ${l.company}` : ""}` : "Not found", robots: { index: !!l?.indexable } };
 }
 
-const TYPE: Record<string, string> = {
-  full_time: "Full time",
-  part_time: "Part time",
-  contract: "Contract",
-  internship: "Internship",
-  temporary: "Temporary",
-};
 
 export default async function ApplyPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const l = await publicListing(slug);
   const turnstile = await turnstileSiteKey();
   if (!l) notFound();
+  const t = applyStrings(l.language);
   const pay = formatPay(l.job);
   const facts: [string, string][] = (
     [
-      ["Pay", pay],
-      ["Type", TYPE[l.job.employmentType] ?? l.job.employmentType],
-      ["Where", whereLine(l.job.workplace, l.job.location)],
-      ["Team", l.job.team],
+      [t.pay, pay],
+      [t.type, t.employment[l.job.employmentType] ?? l.job.employmentType],
+      [t.where, whereLine(l.job.workplace, l.job.location)],
+      [t.team, l.job.team],
     ] as [string, string][]
   ).filter(([, v]) => v);
   const initial = (l.company || l.title).trim()[0]?.toUpperCase() ?? "R";
@@ -76,14 +71,14 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
         }}
       />
       {ld && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ldJson(ld) }} />}
-      <main className="max-w-[720px] mx-auto px-4 py-10 md:py-16 space-y-8">
-        {l.preview && <p className="text-xs text-rt-muted inset p-2.5 text-center">Preview: this listing is still a draft. Applications sent now are kept.</p>}
+      <main lang={t.htmlLang} className="max-w-[720px] mx-auto px-4 py-10 md:py-16 space-y-8">
+        {l.preview && <p className="text-xs text-rt-muted inset p-2.5 text-center">{t.preview}</p>}
 
         <header className="rise space-y-5">
           <div className="flex items-center gap-3">
             <span className="grid place-items-center w-11 h-11 rounded-xl bg-rt-foreground text-rt-background text-[18px] font-semibold">{initial}</span>
             <div>
-              <p className="font-semibold">{l.company || "Hiring now"}</p>
+              <p className="font-semibold">{l.company || t.hiringNow}</p>
               {site && (
                 <a href={l.companyWebsite} target="_blank" rel="noreferrer" className="text-[12.5px] text-rt-muted hover:text-rt-foreground">
                   {site}
@@ -106,14 +101,14 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
           )}
           {l.open && (
             <a href="#apply" className="btn btn-primary h-10 px-5 text-[14px]">
-              Apply now
+              {t.applyNow}
             </a>
           )}
         </header>
 
         {l.companyAbout && (
           <section className="rise card p-5 md:p-6 space-y-2" style={{ ["--i" as string]: 2 }}>
-            <p className="eyebrow">About {l.company || "us"}</p>
+            <p className="eyebrow">{t.about(l.company)}</p>
             <p className="text-rt-muted whitespace-pre-wrap">{l.companyAbout}</p>
           </section>
         )}
@@ -128,27 +123,28 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
 
         <section id="apply" tabIndex={-1} aria-labelledby="apply-heading" className="card p-5 md:p-7 space-y-4 scroll-mt-6 outline-none" style={{ boxShadow: "var(--rt-shadow-raised)" }}>
           <div className="space-y-1">
-            <h2 id="apply-heading" className="h-page text-[22px]">Apply</h2>
-            {l.open && <p className="text-rt-muted text-[13px]">Most people finish in about ten minutes.</p>}
+            <h2 id="apply-heading" className="h-page text-[22px]">{t.apply}</h2>
+            {l.open && <p className="text-rt-muted text-[13px]">{t.tenMinutes}</p>}
           </div>
           {l.open ? (
             <PublicForm
               questions={l.questions}
               endpoint={`/api/apply/${slug}`}
               askIdentity
-              doneText={`Thanks for applying${l.company ? ` to ${l.company}` : ""}. ${l.emailsReceipt ? "A confirmation is on its way to your email, with a link to check where your application stands." : "A confirmation isn't emailed, so this page is your receipt."}`}
+              doneText={`${t.thanks(l.company)} ${l.emailsReceipt ? t.receiptEmailed : t.receiptNotEmailed}`}
               nextSteps={l.afterApply}
               company={l.company}
               turnstileSiteKey={turnstile}
               privacyNotice={l.privacyNotice}
+              lang={l.language}
             />
           ) : (
-            <p className="text-rt-muted">This role isn&apos;t taking applications any more.</p>
+            <p className="text-rt-muted">{t.closed}</p>
           )}
         </section>
 
         <footer className="text-xs text-rt-faint flex items-center justify-center gap-2 pt-4">
-          <span>Hiring with</span> <Lockup size={12} />
+          <span>{t.hiringWith}</span> <Lockup size={12} />
         </footer>
       </main>
     </div>

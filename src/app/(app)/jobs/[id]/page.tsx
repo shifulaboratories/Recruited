@@ -1,19 +1,23 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { found } from "@/lib/found";
 import { baseUrl, requireSeat } from "@/lib/auth";
 import { isConnected } from "@/lib/data/connections";
-import { reaches } from "@/lib/data/team";
+import { reaches, referralCode } from "@/lib/data/team";
 import { seesEverything } from "@/lib/team";
 import { formatPay, getJob } from "@/lib/data/jobs";
 import { applyPath, listingReport } from "@/lib/data/listings";
-import { listApplications } from "@/lib/data/applications";
+import { listApplications, talentPool } from "@/lib/data/applications";
 import { BOARDS, boardByKey, renderListing, toHtml } from "@/lib/boards";
 import { readQuestions } from "@/lib/forms";
-import { closeOutAction, createListingAction, duplicateJobAction, setJobStatus, setListingStatus } from "@/server/actions";
+import { questionBank } from "@/lib/data/forms";
+import { isBlind, maskedName } from "@/lib/blind";
+import { addFromPoolAction, closeOutAction, createListingAction, duplicateJobAction, markListingPosted, setDemographicsSurvey, setEvergreen, setJobStatus, setListingStatus } from "@/server/actions";
 import { closeOutJob, DEFAULT_CLOSEOUT } from "@/lib/data/closeout";
 import { ActionForm, AskClaude, CopyButton } from "@/components/forms";
 import { EditableForm } from "@/components/form-editor";
 import { ImportApplicants } from "@/components/import-applicants";
+import { AddApplicant } from "@/components/add-applicant";
 import { Board } from "@/components/board";
 import { StepEditor } from "@/components/step-editor";
 import { Empty, Icon, PageHeader, SectionHead } from "@/components/ui";
@@ -25,23 +29,34 @@ function sourceLabel(source: string) {
   return b ? `${b.name}${variant ? ` · ${variant}` : ""}` : source;
 }
 
-export default async function JobPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function JobPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ add?: string }> }) {
   const { id } = await params;
+  const adding = (await searchParams).add === "1";
   const { person, seat, userId } = await requireSeat();
   if (seat.panelId) redirect("/interviews");
   if (!(await reaches(seat, { jobId: id }))) notFound();
   // Owners and recruiters run the job; a hiring manager sees it and moves applicants.
   const full = seesEverything(seat.role);
-  const job = await getJob(userId, id);
-  const base = await baseUrl();
-  const connected = await isConnected(person.id);
-  const report = await listingReport(userId, job.id);
-  const { applications } = await listApplications(userId, { jobId: job.id, sort: "tier", limit: 500 });
+  // Side by side: each read needs only the id, which reaches() has already checked.
+  // found(): a missing job is a 404, whichever read notices first.
+  const [job, base, connected, report, { applications, total: everyone }] = await found(Promise.all([
+    getJob(userId, id),
+    baseUrl(),
+    isConnected(person.id),
+    listingReport(userId, id),
+    listApplications(userId, { jobId: id, sort: "tier", limit: 500 }),
+  ]));
+  // Each teammate shares their own copy of an apply link; whoever applies through it counts as theirs.
+  const refCode = await referralCode(userId, person.id);
   const byId = new Map(report.listings.map((r) => [r.listingId, r]));
-  const filled = job.status === "CLOSED" || applications.some((a) => a.stage === "HIRED");
+  // An evergreen job is never filled by a hire; only closing it starts the close-out.
+  const filled = job.status === "CLOSED" || (!job.evergreen && applications.some((a) => a.stage === "HIRED"));
   const loop = filled && full ? await closeOutJob(userId, job.id, { dryRun: true }) : null;
   const pending = loop?.wouldDraft ?? 0;
   const ask = full ? nextAsk(job.title, job.forms, applications) : null;
+  const pool = full && job.status === "OPEN" ? await talentPool(userId, job.id, { limit: 8 }) : null;
+  const blind = await isBlind();
+  const bank = full ? (await questionBank(userId, { excludeJobId: job.id, limit: 100 })).questions.map((q) => q.question) : [];
 
   return (
     <div className="space-y-10">
@@ -53,7 +68,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
         <PageHeader
           eyebrow={<StageChip stage={job.status} />}
           title={job.title}
-          sub={[job.team, job.location, job.workplace, formatPay(job)].filter(Boolean).join(" · ") || undefined}
+          sub={[job.evergreen ? "Always hiring" : "", job.team, job.location, job.workplace, formatPay(job)].filter(Boolean).join(" · ") || undefined}
           actions={
             !full ? undefined : (
               <div className="flex items-center gap-2">
@@ -71,6 +86,23 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
                     <button className="btn">Close the role</button>
                   </form>
                 )}
+                <form action={setEvergreen.bind(null, job.id, !job.evergreen)}>
+                  <button className="btn" title={job.evergreen ? "A hire will suggest closing the job and telling everyone else" : "For a role you fill again and again: a hire doesn't fill it"}>
+                    {job.evergreen ? "Stop always hiring" : "Always hiring"}
+                  </button>
+                </form>
+                <form action={setDemographicsSurvey.bind(null, job.id, !job.demographicsSurvey)}>
+                  <button
+                    className="btn"
+                    title={
+                      job.demographicsSurvey
+                        ? "Stop offering the voluntary survey; answers already given stay counted"
+                        : "For US roles: after applying, offer a voluntary demographics survey that reviewers never see; only counts are reported"
+                    }
+                  >
+                    {job.demographicsSurvey ? "Stop the voluntary survey" : "Voluntary survey"}
+                  </button>
+                </form>
               </div>
             )
           }
@@ -83,17 +115,32 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
       </div>
 
       <section>
-        <SectionHead title="Pipeline" count={applications.length}>
+        <SectionHead title="Pipeline" count={everyone}>
           <span className="text-[12px] text-rt-faint hidden sm:inline">Drag a card to move it. Tier order, A first.</span>
         </SectionHead>
+        {everyone > applications.length && (
+          <p className="text-[12.5px] text-rt-muted mb-3">
+            The board shows the first {applications.length} by tier.{" "}
+            <Link href={`/applications?job=${job.id}`} className="link">
+              All {everyone} are on Applicants
+            </Link>
+            .
+          </p>
+        )}
         {applications.length === 0 ? (
-          <Empty icon="board" title="Nobody yet" ask={job.listings.length ? "Import last week's applicants from this Indeed export." : `Post the ${job.title} role on LinkedIn.`} connected={connected} />
+          <Empty
+            icon="board"
+            title="Nobody yet"
+            ask={job.listings.length ? "Import last week's applicants from this Indeed export." : `Post the ${job.title} role on LinkedIn.`}
+            connected={connected}
+            action={full ? { href: `/jobs/${job.id}?add=1#add`, label: "Or add someone by hand" } : undefined}
+          />
         ) : (
           <Board
             steps={job.steps}
             cards={applications.map((a) => ({
               id: a.id,
-              candidate: a.candidate,
+              candidate: blind ? maskedName(a.id) : a.candidate,
               source: sourceLabel(a.source),
               stage: a.stage,
               stepId: a.stepId,
@@ -110,6 +157,17 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
           <summary className="btn btn-quiet text-xs cursor-pointer">Change this job&apos;s stages</summary>
           <div className="card p-4 mt-2">
             <StepEditor jobId={job.id} steps={job.steps} custom={job.customSteps} />
+          </div>
+        </details>
+        )}
+        {full && (
+        <details id="add" className="mt-3 text-sm group" open={adding || undefined}>
+          <summary className="btn btn-quiet text-xs cursor-pointer">Add someone by hand</summary>
+          <div className="card p-4 mt-2">
+            <AddApplicant
+              jobId={job.id}
+              listings={job.listings.map((l) => ({ id: l.id, label: `${boardByKey(l.board)?.name ?? l.board} ${l.variant}: ${l.title}` }))}
+            />
           </div>
         </details>
         )}
@@ -191,6 +249,12 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             </details>
           )}
         </SectionHead>
+        {report.referrals.length > 0 && (
+          <p className="text-[12.5px] text-rt-muted mb-3">
+            Referred by the team:{" "}
+            {report.referrals.map((r) => `${r.name} ${r.applicants}${r.aTier ? ` (${r.aTier} A tier${r.hired ? `, ${r.hired} hired` : ""})` : r.hired ? ` (${r.hired} hired)` : ""}`).join(", ")}.
+          </p>
+        )}
         {job.listings.length === 0 ? (
           <Empty icon="link" title="No listings yet" ask={`Write a listing for ${job.title} on OnlineJobs.ph and one on LinkedIn.`} connected={connected} />
         ) : (
@@ -250,15 +314,27 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
                     <Icon name="link" size={13} className="text-rt-faint" />
                     <code className="text-[11.5px] text-rt-muted truncate flex-1 min-w-0">{url}</code>
                     <CopyButton text={url} label="Copy" />
+                    {l.status === "LIVE" && <CopyButton text={`${url}?ref=${refCode}`} label="Copy my referral link" />}
                   </div>
                   <div className="flex flex-wrap gap-2 items-center">
                     <CopyButton text={paste.title} label="Copy title" />
                     <CopyButton text={paste.body} label={`Copy ${paste.format === "html" ? "HTML" : "text"} to paste`} />
                     <div className="flex-1" />
+                    {l.status === "LIVE" && l.externalUrl && (
+                      <a className="link text-xs" href={l.externalUrl} target="_blank" rel="noreferrer">
+                        On the board
+                      </a>
+                    )}
                     {!full ? null : l.status !== "LIVE" ? (
-                      <form action={setListingStatus.bind(null, l.id, "LIVE")}>
-                        <button className="btn text-xs">Mark live</button>
-                      </form>
+                      <details className="text-sm">
+                        <summary className="btn text-xs cursor-pointer">I posted it</summary>
+                        <ActionForm action={markListingPosted.bind(null, l.id)} submit="Mark live" className="pt-2 min-w-[260px]">
+                          <label className="block space-y-1">
+                            <span className="text-rt-muted text-xs">Its address on the board (optional)</span>
+                            <input className="field" name="url" type="url" placeholder="https://" defaultValue={l.externalUrl} />
+                          </label>
+                        </ActionForm>
+                      </details>
                     ) : (
                       <form action={setListingStatus.bind(null, l.id, "PAUSED")}>
                         <button className="btn btn-quiet text-xs">Pause</button>
@@ -282,6 +358,38 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
         )}
       </section>
 
+      {pool && pool.total > 0 && (
+        <section aria-labelledby="talent-pool">
+          <SectionHead title="Past applicants worth another look" count={pool.total} />
+          <p className="text-[12.5px] text-rt-muted mb-3">
+            Strong in another job (tier A or B, or interviewed), not hired there, and not in this one yet. Adding them sends nothing; invite them from their page.
+          </p>
+          <ul className="card divide-y divide-rt-border overflow-hidden text-[13px]">
+            {pool.people.map((p) => (
+              <li key={p.applicationId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
+                <Link className="font-medium hover:underline" href={`/applications/${p.applicationId}`}>
+                  {p.name}
+                </Link>
+                <span className="text-rt-muted">
+                  {p.appliedFor}
+                  {p.tier ? ` · ${p.tierDecided ? "" : "proposed "}${p.tier}` : ""}
+                  {p.reached === "INTERVIEW" || p.reached === "OFFER" ? ` · reached ${p.reached === "OFFER" ? "an offer" : "interview"}` : ""}
+                </span>
+                <span className="flex-1" />
+                <ActionForm action={addFromPoolAction.bind(null, job.id, p.applicationId)} submit="Add to this job">
+                  {null}
+                </ActionForm>
+              </li>
+            ))}
+          </ul>
+          {pool.total > pool.people.length && (
+            <p className="text-[12px] text-rt-faint mt-2">
+              {pool.total - pool.people.length} more. Ask Claude for the talent pool for {job.title} to see them all.
+            </p>
+          )}
+        </section>
+      )}
+
       <div className="grid lg:grid-cols-2 gap-6 items-start">
         <section>
           <SectionHead title="Forms" count={job.forms.length} />
@@ -302,7 +410,7 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
                       <span className="chip chip-mono">{f.kind.toLowerCase()}</span>
                     </div>
                   ) : null}
-                  <EditableForm jobId={job.id} formId={f?.id ?? null} questions={questions} canEdit={full}>
+                  <EditableForm jobId={job.id} formId={f?.id ?? null} questions={questions} canEdit={full} bank={bank}>
                     {f ? (
                       <ol className="space-y-2">
                         {questions.map((q, qi) => (

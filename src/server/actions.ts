@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { baseUrl, challengeToken, clearChallengeCookie, createSession, currentSessionHash, destroySession, requireSeat, requireUser, setChallengeCookie } from "@/lib/auth";
 import * as twoFactor from "@/lib/data/two-factor";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { BLIND_COOKIE } from "@/lib/blind";
 import * as jobs from "@/lib/data/jobs";
 import * as listings from "@/lib/data/listings";
 import * as applications from "@/lib/data/applications";
@@ -30,6 +31,9 @@ import * as starters from "@/lib/data/starters";
 import * as templates from "@/lib/data/templates";
 import * as find from "@/lib/data/find";
 import * as views from "@/lib/data/views";
+import * as briefMail from "@/lib/data/brief-mail";
+import * as notifyData from "@/lib/data/notify";
+import * as replies from "@/lib/data/replies";
 import { updateAccount, userByLogin } from "@/lib/data/users";
 import { loginFailed, loginLocked, overLimit, TOO_MANY_LOGINS } from "@/lib/data/ratelimit";
 import { UserError } from "@/lib/data/errors";
@@ -284,6 +288,18 @@ export async function setJobStatus(jobId: string, status: JobStatus) {
   revalidatePath(`/jobs/${jobId}`);
 }
 
+export async function setEvergreen(jobId: string, evergreen: boolean) {
+  const { userId } = await seated({ full: true, jobId });
+  await jobs.updateJob(userId, jobId, { evergreen });
+  revalidatePath(`/jobs/${jobId}`);
+}
+
+export async function setDemographicsSurvey(jobId: string, on: boolean) {
+  const { userId } = await seated({ full: true, jobId });
+  await jobs.updateJob(userId, jobId, { demographicsSurvey: on });
+  revalidatePath(`/jobs/${jobId}`);
+}
+
 /** Duplicate a job from its page and open the copy, a draft with draft listings and nobody in it. */
 export async function duplicateJobAction(jobId: string) {
   const { userId } = await seated({ full: true, jobId });
@@ -311,6 +327,48 @@ export async function setListingStatus(listingId: string, status: ListingStatus)
   const { userId } = await seated({ full: true });
   const l = await listings.updateListing(userId, listingId, { status });
   revalidatePath(`/jobs/${l.jobId}`);
+}
+
+/** "I posted it": mark a listing live, with its address on the board when the person pastes it. */
+export async function markListingPosted(listingId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ full: true });
+  const url = String(form.get("url") ?? "").trim();
+  let jobId = "";
+  const r = await attempt(async () => {
+    jobId = (await listings.updateListing(userId, listingId, { status: "LIVE", ...(url ? { externalUrl: url } : {}) })).jobId;
+  }, "Marked live.");
+  if (jobId) revalidatePath(`/jobs/${jobId}`);
+  return r;
+}
+
+/** Add a past applicant to this job from the job page's talent pool. Nothing is sent. */
+export async function addFromPoolAction(jobId: string, pastApplicationId: string, _: ActionState, _form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ tool: "talent_pool", jobId, applicationId: pastApplicationId });
+  const r = await attempt(async () => {
+    await applications.addFromPool(userId, jobId, pastApplicationId, "app");
+  }, "Added to this job.");
+  revalidatePath(`/jobs/${jobId}`);
+  return r;
+}
+
+/** Fold another applicant into this one, from the applicant page's "Worth a closer look". */
+export async function mergeApplicantsAction(keepApplicationId: string, duplicateApplicationId: string, _: ActionState, _form: FormData): Promise<ActionState> {
+  const { userId, person } = await seated({ tool: "merge_applicants", applicationId: keepApplicationId });
+  await seated({ tool: "merge_applicants", applicationId: duplicateApplicationId });
+  const r = await attempt(async () => {
+    await applications.mergeApplicants(userId, keepApplicationId, duplicateApplicationId, { writtenBy: "app", authorId: person.id });
+  }, "Merged.");
+  revalidatePath(`/applications/${keepApplicationId}`);
+  return r;
+}
+
+/** Blind review on or off, for this browser. A display preference: a cookie, no tool. */
+export async function setBlindReview(on: boolean) {
+  await requireSeat();
+  const jar = await cookies();
+  if (on) jar.set(BLIND_COOKIE, "1", { path: "/", httpOnly: true, sameSite: "lax", maxAge: 60 * 60 * 24 * 365 });
+  else jar.delete(BLIND_COOKIE);
+  revalidatePath("/", "layout");
 }
 
 /** Move to a stage, or to one of the job's own steps by id (the board and the applicant page pass the step). */
@@ -350,13 +408,68 @@ export async function setJobStepsAction(jobId: string, steps: { id?: string; lab
 }
 
 /** The Applicants page's bar: move everyone ticked. A hiring manager may, for applicants on their jobs. */
-export async function bulkMoveAction(ids: string[], stage: Stage): Promise<ActionState> {
+type Was<T> = { id: string; was: T }[];
+export type BulkState<T> = { error?: string; ok?: string; was?: Was<T> } | undefined;
+type StageWas = { stage: Stage; step: string | null };
+type TierWas = { tier: Tier | null; reason: string; by: string };
+
+async function bulk<T>(fn: () => Promise<{ ok: string; was?: Was<T> }>): Promise<BulkState<T>> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof UserError) return { error: e.message };
+    throw e;
+  }
+}
+
+/** Move the ticked applicants. Returns where each was, for Undo. */
+export async function bulkMoveAction(ids: string[], stage: Stage): Promise<BulkState<StageWas>> {
   const { userId, seat } = await seated({ tool: "move_stage" });
   for (const applicationId of ids) await team.reach(seat, { applicationId });
-  const r = await attempt(async () => {
+  const r = await bulk(async () => {
     const moved = await applications.moveMany(userId, ids, stage);
     for (const jobId of new Set(moved.map((m) => m.jobId))) revalidatePath(`/jobs/${jobId}`);
-  }, `Moved ${ids.length}.`);
+    return { ok: `Moved ${moved.length}.`, was: moved.map((m) => ({ id: m.id, was: m.was })) };
+  });
+  revalidatePath("/applications");
+  return r;
+}
+
+/** Undo a bulk move: each back on the stage and step it was on. */
+export async function bulkUndoMoveAction(was: Was<StageWas>) {
+  const { userId, seat } = await seated({ tool: "move_stage" });
+  for (const w of was) await team.reach(seat, { applicationId: w.id });
+  await applications.restoreStages(userId, was.map((w) => ({ id: w.id, stage: w.was.stage, step: w.was.step })));
+  revalidatePath("/applications");
+}
+
+/** Decide one tier for the ticked applicants. Returns what each had, for Undo. */
+export async function bulkTierAction(ids: string[], tier: Tier | null): Promise<BulkState<TierWas>> {
+  const { userId, seat } = await seated({ tool: "set_tier" });
+  for (const applicationId of ids) await team.reach(seat, { applicationId });
+  const r = await bulk(async () => {
+    const set = await applications.setTierMany(userId, ids, tier, "", "app");
+    return { ok: tier ? `${set.length} set to ${tier} tier.` : `Cleared ${set.length} tiers.`, was: set.map((x) => ({ id: x.id, was: x.was })) };
+  });
+  revalidatePath("/applications");
+  return r;
+}
+
+export async function bulkUndoTierAction(was: Was<TierWas>) {
+  const { userId, seat } = await seated({ tool: "set_tier" });
+  for (const w of was) await team.reach(seat, { applicationId: w.id });
+  await applications.restoreTiers(userId, was);
+  revalidatePath("/applications");
+}
+
+/** Archive the ticked applicants, or bring them back (Undo). Owners and recruiters, as with the tool. */
+export async function bulkArchiveAction(ids: string[], restore = false): Promise<BulkState<null>> {
+  const { userId } = await seated({ tool: "archive_applications" });
+  const r = await bulk<null>(async () => {
+    const done = await applications.archiveMany(userId, ids, restore);
+    for (const jobId of new Set(done.map((m) => m.jobId))) revalidatePath(`/jobs/${jobId}`);
+    return { ok: restore ? `Brought back ${done.length}.` : `Archived ${done.length}.` };
+  });
   revalidatePath("/applications");
   return r;
 }
@@ -393,8 +506,8 @@ export async function bulkSendAction(messageIds: string[]): Promise<ActionState>
 export async function addNote(_: ActionState, form: FormData): Promise<ActionState> {
   const id = String(form.get("applicationId") ?? "");
   const r = await attempt(async () => {
-    const { userId } = await seated({ applicationId: id });
-    await applications.addNote(userId, id, String(form.get("body") ?? ""), "app");
+    const { userId, person } = await seated({ applicationId: id });
+    await applications.addNote(userId, id, String(form.get("body") ?? ""), "app", person.id);
   });
   revalidatePath(`/applications/${id}`);
   return r;
@@ -542,6 +655,16 @@ export async function sendMessageAction(_: ActionState, form: FormData): Promise
   return r;
 }
 
+/** Send a draft at 9:00 the applicant's time, or take it off the schedule. The person pressed it after reading the draft. */
+export async function scheduleMessageAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ full: true });
+  const id = String(form.get("messageId") ?? "");
+  const cancel = form.get("cancel") === "1";
+  const r = await attempt(() => mailbox.scheduleSend(userId, id, cancel ? null : "morning").then(() => {}), cancel ? "It won't go by itself now." : "Scheduled.");
+  revalidatePath(`/applications/${String(form.get("applicationId") ?? "")}`);
+  return r;
+}
+
 export async function connectMailboxAction(_: ActionState, form: FormData): Promise<ActionState> {
   const { userId } = await seated({ owner: true });
   const siteUrl = await baseUrl();
@@ -636,6 +759,63 @@ export async function saveReceiptAction(_: ActionState, form: FormData): Promise
   );
   revalidatePath("/settings");
   return r;
+}
+
+/** Read applicants' replies from the mailbox's inbox, or stop. Owner-only, like the mailbox. */
+export async function saveRepliesAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ owner: true });
+  const host = String(form.get("host") ?? "").trim();
+  const port = Number(form.get("port") || 993);
+  const r = await attempt(
+    () => (host ? replies.setReplies(userId, { host, port }) : replies.setReplies(userId, { on: false })),
+    host ? "Signed in to the inbox. Replies are checked every fifteen minutes." : "Stopped.",
+  );
+  revalidatePath("/settings");
+  return r;
+}
+
+/** Your own daily brief email: on or off, the hour, your time zone (sent by the browser). */
+export async function saveBriefEmailAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const { person } = await seated();
+  const r = await attempt(
+    () =>
+      briefMail
+        .setBriefEmail(person.id, { on: form.get("on") === "on", hour: Number(form.get("hour") ?? 8), timeZone: String(form.get("timeZone") ?? "") })
+        .then(() => {}),
+    "Saved.",
+  );
+  revalidatePath("/settings");
+  return r;
+}
+
+export async function addWebhookAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ owner: true });
+  const r = await attempt(
+    () => notifyData.addWebhook(userId, { url: String(form.get("url") ?? ""), events: form.getAll("events").map(String) }).then(() => {}),
+    "Added. Send a test to check it.",
+  );
+  revalidatePath("/settings");
+  return r;
+}
+
+export async function updateWebhookAction(id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ owner: true });
+  const r = await attempt(() => notifyData.updateWebhook(userId, id, { events: form.getAll("events").map(String) }).then(() => {}), "Saved.");
+  revalidatePath("/settings");
+  return r;
+}
+
+export async function removeWebhookAction(id: string) {
+  const { userId } = await seated({ owner: true });
+  await notifyData.removeWebhook(userId, id);
+  revalidatePath("/settings");
+}
+
+export async function testWebhookAction(id: string, _: ActionState): Promise<ActionState> {
+  const { userId } = await seated({ owner: true });
+  const r = await notifyData.testWebhook(userId, id);
+  revalidatePath("/settings");
+  return r.ok ? { ok: `Sent. It answered ${r.status}.` } : { error: r.error || `It answered ${r.status}.` };
 }
 
 export async function deleteMessageDraft(applicationId: string, messageId: string) {
@@ -934,4 +1114,36 @@ export async function deleteViewAction(viewId: string) {
   const { person } = await requireSeat();
   await views.deleteView(person.id, viewId);
   revalidatePath("/applications");
+}
+
+/** Add someone to a job by hand, from the job page: the fields a person checked, and the pasted profile as a note if they kept it. */
+export async function addApplicantAction(jobId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ tool: "add_applicant", jobId });
+  const text = (k: string) => String(form.get(k) ?? "").trim();
+  return attempt(async () => {
+    const pasted = form.get("keep") ? text("pasted").slice(0, 10_000) : "";
+    const a = await applications.addApplicant(userId, {
+      jobId,
+      name: text("name"),
+      email: text("email"),
+      phone: text("phone") || undefined,
+      links: text("links").split(/\s+/).filter(Boolean).slice(0, 10),
+      source: text("source") || "added by hand",
+      listingId: text("listingId") || undefined,
+      note: pasted ? `Pasted when they were added:\n\n${pasted}` : undefined,
+      writtenBy: "app",
+    });
+    revalidatePath(`/jobs/${jobId}`);
+    revalidatePath("/applications");
+    redirect(`/applications/${a.id}`);
+  });
+}
+
+/** Snooze one applicant from their page for a number of days, or wake them (days 0). */
+export async function snoozeAction(applicationId: string, days: number) {
+  const { userId } = await seated({ tool: "snooze_applicants", applicationId });
+  const until = days > 0 ? new Date(Date.now() + days * 24 * 3600 * 1000) : null;
+  await applications.snoozeMany(userId, [applicationId], until);
+  revalidatePath(`/applications/${applicationId}`);
+  revalidatePath("/jobs");
 }

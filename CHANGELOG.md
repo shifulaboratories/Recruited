@@ -7,10 +7,96 @@ says so.
 
 ## Unreleased
 
+- A voluntary demographics survey for US roles, offered after applying and kept apart
+  from the application. Only the owner sees it, and only as counts
+  (`demographics_report`), with groups under five hidden.
+- Apply pages in Spanish or Filipino: a listing's `language` sets the page's own
+  wording, privacy notice and field errors. Answers are stored as before.
+- A question bank: add a question from your other jobs' forms when you edit a form, or
+  ask Claude for the ones you used last time (`question_bank`).
+- Blind review: a stand-in for each name, and no contact details, on Applicants, the
+  board and the applicant page while you rank.
+- After the hire: a hired applicant's page lists what's left (offer accepted, start date,
+  welcome sent, job closed, everyone else told), worked out from the record. The brief
+  lists recent hires with steps left.
+- Always-hiring roles: a hire doesn't fill an evergreen job.
+- Referral links: each teammate's own copy of an apply link, credited on the applicant's
+  page and counted per person in the listing report.
+- A talent pool: an open job's page lists strong past applicants from your other jobs
+  who weren't hired, with Add to this job (`talent_pool`).
+- Merge two applicants who are one person under two addresses, from Worth a closer look
+  or with `merge_applicants`. The second address stays on the person, so their replies
+  still file.
+- A job feed: your careers page at `/feed.xml`, in Indeed's XML format, for boards and
+  aggregators that read one. Settings shows the address.
+- Recent from Claude downloads as a CSV of the last 100 changes.
+- An offer page for the applicant. Each offer version has a link where they read the
+  terms (once it's extended) and accept by typing their name, or decline. The answer
+  shows on their page and in the brief; hiring them stays your step.
+- Send later. A draft can go at 9am the applicant's time (Send at 9am their time, or
+  `send_message` with `send_at`), or at an exact time up to 30 days ahead.
+- Applicants can withdraw from their status page. They move to Rejected, interviews
+  still to come are cancelled, and the brief and the applicant's page say so.
+- I posted it: mark a listing live from the job's page and keep its address on the
+  board.
+- The daily brief suggests applicants who passed every must-have for the screening form,
+  until an invite is drafted.
+- Replies. Give the mailbox's IMAP server (Settings, Mailbox, Replies, or `set_mailbox`
+  with `imap_host`) and what applicants write back is filed under their application
+  every fifteen minutes, quoted history cut, beside what you sent them. Recruited reads
+  the inbox read-only and keeps only mail from applicants. The daily brief lists them.
+- The daily brief can come by email. Under Settings, Account, or with `set_brief_email`,
+  each person picks the hour in their own time zone, and gets what needs them that day
+  from the workspace's mailbox. Hiring managers and interviewers get their own
+  interviews and scorecards. A quiet day sends nothing.
+- Slack and webhooks. The owner can post to a Slack channel, or send signed JSON to any
+  https address, when someone applies, lands in A tier, moves stage, is hired or picks
+  an interview time (`set_webhooks`, or Settings, Mailbox). Only names, the job, the
+  stage or tier and a link leave; never contact details or answers.
+- On a phone, a role's pipeline stacks its stages into one list, and the header gains
+  Find and the theme switch. The stage and snooze menus on an applicant's page no longer
+  clip their text. Undo stays up while you hover or tab to it, and the keys list hands
+  focus back when it closes.
+
+- Compare two or three applicants side by side from the bar on Applicants, answers lined
+  up by question. Print an applicant's packet (details, answers, scorecards, notes) or
+  save it as a PDF from their page.
+
+- Add someone by hand from a role's page: paste their resume or profile and the name,
+  email, phone and links fill in. Snooze an applicant off Today and the daily brief until
+  a date, from their page or through Claude (`snooze_applicants`). Write @ and a
+  teammate's first name in a note and it shows on their Today. A migration adds a snooze
+  date to applications and an author and mentions to notes.
+
+- An applicant's page and a job's page read everything they need at once instead of
+  one query after another. Video answers and pictures load when you scroll to them,
+  with the first frame of each video as its picture, and seeking in a video reads only
+  the part you jump to.
+- Finding someone by part of their name or email stays quick with thousands of
+  applicants: a migration adds search indexes where the database allows it (if your
+  Postgres refuses the `pg_trgm` extension, it carries on without them).
+- Settings, Health lists slow database queries (500 ms or more) from the last week, as
+  the statement without any of its values. Calls to the MCP endpoint and the apply
+  form answer with a `Server-Timing` header saying how long the database took.
+- The apply page loads about 60% less of its own JavaScript: the camera recorder loads
+  only on a form with a video question.
+- Applicants no longer stops at 200 people: Next below the list carries on with the same
+  filters, and J and K walk the whole list, not only its first 500. The next applicant's
+  page is fetched ahead, so J lands at once. Claude pages too (`list_applications` with
+  `cursor`), and `compact` returns shorter rows for long lists.
 - An applicant's page has a History: when they applied, each form, every stage move,
   tier decision, message, note, interview, scorecard, offer and reference, in one list,
   newest first. Ask Claude "what's happened with Ana" and `get_application` with
   `timeline` gives it the same list. A hiring manager's leaves out messages and offers.
+- Jobs: a two-week sparkline of who applied on each role's card, and the report and
+  Recent from Claude fold away and stay folded. Dates show the full date and time in your
+  time zone on hover, and every provenance mark explains itself on hover.
+- The bar for ticked applicants also sets a tier and archives, and a bulk move, tier or
+  archive can be undone for a few seconds. Claude can do the same: `set_tier` takes
+  `application_ids`, and a new `archive_applications` takes people out of every list
+  without deleting them, or brings them back.
+- On an applicant's page, 1, 2 and 3 set the tier, S goes to the stage, N to a new
+  note, and ? lists the keys.
 - Interview invites carry a calendar file when they're sent from your mailbox, so the
   applicant's mail app offers to add the time. When an applicant picks a time on their
   booking link they get a confirmation with the same invite (while receipts are on),
@@ -35,6 +121,11 @@ says so.
 - Duplicate a job from its page, or ask Claude to copy it (`create_job` with `copy_from`):
   the description, rubric, stages, form and draft listings come across, nobody who
   applied does.
+- An applicant's page says when something is worth a closer look: a written answer word
+  for word the same as another applicant's, the same phone number or email inbox as
+  someone under another name, or an earlier name on the same email. Each says what was
+  seen and its innocent reading; nothing changes a tier or a stage. Claude gets the same
+  as `signals` in `get_application`.
 - A job's listings suggest the one change to make next, judged on cost per A-tier
   applicant: wait while the numbers are small, pause a listing that costs twice as much
   as the leader on the same board, or test a new variant against the leader. Claude gets
@@ -42,6 +133,10 @@ says so.
 - A work-sample answer shows how long the applicant spent in its box, how much of it
   typing, and how long they were away from the page. It counts the box only, so
   drafting elsewhere doesn't show; `get_application` returns it as `timeSpent`.
+- A page that takes a moment shows its outline while it loads, instead of looking
+  stuck on the last one. A page that fails says so with a way back and a reference the
+  owner can find under Settings, Health, where page failures are now
+  recorded too. A dead link answers with its own page rather than the framework's.
 - Find an applicant by name, email or role on Applicants, and step through them with
   J and K, or Previous and Next.
 - An applicant's page opens with a bar for the tier and the stage that stays on screen.

@@ -6,7 +6,8 @@
 export const MESSAGE_KINDS = ["SCREENING_INVITE", "INTERVIEW_INVITE", "REJECTION", "OFFER", "OTHER"] as const;
 export type MessageKindName = (typeof MESSAGE_KINDS)[number];
 
-export const KIND_LABEL: Record<MessageKindName | "RECEIPT" | "CONFIRMATION" | "REMINDER", string> = {
+export const KIND_LABEL: Record<MessageKindName | "RECEIPT" | "CONFIRMATION" | "REMINDER" | "REPLY", string> = {
+  REPLY: "Reply",
   RECEIPT: "Receipt",
   CONFIRMATION: "Booking confirmation",
   REMINDER: "Reminder",
@@ -41,6 +42,7 @@ export const KIND_GUIDANCE: Record<MessageKindName, string[]> = {
   OFFER: [
     "Only the terms in the recorded offer (prep_message returns the latest version) or that the person gave you: title, pay, start date, hours. Never fill a gap with a plausible number.",
     "Say what happens next and by when you need an answer, if the person said.",
+    "Include offer.link: their page to read the terms and accept or decline. It shows the terms only once the version is EXTENDED, so mark it EXTENDED (record_offer offer_id and status) when the email goes.",
   ],
   OTHER: ["Plain, direct, second person. Say why you're writing in the first sentence."],
 };

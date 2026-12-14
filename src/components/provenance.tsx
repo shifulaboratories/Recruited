@@ -14,10 +14,22 @@ const ORIGIN_LABEL: Record<string, string> = {
   UNKNOWN: "Not recorded",
 };
 
+/** What each mark means, in plain words, shown on hover. What the browser saw, never a verdict. */
+export const ORIGIN_MEANING: Record<string, string> = {
+  TYPED: "Typed in the box, key by key. The page saw no paste.",
+  PASTED: "Pasted in whole. It may be their own draft from somewhere else: this is what the page saw, not proof of anything.",
+  MIXED: "Partly typed and partly pasted.",
+  INJECTED: "The text arrived without typing or pasting: autofill, a browser extension or an auto-typer.",
+  UNKNOWN: "Not recorded: added by hand, imported from a board, or the recorder didn't run in their browser.",
+};
+const STYLE_MEANING =
+  "The writing likely reads like AI output. A weak hint only: second-language writers and careful editors trip it too. Weigh it against what they said.";
+const BAR_MEANING = "How the written answers arrived. Ink is typed, amber is pasted or filled in, violet counts answers whose style likely reads like AI. What the browser saw, not a verdict.";
+
 export function OriginBadge({ origin }: { origin: string }) {
   const tone = origin === "TYPED" ? "var(--rt-typed)" : origin === "UNKNOWN" ? "var(--rt-faint)" : "var(--rt-pasted)";
   return (
-    <span className="chip" style={{ ["--tone" as string]: tone }}>
+    <span className="chip cursor-help" title={ORIGIN_MEANING[origin]} style={{ ["--tone" as string]: tone }}>
       <span className="dot" />
       {ORIGIN_LABEL[origin] ?? origin}
     </span>
@@ -27,7 +39,7 @@ export function OriginBadge({ origin }: { origin: string }) {
 export function StyleBadge({ score, label }: { score: number; label: string }) {
   if (score < 0.2) return null;
   return (
-    <span className="chip" style={{ ["--tone" as string]: "var(--rt-ai)" }}>
+    <span className="chip cursor-help" title={STYLE_MEANING} style={{ ["--tone" as string]: "var(--rt-ai)" }}>
       <span className="dot" />
       {label}
     </span>
@@ -51,7 +63,7 @@ export function ProvenanceBar({ r, compact = false }: { r: ProvenanceRollup; com
   const pasted = r.pasted + r.mixed + r.injected;
   const pct = (x: number) => Math.round((x / r.written) * 100);
   return (
-    <div className={compact ? "w-full" : "min-w-[150px]"}>
+    <div className={`cursor-help ${compact ? "w-full" : "min-w-[150px]"}`} title={BAR_MEANING}>
       <div className="flex h-1.5 gap-px rounded-full overflow-hidden bg-rt-subtle">
         <div className="draw" style={{ width: `${pct(typed)}%`, background: "color-mix(in oklch, var(--rt-typed) 55%, transparent)" }} />
         <div className="draw" style={{ width: `${pct(pasted)}%`, background: "var(--rt-pasted)", ["--i" as string]: 1 }} />

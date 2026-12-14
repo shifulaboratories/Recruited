@@ -43,6 +43,7 @@ export const COVERAGE: Record<Prisma.ModelName, Coverage> = {
   RateHit: "skipped: instance housekeeping",
   Setting: "skipped: instance settings, not workspace content",
   ErrorEvent: "skipped: instance housekeeping",
+  SlowQuery: "skipped: instance housekeeping",
   Job: "content",
   Listing: "content",
   Form: "content",
@@ -60,6 +61,8 @@ export const COVERAGE: Record<Prisma.ModelName, Coverage> = {
   ScorecardLink: "content",
   StageChange: "content",
   MessageTemplate: "content",
+  Webhook: "skipped: a webhook URL is a credential for another system; add it again in Settings",
+  DemographicAnswer: "skipped: voluntary survey answers are kept apart from applicants, and a backup can be handed to an assistant row by row; demographics_report keeps the counts readable",
   ToolCall: "skipped: what one instance's Claude connections did; it names ids that a restore replaces",
 };
 
@@ -111,6 +114,7 @@ const PUBLIC: Partial<Record<Model, Record<string, () => string>>> = {
   Interview: { bookToken: () => secret("book") },
   Reference: { token: () => secret("ref") },
   ScorecardLink: { token: () => secret("score") },
+  Offer: { token: () => secret("ofr") },
 };
 
 const COMPANY = ["companyName", "companyAbout", "companyWebsite", "careersSlug", "retentionMonths", "privacyEmail"] as const;
@@ -288,8 +292,15 @@ export async function importWorkspace(userId: string, doc: unknown, opts: { dryR
       }
       if (orphan) continue;
       if (model === "Interview") row.memberIds = [];
+      // A note's author and mentions are teammates' accounts, which don't travel.
+      if (model === "Note") {
+        row.authorId = null;
+        row.mentions = [];
+      }
       // A request id only dedupes a post on the instance that took it.
       if (model === "Application" || model === "Submission") row.requestId = null;
+      // Who referred them is a teammate's account, which doesn't travel either.
+      if (model === "Application") row.referredById = null;
       for (const [field, make] of Object.entries(PUBLIC[model] ?? {})) {
         const v = row[field];
         if (typeof v !== "string" || !v) continue;

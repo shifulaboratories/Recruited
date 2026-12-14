@@ -1,8 +1,10 @@
-import type { Origin, Prisma, Stage, Tier } from "@prisma/client";
+import { Prisma, type Origin, type Stage, type Tier } from "@prisma/client";
 import { db } from "@/lib/db";
 import { jobScope } from "@/lib/team";
 import { notFound, UserError } from "@/lib/data/errors";
 import { requireJob } from "@/lib/data/jobs";
+import { hireHandoff } from "@/lib/data/handoff";
+import { notify, notifyMoves } from "@/lib/data/notify";
 import { secret } from "@/lib/ids";
 import { styleLabel, timeOnAnswer } from "@/lib/provenance";
 import { readQuestions } from "@/lib/forms";
@@ -21,6 +23,11 @@ export function screeningPath(screenToken: string, formSlug: string) {
   return `/f/${formSlug}?t=${encodeURIComponent(screenToken)}`;
 }
 
+/** A name for comparing: case, accents, punctuation and spacing don't count. */
+function nameKey(name: string) {
+  return name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
 /** Find a candidate by email in this workspace, or create them. */
 export async function upsertCandidate(
   userId: string,
@@ -30,12 +37,20 @@ export async function upsertCandidate(
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new UserError("That email address doesn't look right.");
   const name = input.name.trim();
   if (!name) throw new UserError("A candidate needs a name.");
-  const existing = await db.candidate.findUnique({ where: { userId_email: { userId, email } } });
+  // An address folded in by mergeApplicants belongs to the person it was merged into.
+  const existing =
+    (await db.candidate.findUnique({ where: { userId_email: { userId, email } } })) ??
+    (await db.candidate.findFirst({ where: { userId, otherEmails: { has: email } } }));
   if (existing) {
     const links = Array.from(new Set([...existing.links, ...(input.links ?? [])]));
+    // The same email under a different name: keep the earlier one, so the page can say so.
+    const otherNames =
+      nameKey(existing.name) === nameKey(name)
+        ? existing.otherNames
+        : [...existing.otherNames.filter((n) => nameKey(n) !== nameKey(existing.name) && nameKey(n) !== nameKey(name)), existing.name].slice(-10);
     return db.candidate.update({
       where: { id: existing.id },
-      data: { name, links, ...(input.phone ? { phone: input.phone } : {}) },
+      data: { name, links, otherNames, ...(input.phone ? { phone: input.phone } : {}) },
     });
   }
   try {
@@ -100,6 +115,7 @@ export async function moveStage(userId: string, applicationId: string, stage: St
       db.application.update({ where: { id: a.id }, data: { stage, step: null } }),
       ...stageChanges(userId, [{ id: a.id, from: a.stage, to: stage }]),
     ]);
+    notifyMoves(userId, [{ id: a.id, from: a.stage, to: stage }]);
     return { ...moved, stepLabel: await stepLabel(userId, moved) };
   }
   const job = await db.job.findFirst({ where: { id: a.jobId, userId }, select: { steps: true } });
@@ -111,6 +127,7 @@ export async function moveStage(userId: string, applicationId: string, stage: St
     db.application.update({ where: { id: a.id }, data: { stage: target.stage, step: stepToSave(target) } }),
     ...stageChanges(userId, [{ id: a.id, from: a.stage, to: target.stage }]),
   ]);
+  notifyMoves(userId, [{ id: a.id, from: a.stage, to: target.stage }]);
   return { ...moved, stepLabel: target.label };
 }
 
@@ -127,7 +144,7 @@ export async function moveMany(userId: string, applicationIds: string[], stage: 
   if (!stage && !step) throw new UserError("Say which stage, or which of the job's stages by name.");
   const apps = await db.application.findMany({
     where: { id: { in: ids }, userId, archivedAt: null, job: { archivedAt: null } },
-    select: { id: true, jobId: true, stage: true, candidate: { select: { name: true } }, job: { select: { title: true, steps: true } } },
+    select: { id: true, jobId: true, stage: true, step: true, candidate: { select: { name: true } }, job: { select: { title: true, steps: true } } },
   });
   if (apps.length !== ids.length) notFound("application");
   apps.sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id));
@@ -143,7 +160,27 @@ export async function moveMany(userId: string, applicationIds: string[], stage: 
     ...plan.map((p) => db.application.update({ where: { id: p.a.id }, data: { stage: p.stage, step: p.step } })),
     ...stageChanges(userId, plan.map((p) => ({ id: p.a.id, from: p.a.stage, to: p.stage }))),
   ]);
-  return plan.map((p) => ({ id: p.a.id, name: p.a.candidate.name, jobId: p.a.jobId, stage: p.stage, step: p.label }));
+  notifyMoves(userId, plan.map((p) => ({ id: p.a.id, from: p.a.stage, to: p.stage })));
+  return plan.map((p) => ({ id: p.a.id, name: p.a.candidate.name, jobId: p.a.jobId, stage: p.stage, step: p.label, was: { stage: p.a.stage, step: p.a.step } }));
+}
+
+/**
+ * Put applications back on the stage and step they were on: the app's Undo
+ * after a bulk move. Each entry is what moveMany returned as `was`. The step is
+ * restored as saved, even if the job's steps changed in the seconds between.
+ */
+export async function restoreStages(userId: string, entries: { id: string; stage: Stage; step: string | null }[]) {
+  if (!entries.length) return [];
+  if (entries.length > 200) throw new UserError("Put back at most 200 at a time.");
+  if (entries.some((e) => !STAGES.includes(e.stage))) throw new UserError(`stage is one of ${STAGES.join(", ")}.`);
+  const apps = await db.application.findMany({ where: { id: { in: entries.map((e) => e.id) }, userId, archivedAt: null, job: { archivedAt: null } }, select: { id: true, stage: true } });
+  if (apps.length !== new Set(entries.map((e) => e.id)).size) notFound("application");
+  const now = new Map(apps.map((a) => [a.id, a.stage]));
+  await db.$transaction([
+    ...entries.map((e) => db.application.update({ where: { id: e.id }, data: { stage: e.stage, step: e.step } })),
+    ...stageChanges(userId, entries.map((e) => ({ id: e.id, from: now.get(e.id)!, to: e.stage }))),
+  ]);
+  return entries.map((e) => e.id);
 }
 
 /** The StageChange rows for a set of moves, leaving out moves that stay within a stage. Run them in the same transaction as the move. */
@@ -157,10 +194,87 @@ async function stepLabel(userId: string, a: { jobId: string; stage: Stage; step:
   return stepOf(a, effectiveSteps(readSteps(job?.steps))).label;
 }
 
-export async function addNote(userId: string, applicationId: string, body: string, writtenBy: "app" | "mcp") {
+/**
+ * A note on an application. authorId is the person writing it (the owner or a
+ * teammate), and any @name in it that matches a teammate who can open this
+ * applicant becomes a mention, shown on that person's Today. A name matches a
+ * teammate's first name or the part of their email before the @, any case.
+ * An @name that matches nobody, or someone who can't open this applicant,
+ * stays plain text and comes back in `unmatched`.
+ */
+export async function addNote(userId: string, applicationId: string, body: string, writtenBy: "app" | "mcp", authorId?: string) {
   const a = await requireApplication(userId, applicationId);
   if (!body.trim()) throw new UserError("The note is empty.");
-  return db.note.create({ data: { userId, applicationId: a.id, body: body.trim(), writtenBy } });
+  const { ids, unmatched } = await resolveMentions(userId, a.jobId, body, authorId);
+  const note = await db.note.create({ data: { userId, applicationId: a.id, body: body.trim(), writtenBy, authorId: authorId ?? null, mentions: ids } });
+  return { ...note, unmatched };
+}
+
+async function resolveMentions(userId: string, jobId: string, body: string, authorId?: string) {
+  const asked = Array.from(new Set(Array.from(body.matchAll(/(?:^|[^\w@])@([\p{L}][\p{L}\d_.'-]*)/gu), (m) => m[1].replace(/[.'-]+$/, "").toLowerCase())));
+  if (!asked.length) return { ids: [] as string[], unmatched: [] as string[] };
+  const [owner, members] = await Promise.all([
+    db.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true } }),
+    db.membership.findMany({ where: { workspaceId: userId }, select: { userId: true, role: true, jobIds: true, user: { select: { name: true, email: true } } } }),
+  ]);
+  // Who could open this applicant: everyone but an interviewer, and a hiring manager only on their jobs.
+  const people = [
+    ...(owner ? [{ id: owner.id, name: owner.name, email: owner.email }] : []),
+    ...members.filter((m) => m.role !== "INTERVIEWER" && (m.role !== "HIRING_MANAGER" || m.jobIds.includes(jobId))).map((m) => ({ id: m.userId, ...m.user })),
+  ];
+  const ids = new Set<string>();
+  const unmatched: string[] = [];
+  for (const word of asked) {
+    const hit = people.filter((p) => p.name.trim().split(/\s+/)[0]?.toLowerCase() === word || p.email.split("@")[0].toLowerCase() === word);
+    if (hit.length === 1) {
+      if (hit[0].id !== authorId) ids.add(hit[0].id);
+    } else unmatched.push(word);
+  }
+  return { ids: [...ids], unmatched };
+}
+
+/**
+ * Notes that @mention this person in the last two weeks, newest first, for
+ * their Today. personId is the signed-in person; userId the workspace. jobIds
+ * narrows a hiring manager to their jobs, in case they were taken off one.
+ */
+export async function mentionsFor(userId: string, personId: string, opts: { jobIds?: string[]; now?: Date } = {}) {
+  const since = new Date((opts.now ?? new Date()).getTime() - 14 * 24 * 3600 * 1000);
+  const notes = await db.note.findMany({
+    where: { userId, mentions: { has: personId }, createdAt: { gte: since }, application: { archivedAt: null, job: { archivedAt: null }, ...jobScope(undefined, opts.jobIds) } },
+    orderBy: { createdAt: "desc" },
+    take: 5,
+    select: { id: true, body: true, authorId: true, writtenBy: true, createdAt: true, application: { select: { id: true, candidate: { select: { name: true } }, job: { select: { title: true } } } } },
+  });
+  const authors = await db.user.findMany({ where: { id: { in: notes.map((n) => n.authorId).filter((x): x is string => !!x) } }, select: { id: true, name: true, email: true } });
+  const nameOf = new Map(authors.map((u) => [u.id, u.name.trim() || u.email]));
+  return notes.map((n) => ({
+    noteId: n.id,
+    applicationId: n.application.id,
+    candidate: n.application.candidate.name,
+    job: n.application.job.title,
+    by: (n.authorId && nameOf.get(n.authorId)) || "A teammate",
+    viaClaude: n.writtenBy === "mcp",
+    excerpt: n.body.length > 140 ? `${n.body.slice(0, 137)}…` : n.body,
+    at: n.createdAt,
+  }));
+}
+
+/**
+ * Keep applications off Today and the daily brief until a time, or wake them
+ * with null. Nothing else changes: they stay in every list and their stage.
+ */
+export async function snoozeMany(userId: string, applicationIds: string[], until: Date | null, now = new Date()) {
+  const ids = Array.from(new Set(applicationIds.filter(Boolean)));
+  if (!ids.length) throw new UserError("Name at least one application.");
+  if (ids.length > 200) throw new UserError("Snooze at most 200 at a time.");
+  if (until && Number.isNaN(until.getTime())) throw new UserError("until isn't a date. Use ISO 8601, e.g. 2026-12-21 or 2026-12-21T09:00:00+08:00.");
+  if (until && until.getTime() <= now.getTime()) throw new UserError("until is in the past; give a later time, or null to wake them.");
+  if (until && until.getTime() - now.getTime() > 180 * 24 * 3600 * 1000) throw new UserError("Snooze for six months at most.");
+  const apps = await db.application.findMany({ where: { id: { in: ids }, userId, archivedAt: null, job: { archivedAt: null } }, select: { id: true, candidate: { select: { name: true } } } });
+  if (apps.length !== ids.length) notFound("application");
+  await db.application.updateMany({ where: { id: { in: ids }, userId }, data: { snoozedUntil: until } });
+  return apps.map((a) => ({ id: a.id, name: a.candidate.name, snoozedUntil: until }));
 }
 
 export async function archiveApplication(userId: string, applicationId: string) {
@@ -206,6 +320,8 @@ export type ApplicationListOptions = {
   search?: string;
   sort?: "newest" | "tier";
   limit?: number;
+  /** The nextCursor of the page before: rows after that applicant, in the same order. */
+  cursor?: string;
 };
 
 function listWhere(userId: string, opts: ApplicationListOptions): Prisma.ApplicationWhereInput {
@@ -227,6 +343,7 @@ function listWhere(userId: string, opts: ApplicationListOptions): Prisma.Applica
               OR: [
                 { candidate: { name: { contains: q, mode: "insensitive" as const } } },
                 { candidate: { email: { contains: q, mode: "insensitive" as const } } },
+                { candidate: { otherEmails: { has: q.toLowerCase() } } },
                 { job: { title: { contains: q, mode: "insensitive" as const } } },
               ],
             },
@@ -250,32 +367,60 @@ function listOrder(sort: ApplicationListOptions["sort"]): Prisma.ApplicationOrde
 
 /**
  * The applicants before and after this one in a list with these options, for
- * stepping through a review with J and K. Ids only, at most the first 500.
+ * stepping through a review with J and K. Works anywhere in the list: next and
+ * previous come from the row itself, not from a page of ids. The position is
+ * counted up to 2,000 rows in; past that it's null and only next and previous show.
  */
 export async function applicationNeighbors(userId: string, applicationId: string, opts: ApplicationListOptions = {}) {
-  const ids = (await db.application.findMany({ where: listWhere(userId, opts), orderBy: listOrder(opts.sort), take: 500, select: { id: true } })).map((r) => r.id);
-  const i = ids.indexOf(applicationId);
-  if (i < 0) return { prev: null, next: null, position: null, count: ids.length };
-  return { prev: ids[i - 1] ?? null, next: ids[i + 1] ?? null, position: i + 1, count: ids.length };
+  const where = listWhere(userId, opts);
+  const orderBy = listOrder(opts.sort);
+  const here = await db.application.findFirst({ where: { ...where, id: applicationId }, select: { id: true } });
+  const count = await db.application.count({ where });
+  if (!here) return { prev: null, next: null, position: null, count };
+  const at = { cursor: { id: applicationId }, select: { id: true } } as const;
+  const [before, after] = await Promise.all([
+    // Itself and up to 2,000 before it, in list order: the last but one is previous.
+    db.application.findMany({ where, orderBy, ...at, take: -POSITION_LIMIT }),
+    db.application.findMany({ where, orderBy, ...at, skip: 1, take: 1 }),
+  ]);
+  return {
+    prev: before.length > 1 ? before[before.length - 2].id : null,
+    next: after[0]?.id ?? null,
+    position: before.length < POSITION_LIMIT ? before.length : null,
+    count,
+  };
 }
 
+const POSITION_LIMIT = 2000;
+
+/**
+ * A page of applicants. `limit` rows (100 unless raised, 500 at most); when
+ * there are more, nextCursor names the last one, and passing it back as
+ * `cursor` with the same filters gives the rows after it. The cursor is an
+ * applicant id: it must be one of this workspace's, and if that applicant has
+ * since been archived the next page starts where it stood.
+ */
 export async function listApplications(userId: string, opts: ApplicationListOptions = {}) {
-  const where = listWhere(userId, opts);
-  const total = await db.application.count({ where });
-  const rows = await db.application.findMany({
-    where,
-    orderBy: listOrder(opts.sort),
-    take: Math.min(opts.limit ?? 100, 500),
-    include: {
-      candidate: { select: { name: true, email: true } },
-      job: { select: { title: true, steps: true } },
-      listing: { select: { board: true, variant: true } },
-      submissions: { select: { answers: { select: { origin: true, styleScore: true, value: true, telemetry: true } } } },
-    },
-  });
+  const { where, take, page } = await pageOf(userId, opts);
+  const [total, rows] = await Promise.all([
+    db.application.count({ where }),
+    db.application.findMany({
+      where,
+      ...page,
+      include: {
+        candidate: { select: { name: true, email: true } },
+        job: { select: { title: true, steps: true } },
+        listing: { select: { board: true, variant: true } },
+        submissions: { select: { answers: { select: { origin: true, styleScore: true, value: true, telemetry: true } } } },
+      },
+    }),
+  ]);
+  const more = rows.length > take;
+  const shown = rows.slice(0, take);
   return {
     total,
-    applications: rows.map((a) => ({
+    nextCursor: more ? shown[shown.length - 1].id : null,
+    applications: shown.map((a) => ({
       id: a.id,
       jobId: a.jobId,
       job: a.job.title,
@@ -288,6 +433,49 @@ export async function listApplications(userId: string, opts: ApplicationListOpti
       source: a.listing ? `${a.listing.board} ${a.listing.variant}` : a.source || "added by hand",
       appliedAt: a.createdAt,
       provenance: rollup(a.submissions.flatMap((s) => s.answers)),
+    })),
+  };
+}
+
+async function pageOf(userId: string, opts: ApplicationListOptions) {
+  const where = listWhere(userId, opts);
+  const take = Math.max(1, Math.min(opts.limit ?? 100, 500));
+  if (opts.cursor && !(await db.application.findFirst({ where: { id: opts.cursor, userId }, select: { id: true } }))) {
+    throw new UserError("That cursor isn't an applicant in this workspace. Start again without it.");
+  }
+  const page = { orderBy: listOrder(opts.sort), take: take + 1, ...(opts.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}) };
+  return { where, take, page };
+}
+
+/**
+ * The same list and paging as listApplications with a few fields a row: who,
+ * which job, stage, tier, when. No provenance, so no answers are read; for an
+ * assistant skimming hundreds of people, about a fifth of the tokens.
+ */
+export async function listApplicationsCompact(userId: string, opts: ApplicationListOptions = {}) {
+  const { where, take, page } = await pageOf(userId, opts);
+  const [total, rows] = await Promise.all([
+    db.application.count({ where }),
+    db.application.findMany({
+      where,
+      ...page,
+      select: { id: true, jobId: true, stage: true, tier: true, proposedTier: true, createdAt: true, candidate: { select: { name: true } }, job: { select: { title: true } } },
+    }),
+  ]);
+  const more = rows.length > take;
+  const shown = rows.slice(0, take);
+  return {
+    total,
+    nextCursor: more ? shown[shown.length - 1].id : null,
+    applications: shown.map((a) => ({
+      id: a.id,
+      jobId: a.jobId,
+      job: a.job.title,
+      candidate: a.candidate.name,
+      stage: a.stage,
+      effectiveTier: a.tier ?? a.proposedTier,
+      tierIsProposal: !a.tier && !!a.proposedTier,
+      appliedAt: a.createdAt,
     })),
   };
 }
@@ -325,6 +513,11 @@ export async function getApplication(userId: string, applicationId: string, opts
     select: { id: true, stage: true, createdAt: true, job: { select: { id: true, title: true } } },
     orderBy: { createdAt: "desc" },
   });
+  const signals = await applicantSignals(userId, a, opts.jobIds);
+  const [referrer, handoff] = await Promise.all([
+    a.referredById ? db.user.findUnique({ where: { id: a.referredById }, select: { name: true, email: true } }) : null,
+    a.stage === "HIRED" ? hireHandoff(userId, a.id) : null,
+  ]);
   return {
     id: a.id,
     stage: a.stage,
@@ -335,11 +528,21 @@ export async function getApplication(userId: string, applicationId: string, opts
     jobSteps: steps,
     qualified: a.qualified,
     ...tierView(a),
+    /** Off Today and the daily brief until then; null when awake. */
+    snoozedUntil: a.snoozedUntil && a.snoozedUntil > new Date() ? a.snoozedUntil : null,
     appliedAt: a.createdAt,
+    /** Set when the applicant withdrew from their status page; they were moved to REJECTED then. */
+    withdrawnAt: a.withdrawnAt,
     job: { id: a.job.id, title: a.job.title },
     listing: a.listing,
     source: a.source,
-    candidate: { id: a.candidate.id, name: a.candidate.name, email: a.candidate.email, phone: a.candidate.phone, links: a.candidate.links },
+    /** The teammate whose referral link they applied through. */
+    referredBy: a.referredById ? (referrer ? referrer.name || referrer.email : "A former teammate") : null,
+    /** Only once HIRED: what's left after the hire, worked out from the record (offer, start date, welcome, job closed, others told). */
+    handoff,
+    candidate: { id: a.candidate.id, name: a.candidate.name, email: a.candidate.email, phone: a.candidate.phone, links: a.candidate.links, otherEmails: a.candidate.otherEmails },
+    /** Things worth a closer look: answers word for word the same as another applicant's, and contact details shared with someone under another name. Observations, never a verdict. */
+    signals,
     /** The same person's applications to other roles (matched by email), newest first. */
     alsoAppliedTo: others.map((o) => ({ applicationId: o.id, jobId: o.job.id, jobTitle: o.job.title, stage: o.stage, appliedAt: o.createdAt })),
     screenToken: a.screenToken,
@@ -386,8 +589,112 @@ export async function getApplication(userId: string, applicationId: string, opts
       interviewId: m.interviewId,
       createdAt: m.createdAt,
       sentAt: m.sentAt,
+      /** A draft scheduled to go from the mailbox by itself at this time. */
+      sendAt: m.sendAt,
     })),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Signals: copied answers, shared contact details, other names
+// ---------------------------------------------------------------------------
+
+/** Answers shorter than this are too likely to match by chance ("Yes, full time."). */
+const COPY_MIN_WORDS = 12;
+
+/** The same text, compared without case, punctuation or spacing. Postgres-side, so both sides normalize alike. */
+const normalized = (col: Prisma.Sql) => Prisma.sql`btrim(regexp_replace(lower(${col}), '[^[:alnum:]]+', ' ', 'g'))`;
+
+/** One inbox: case is already gone; a +tag never counts, and neither do dots at Gmail. */
+const inboxKey = (col: Prisma.Sql) =>
+  Prisma.sql`CASE WHEN split_part(${col}, '@', 2) IN ('gmail.com', 'googlemail.com')
+    THEN replace(split_part(split_part(${col}, '@', 1), '+', 1), '.', '') || '@gmail.com'
+    ELSE split_part(split_part(${col}, '@', 1), '+', 1) || '@' || split_part(${col}, '@', 2) END`;
+
+/** The last nine digits of a phone number, so +63 917… and 0917… match. Under seven digits is too short to mean anything. */
+const phoneKey = (col: Prisma.Sql) => Prisma.sql`right(regexp_replace(${col}, '[^0-9]', '', 'g'), 9)`;
+
+type OtherApplicant = { applicationId: string; name: string; jobTitle: string; appliedAt: Date };
+
+/**
+ * What a reviewer should look at twice, and why, in plain sentences. Each one
+ * is an observation with an innocent reading beside it: two applicants can
+ * share a household phone, a bootcamp's template answer, or a recruiter's
+ * inbox. Nothing here changes a tier or a stage, and no tool or copy calls
+ * anyone a cheat. Only other applicants in jobs this seat reaches are named.
+ */
+async function applicantSignals(
+  userId: string,
+  a: { id: string; candidateId: string; candidate: { email: string; phone: string; otherNames: string[] }; submissions: { answers: { id: string; questionId: string; label: string; value: string; telemetry: unknown }[] }[] },
+  jobIds?: string[],
+) {
+  const reach = jobIds ? Prisma.sql`AND ap."jobId" IN (${jobIds.length ? Prisma.join(jobIds) : Prisma.sql`NULL`})` : Prisma.empty;
+  const candidates = a.submissions
+    .flatMap((s) => s.answers)
+    .filter((x) => isWritten(x) && x.value.trim().split(/\s+/).length >= COPY_MIN_WORDS);
+  const copied = candidates.length
+    ? await db.$queryRaw<(OtherApplicant & { answerId: string })[]>`
+        SELECT src.id AS "answerId", ap.id AS "applicationId", c.name AS "name", j.title AS "jobTitle", ap."createdAt" AS "appliedAt"
+        FROM "Answer" src
+        JOIN "Answer" o ON o."userId" = ${userId} AND o.id <> src.id AND ${normalized(Prisma.sql`o.value`)} = ${normalized(Prisma.sql`src.value`)}
+        JOIN "Submission" s ON s.id = o."submissionId"
+        JOIN "Application" ap ON ap.id = s."applicationId"
+        JOIN "Candidate" c ON c.id = ap."candidateId"
+        JOIN "Job" j ON j.id = ap."jobId"
+        WHERE src."userId" = ${userId} AND src.id IN (${Prisma.join(candidates.map((x) => x.id))})
+          AND ap."candidateId" <> ${a.candidateId} AND ap."archivedAt" IS NULL AND j."archivedAt" IS NULL ${reach}
+        ORDER BY ap."createdAt" ASC
+        LIMIT 50`
+    : [];
+  const shared = await db.$queryRaw<(OtherApplicant & { samePhone: boolean; sameInbox: boolean })[]>`
+    SELECT DISTINCT ON (c.id) ap.id AS "applicationId", c.name AS "name", j.title AS "jobTitle", ap."createdAt" AS "appliedAt",
+      (length(regexp_replace(${a.candidate.phone}, '[^0-9]', '', 'g')) >= 7 AND ${phoneKey(Prisma.sql`c.phone`)} = ${phoneKey(Prisma.sql`${a.candidate.phone}`)}) AS "samePhone",
+      (${inboxKey(Prisma.sql`c.email`)} = ${inboxKey(Prisma.sql`${a.candidate.email}`)}) AS "sameInbox"
+    FROM "Candidate" c
+    JOIN "Application" ap ON ap."candidateId" = c.id AND ap."userId" = ${userId} AND ap."archivedAt" IS NULL
+    JOIN "Job" j ON j.id = ap."jobId" AND j."archivedAt" IS NULL
+    WHERE c."userId" = ${userId} AND c.id <> ${a.candidateId} ${reach}
+      AND (
+        (length(regexp_replace(${a.candidate.phone}, '[^0-9]', '', 'g')) >= 7 AND ${phoneKey(Prisma.sql`c.phone`)} = ${phoneKey(Prisma.sql`${a.candidate.phone}`)})
+        OR ${inboxKey(Prisma.sql`c.email`)} = ${inboxKey(Prisma.sql`${a.candidate.email}`)}
+      )
+    ORDER BY c.id, ap."createdAt" DESC
+    LIMIT 20`;
+
+  const byAnswer = new Map<string, OtherApplicant[]>();
+  for (const r of copied) byAnswer.set(r.answerId, [...(byAnswer.get(r.answerId) ?? []), r]);
+  const copiedAnswers = candidates
+    .filter((x) => byAnswer.has(x.id))
+    .map((x) => ({ questionId: x.questionId, question: x.label, sameAs: byAnswer.get(x.id)!.map(({ applicationId, name, jobTitle, appliedAt }) => ({ applicationId, name, jobTitle, appliedAt })) }));
+
+  const notes: string[] = [];
+  for (const c of copiedAnswers) {
+    const who = names(c.sameAs.map((o) => o.name));
+    notes.push(`Their answer to "${clip(c.question)}" is word for word the same as ${who}'s. Likely copied from a shared source, such as a template, a forum or another applicant; ask them to talk it through.`);
+  }
+  for (const o of shared) {
+    const what = o.samePhone && o.sameInbox ? "phone number and email inbox" : o.samePhone ? "phone number" : "email inbox";
+    notes.push(`Same ${what} as ${o.name} (${o.jobTitle}). Possibly the same person under another name, or a shared ${o.samePhone ? "phone" : "inbox"}.`);
+  }
+  if (a.candidate.otherNames.length) notes.push(`This email address has also applied as ${names(a.candidate.otherNames)}.`);
+
+  return {
+    copiedAnswers,
+    sharedContact: shared.map(({ applicationId, name, jobTitle, appliedAt, samePhone, sameInbox }) => ({ applicationId, name, jobTitle, appliedAt, samePhone, sameInbox })),
+    otherNames: a.candidate.otherNames,
+    /** One sentence per signal, for a reviewer. Never shown to the applicant. */
+    notes,
+  };
+}
+
+function clip(s: string) {
+  return s.length > 60 ? `${s.slice(0, 57)}…` : s;
+}
+
+function names(list: string[]) {
+  const u = Array.from(new Set(list));
+  if (u.length <= 2) return u.join(" and ");
+  return `${u.slice(0, 2).join(", ")} and ${u.length - 2} other${u.length === 3 ? "" : "s"}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -437,7 +744,7 @@ export async function proposeTiers(
     if (!TIERS.includes(r.tier)) throw new UserError(`tier is A, B or C (got ${r.tier}).`);
     if ((r.reason ?? "").trim().length < 15) throw new UserError(`Give a real reason for ${r.applicationId}: what in their application puts them in tier ${r.tier}.`);
   }
-  const found = await db.application.findMany({ where: { userId, jobId: job.id, archivedAt: null, id: { in: ids } }, select: { id: true } });
+  const found = await db.application.findMany({ where: { userId, jobId: job.id, archivedAt: null, id: { in: ids } }, select: { id: true, tier: true, proposedTier: true } });
   const missing = ids.filter((id) => !found.some((f) => f.id === id));
   if (missing.length) throw new UserError(`Not applicants of this job: ${missing.join(", ")}.`);
   const now = new Date();
@@ -450,6 +757,9 @@ export async function proposeTiers(
       }),
     ),
   ]);
+  // Newly proposed A, on someone nobody has decided yet.
+  const newA = rankings.filter((r) => r.tier === "A" && found.some((f) => f.id === r.applicationId && f.tier === null && f.proposedTier !== "A"));
+  if (newA.length) notify(userId, { event: "a_tier", applicationIds: newA.map((r) => r.applicationId) });
   const decided = await db.application.findMany({ where: { id: { in: ids }, tier: { not: null } }, select: { id: true, tier: true } });
   return { ranked: rankings.length, alreadyDecided: decided.map((d) => ({ applicationId: d.id, tier: d.tier })) };
 }
@@ -481,10 +791,58 @@ export async function restoreTier(
 export async function setTier(userId: string, applicationId: string, tier: Tier | null, reason: string, by: "app" | "mcp") {
   const a = await requireApplication(userId, applicationId);
   if (tier !== null && !TIERS.includes(tier)) throw new UserError("tier is A, B or C.");
-  return db.application.update({
+  const saved = await db.application.update({
     where: { id: a.id },
     data: tier === null ? { tier: null, tierReason: "", tierBy: "", tierAt: null } : { tier, tierReason: reason.trim(), tierBy: by, tierAt: new Date() },
   });
+  if (tier === "A" && a.tier !== "A") notify(userId, { event: "a_tier", applicationIds: [a.id] });
+  return saved;
+}
+
+/**
+ * Decide one tier for several applicants at once, all or none: every id is
+ * checked first. Returns what each had before, for the app's Undo.
+ */
+export async function setTierMany(userId: string, applicationIds: string[], tier: Tier | null, reason: string, by: "app" | "mcp") {
+  const ids = Array.from(new Set(applicationIds.filter(Boolean)));
+  if (!ids.length) throw new UserError("Name at least one application.");
+  if (ids.length > 200) throw new UserError("Set at most 200 at a time.");
+  if (tier !== null && !TIERS.includes(tier)) throw new UserError("tier is A, B or C.");
+  const apps = await db.application.findMany({
+    where: { id: { in: ids }, userId, archivedAt: null, job: { archivedAt: null } },
+    select: { id: true, tier: true, tierReason: true, tierBy: true, candidate: { select: { name: true } } },
+  });
+  if (apps.length !== ids.length) notFound("application");
+  const data = tier === null ? { tier: null, tierReason: "", tierBy: "", tierAt: null } : { tier, tierReason: reason.trim(), tierBy: by, tierAt: new Date() };
+  await db.application.updateMany({ where: { id: { in: ids }, userId }, data });
+  return apps.map((a) => ({ id: a.id, name: a.candidate.name, tier, was: { tier: a.tier, reason: a.tierReason, by: a.tierBy } }));
+}
+
+/** Put several tiers back as they were: the app's Undo after a bulk tier. */
+export async function restoreTiers(userId: string, entries: { id: string; was: { tier: Tier | null; reason: string; by: string } }[]) {
+  if (entries.length > 200) throw new UserError("Put back at most 200 at a time.");
+  for (const e of entries) await restoreTier(userId, e.id, e.was);
+  return entries.length;
+}
+
+/**
+ * Take applications out of every list without deleting them, or bring them
+ * back with restore. Archived applications keep everything; a backup and the
+ * lists leave them out, and a data request or deletion still covers them.
+ * Restoring is the one read here that must find archived rows, so it filters
+ * on archivedAt not null instead of excluding them.
+ */
+export async function archiveMany(userId: string, applicationIds: string[], restore = false) {
+  const ids = Array.from(new Set(applicationIds.filter(Boolean)));
+  if (!ids.length) throw new UserError("Name at least one application.");
+  if (ids.length > 200) throw new UserError("Archive at most 200 at a time.");
+  const apps = await db.application.findMany({
+    where: { id: { in: ids }, userId, archivedAt: restore ? { not: null } : null, job: { archivedAt: null } },
+    select: { id: true, jobId: true, candidate: { select: { name: true } } },
+  });
+  if (apps.length !== ids.length) throw new UserError(restore ? "Some of those aren't archived applications in this workspace." : "No application with that id in this workspace, or it's already archived.");
+  await db.application.updateMany({ where: { id: { in: ids }, userId }, data: { archivedAt: restore ? null : new Date() } });
+  return apps.map((a) => ({ id: a.id, name: a.candidate.name, jobId: a.jobId }));
 }
 
 /** Make the assistant's proposal the decision, as it stands. */
@@ -510,3 +868,181 @@ export async function applicationCounts(userId: string, opts: { jobIds?: string[
   ]);
   return { total, thisWeek, aTierOpen, undecided };
 }
+
+/**
+ * Fold one applicant into another: the same person who applied under two
+ * email addresses. Everything the duplicate has moves to the person kept:
+ * their applications to other jobs, and, where both applied to the same job,
+ * the duplicate's answers, notes, messages, interviews, references and stage
+ * history join the kept application, whose stage and tier stand. The
+ * duplicate's address is kept on the person (otherEmails), so their replies
+ * still file and a new application from it joins them. A person decides this;
+ * nothing merges anyone automatically. dryRun says what would happen.
+ */
+export async function mergeApplicants(
+  userId: string,
+  keepApplicationId: string,
+  duplicateApplicationId: string,
+  opts: { dryRun?: boolean; writtenBy?: "app" | "mcp"; authorId?: string } = {},
+) {
+  if (keepApplicationId === duplicateApplicationId) throw new UserError("Those are the same application. Give the one to keep and the one to fold into it.");
+  const load = (id: string) =>
+    db.application.findFirst({
+      where: { id, userId, archivedAt: null, job: { archivedAt: null } },
+      select: { id: true, candidate: true, job: { select: { title: true } } },
+    });
+  const [keep, dup] = await Promise.all([load(keepApplicationId), load(duplicateApplicationId)]);
+  if (!keep || !dup) notFound("application");
+  if (keep.candidate.id === dup.candidate.id) throw new UserError(`Both applications are already ${keep.candidate.name}'s; there's nothing to merge.`);
+  const appsOf = (candidateId: string) =>
+    db.application.findMany({
+      where: { userId, candidateId },
+      select: { id: true, jobId: true, job: { select: { title: true } }, _count: { select: { offers: true } } },
+    });
+  const [keepApps, dupApps] = await Promise.all([appsOf(keep.candidate.id), appsOf(dup.candidate.id)]);
+  const keepByJob = new Map(keepApps.map((a) => [a.jobId, a]));
+  const moves = dupApps.filter((a) => !keepByJob.has(a.jobId));
+  const folds = dupApps.filter((a) => keepByJob.has(a.jobId)).map((a) => ({ from: a, into: keepByJob.get(a.jobId)! }));
+  const clash = folds.find((f) => f.from._count.offers && f.into._count.offers);
+  if (clash)
+    throw new UserError(
+      `Both have offers for ${clash.from.job.title}, and an applicant keeps one offer history per job. Delete the offer that's wrong first (it's on the applicant's page), then merge.`,
+    );
+  const c = keep.candidate;
+  const d = dup.candidate;
+  const summary = {
+    keep: { name: c.name, email: c.email },
+    foldIn: { name: d.name, email: d.email },
+    /** Their applications to jobs the kept person hadn't applied to: they move across as they are. */
+    moved: moves.map((a) => a.job.title),
+    /** Jobs both applied to: the duplicate's record joins the kept application, and the duplicate application goes. */
+    joined: folds.map((f) => f.from.job.title),
+    saved: !opts.dryRun,
+  };
+  if (opts.dryRun) return summary;
+
+  const otherEmails = Array.from(new Set([...c.otherEmails, d.email, ...d.otherEmails].filter((e) => e !== c.email)));
+  const otherNames = Array.from(new Set([...c.otherNames, ...d.otherNames, d.name].filter((n) => nameKey(n) !== nameKey(c.name)))).slice(-10);
+  const ops: Prisma.PrismaPromise<unknown>[] = [];
+  for (const a of moves) {
+    ops.push(db.application.update({ where: { id: a.id }, data: { candidateId: c.id } }));
+    ops.push(db.submission.updateMany({ where: { userId, applicationId: a.id }, data: { candidateId: c.id } }));
+  }
+  for (const { from, into } of folds) {
+    const move = { where: { userId, applicationId: from.id }, data: { applicationId: into.id } };
+    ops.push(db.submission.updateMany({ where: move.where, data: { applicationId: into.id, candidateId: c.id } }));
+    ops.push(db.note.updateMany(move), db.message.updateMany(move), db.interview.updateMany(move), db.offer.updateMany(move));
+    ops.push(db.reference.updateMany(move), db.stageChange.updateMany({ where: { applicationId: from.id }, data: { applicationId: into.id } }));
+    ops.push(db.toolCall.updateMany(move));
+    ops.push(db.application.delete({ where: { id: from.id } }));
+  }
+  ops.push(
+    db.candidate.update({
+      where: { id: c.id },
+      data: {
+        otherEmails,
+        otherNames,
+        links: Array.from(new Set([...c.links, ...d.links])),
+        ...(!c.phone && d.phone ? { phone: d.phone } : {}),
+        ...(!c.timeZone && d.timeZone ? { timeZone: d.timeZone } : {}),
+      },
+    }),
+    db.candidate.delete({ where: { id: d.id } }),
+    db.note.create({
+      data: {
+        userId,
+        applicationId: keep.id,
+        body: `Merged in ${d.name} (${d.email}), the same person under another address.${moves.length ? ` Their applications to ${moves.map((a) => a.job.title).join(", ")} moved here.` : ""}${folds.length ? ` Their record for ${folds.map((f) => f.from.job.title).join(", ")} joined this one.` : ""}`,
+        writtenBy: opts.writtenBy ?? "mcp",
+        authorId: opts.authorId ?? null,
+      },
+    }),
+  );
+  await db.$transaction(ops);
+  return summary;
+}
+
+/**
+ * The talent pool for a job: people who applied to your other jobs, did well
+ * (tier A or B, decided or proposed, or reached an interview) and weren't
+ * hired, whose application there is over (rejected, or the job closed). One
+ * row per person, their strongest past application. Leaves out anyone already
+ * in this job, anyone who withdrew, and anyone hired anywhere.
+ */
+export async function talentPool(userId: string, jobId: string, opts: { limit?: number } = {}) {
+  const job = await requireJob(userId, jobId);
+  const rows = await db.application.findMany({
+    where: {
+      userId,
+      archivedAt: null,
+      jobId: { not: job.id },
+      withdrawnAt: null,
+      job: { archivedAt: null },
+      AND: [
+        { OR: [{ stage: "REJECTED" }, { job: { status: "CLOSED" }, stage: { not: "HIRED" } }] },
+        {
+          OR: [
+            { tier: { in: ["A", "B"] } },
+            { tier: null, proposedTier: { in: ["A", "B"] } },
+            { stageChanges: { some: { to: { in: ["INTERVIEW", "OFFER"] } } } },
+          ],
+        },
+      ],
+      candidate: {
+        applications: {
+          none: { OR: [{ jobId: job.id, archivedAt: null }, { stage: "HIRED", archivedAt: null }, { withdrawnAt: { not: null } }] },
+        },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 500,
+    select: {
+      id: true,
+      tier: true,
+      proposedTier: true,
+      stage: true,
+      createdAt: true,
+      job: { select: { title: true } },
+      candidate: { select: { id: true, name: true, email: true } },
+      stageChanges: { where: { to: { in: ["INTERVIEW", "OFFER"] } }, select: { to: true }, take: 2 },
+    },
+  });
+  const rank = (r: (typeof rows)[number]) => {
+    const t = r.tier ?? r.proposedTier;
+    const furthest = r.stageChanges.some((x) => x.to === "OFFER") ? 2 : r.stageChanges.length ? 1 : 0;
+    return (t === "A" ? 10 : t === "B" ? 5 : 0) + furthest * 3;
+  };
+  const best = new Map<string, (typeof rows)[number]>();
+  for (const r of rows) {
+    const had = best.get(r.candidate.id);
+    if (!had || rank(r) > rank(had)) best.set(r.candidate.id, r);
+  }
+  const people = [...best.values()].sort((a, b) => rank(b) - rank(a) || b.createdAt.getTime() - a.createdAt.getTime());
+  const limit = Math.min(Math.max(1, opts.limit ?? 25), 100);
+  return {
+    job: { id: job.id, title: job.title },
+    total: people.length,
+    people: people.slice(0, limit).map((r) => ({
+      name: r.candidate.name,
+      email: r.candidate.email,
+      /** Their strongest past application, for get_application. */
+      applicationId: r.id,
+      appliedFor: r.job.title,
+      appliedAt: r.createdAt,
+      tier: r.tier ?? r.proposedTier,
+      tierDecided: r.tier !== null,
+      reached: r.stageChanges.some((x) => x.to === "OFFER") ? "OFFER" : r.stageChanges.length ? "INTERVIEW" : r.stage,
+    })),
+  };
+}
+
+/** Bring someone from the talent pool into a job: the person behind one of their past applications. */
+export async function addFromPool(userId: string, jobId: string, pastApplicationId: string, writtenBy: "app" | "mcp" = "app") {
+  const past = await db.application.findFirst({
+    where: { id: pastApplicationId, userId, archivedAt: null },
+    select: { candidate: { select: { name: true, email: true } }, job: { select: { title: true } } },
+  });
+  if (!past) notFound("application");
+  return addApplicant(userId, { jobId, name: past.candidate.name, email: past.candidate.email, source: "talent pool", note: `From the talent pool: applied for ${past.job.title} before.`, writtenBy });
+}
+

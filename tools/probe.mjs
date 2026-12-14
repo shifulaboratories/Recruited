@@ -38,7 +38,8 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import net from "node:net";
 import http from "node:http";
-import { createHash } from "node:crypto";
+import dns from "node:dns";
+import { createHash, createHmac } from "node:crypto";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dbName = new URL(process.env.DATABASE_URL ?? "postgresql://x/none").pathname.slice(1);
@@ -74,6 +75,11 @@ const s3 = await load("s3.ts");
 const reportsData = await load("data/reports.ts");
 const interviewsData = await load("data/interviews.ts");
 const timelineData = await load("data/timeline.ts");
+const notifyData = await load("data/notify.ts");
+const briefMailData = await load("data/brief-mail.ts");
+const repliesData = await load("data/replies.ts");
+const activityData = await load("data/activity.ts");
+const messagesData = await load("data/messages.ts");
 const twoFactorData = await load("data/two-factor.ts");
 const totp = await load("totp.ts");
 const authLib = await load("auth.ts");
@@ -265,6 +271,146 @@ try {
     ok(JSON.stringify(read).includes('"image"'), "read_upload did not return an image");
   });
 
+  await check("a word-for-word answer, a shared phone or inbox, and a second name are flagged, within one workspace and one seat's reach", async () => {
+    // Ana and Ben sent the same fourteen-word answer to "inbox".
+    const got = await call("get_application", a, { application_id: passing.applicationId });
+    const copy = got.signals.copiedAnswers.find((c) => c.questionId === "inbox");
+    ok(copy?.sameAs.some((o) => o.applicationId === failing.applicationId), "the copied answer isn't flagged");
+    ok(got.signals.notes.some((n) => /word for word/.test(n) && /Likely/.test(n)), "the note doesn't say likely");
+    const role = await call("create_job", a, { title: "Signals Probe Role", status: "OPEN" });
+    const cara = (await call("add_applicant", a, { job_id: role.id, name: "Cara Probe", email: `cara.probe+jobs-${stamp}@gmail.com`, phone: "+63 917 555 0101" })).applicationId;
+    const dan = (await call("add_applicant", a, { job_id: role.id, name: "Dan Probe", email: `dan-${stamp}@probe.invalid`, phone: "0917-555-0101" })).applicationId;
+    const twin = (await call("add_applicant", a, { job_id: role.id, name: "Cee Probe", email: `caraprobe+other-${stamp}@gmail.com` })).applicationId;
+    // The other workspace has the same phone; it must never show.
+    const theirs = await call("create_job", b, { title: "Their Role", status: "OPEN" });
+    await call("add_applicant", b, { job_id: theirs.id, name: "Not Yours", email: `x-${stamp}@probe.invalid`, phone: "+63 917 555 0101" });
+    const seen = (await call("get_application", a, { application_id: cara })).signals;
+    const byId = Object.fromEntries(seen.sharedContact.map((o) => [o.applicationId, o]));
+    ok(byId[dan]?.samePhone && !byId[dan]?.sameInbox, "a shared phone written two ways isn't flagged");
+    ok(byId[twin]?.sameInbox, "a Gmail address with dots and a +tag isn't the same inbox");
+    ok(!JSON.stringify(seen).includes("Not Yours"), "another workspace's applicant was named");
+    ok(seen.notes.every((n) => !/cheat|fraud|fake|lying/i.test(n)), "a note calls someone names");
+    ok((await appsData.getApplication(a.id, cara, { jobIds: [job.id] })).signals.sharedContact.length === 0, "a seat without the job learned of its applicants");
+    // The same email under another name keeps the earlier one.
+    const other = await call("create_job", a, { title: "Signals Probe Role Two", status: "OPEN" });
+    await call("add_applicant", a, { job_id: other.id, name: "Carla Prober", email: `cara.probe+jobs-${stamp}@gmail.com` });
+    ok((await call("get_application", a, { application_id: cara })).signals.otherNames.includes("Cara Probe"), "the earlier name was lost");
+    await jobsData.archiveJob(a.id, role.id);
+    await jobsData.archiveJob(a.id, other.id);
+    // b is checked empty later, by the sample workspace's wipe.
+    await db.application.deleteMany({ where: { userId: b.id } });
+    await db.candidate.deleteMany({ where: { userId: b.id } });
+    await db.job.delete({ where: { id: theirs.id } });
+  });
+
+  await check("the talent pool offers strong past applicants for a new job, and merging folds a duplicate into one person", async () => {
+    const old = await call("create_job", a, { title: "Pool Probe Old", status: "OPEN" });
+    const fresh = await call("create_job", a, { title: "Pool Probe New", status: "OPEN" });
+    const strong = (await call("add_applicant", a, { job_id: old.id, name: "Pia Pool", email: `pia-${stamp}@probe.invalid` })).applicationId;
+    const weak = (await call("add_applicant", a, { job_id: old.id, name: "Wes Pool", email: `wes-${stamp}@probe.invalid` })).applicationId;
+    const interviewed = (await call("add_applicant", a, { job_id: old.id, name: "Ida Pool", email: `ida-${stamp}@probe.invalid` })).applicationId;
+    const active = (await call("add_applicant", a, { job_id: old.id, name: "Abe Pool", email: `abe-${stamp}@probe.invalid` })).applicationId;
+    await call("set_tier", a, { application_id: strong, tier: "A", reason: "probe" });
+    await call("set_tier", a, { application_id: weak, tier: "C", reason: "probe" });
+    await call("set_tier", a, { application_id: active, tier: "A", reason: "probe" });
+    await call("move_stage", a, { application_id: interviewed, stage: "INTERVIEW" });
+    for (const id of [strong, weak, interviewed]) await call("move_stage", a, { application_id: id, stage: "REJECTED" });
+    let pool = await call("talent_pool", a, { job_id: fresh.id });
+    const names = pool.people.map((p) => p.name);
+    ok(names[0] === "Pia Pool" && names.includes("Ida Pool"), `the pool is ${names.join(", ")}`);
+    ok(!names.includes("Wes Pool") && !names.includes("Abe Pool"), "a C-tier or still-active applicant is in the pool");
+    await call("add_applicant", a, { job_id: fresh.id, name: "Pia Pool", email: `pia-${stamp}@probe.invalid`, source: "talent pool" });
+    pool = await call("talent_pool", a, { job_id: fresh.id });
+    ok(!pool.people.some((p) => p.name === "Pia Pool"), "someone already in the job is still offered");
+
+    // Ida applied to the new job under another address: one person, two records.
+    const idaNew = (await call("add_applicant", a, { job_id: fresh.id, name: "Ida P.", email: `ida.work-${stamp}@probe.invalid` })).applicationId;
+    const idaOld2 = (await call("add_applicant", a, { job_id: old.id, name: "Ida P.", email: `ida.work-${stamp}@probe.invalid` }).catch(() => null))?.applicationId;
+    await call("add_note", a, { application_id: idaNew, body: "Note on the duplicate" });
+    const dry = await call("merge_applicants", a, { keep_application_id: interviewed, duplicate_application_id: idaNew, dry_run: true });
+    ok(!dry.saved && dry.moved.includes("Pool Probe New") && dry.joined.includes("Pool Probe Old"), `dry run said ${JSON.stringify(dry)}`);
+    ok(await db.application.findUnique({ where: { id: idaNew } }), "the dry run saved");
+    await call("merge_applicants", a, { keep_application_id: interviewed, duplicate_application_id: idaNew });
+    const after = await call("get_application", a, { application_id: idaNew });
+    ok(after.candidate.name === "Ida Pool" && after.candidate.otherEmails.includes(`ida.work-${stamp}@probe.invalid`), "the duplicate's address wasn't kept");
+    ok(after.notes.some((n) => n.body === "Note on the duplicate"), "the moved application lost its note");
+    ok(!(await db.application.findUnique({ where: { id: idaOld2 } })), "the duplicate application for the same job is still there");
+    const keptOld = await call("get_application", a, { application_id: interviewed });
+    ok(keptOld.stage === "REJECTED" && keptOld.notes.some((n) => /Merged in Ida P\./.test(n.body)), "the kept application changed stage or has no merge note");
+    ok(!(await db.candidate.findFirst({ where: { userId: a.id, email: `ida.work-${stamp}@probe.invalid` } })), "the duplicate person is still there");
+    // A new application from the folded address joins the same person.
+    const third = await call("create_job", a, { title: "Pool Probe Third", status: "OPEN" });
+    const again = (await call("add_applicant", a, { job_id: third.id, name: "Ida P.", email: `IDA.work-${stamp}@probe.invalid` })).applicationId;
+    ok((await db.application.findUnique({ where: { id: again } })).candidateId === keptOld.candidate.id, "the folded address made a new person");
+    ok((await call("list_applications", a, { search: `ida.work-${stamp}@probe.invalid` })).applications.length >= 1, "search can't find the folded address");
+    await refuses(call("merge_applicants", a, { keep_application_id: interviewed, duplicate_application_id: again }), /already/);
+    await refuses(call("merge_applicants", b, { keep_application_id: interviewed, duplicate_application_id: strong }), /No application|not found/i);
+    for (const j of [old, fresh, third]) await jobsData.archiveJob(a.id, j.id);
+  });
+
+  await check("the question bank offers each question asked before once, whole, with where it was used", async () => {
+    const q1 = { id: "tz", label: "Which time zone do you work from?", type: "short_text", required: true };
+    const q2 = { id: "mornings", label: "Can you work US mornings?", type: "yes_no", required: true, knockout: { accept: ["Yes"] } };
+    const j1 = await call("create_job", a, { title: "Bank Probe One" });
+    const j2 = await call("create_job", a, { title: "Bank Probe Two" });
+    await call("set_application_form", a, { job_id: j1.id, questions: [q1, q2] });
+    await call("set_application_form", a, { job_id: j2.id, questions: [{ ...q1, label: "Which time zone do you work from? " }] });
+    const all = await call("question_bank", a, { search: "time zone" });
+    const tz = all.questions.filter((x) => /time zone do you work/.test(x.question.label));
+    ok(tz.length === 1 && tz[0].usedOn === 2 && tz[0].jobs.includes("Bank Probe Two"), `time zone rows: ${JSON.stringify(tz)}`);
+    const m = (await call("question_bank", a, { search: "US mornings" })).questions.find((x) => x.question.id === "mornings");
+    ok(m?.question.knockout?.accept?.[0] === "Yes", "the knockout rule didn't come back whole");
+    ok(!(await call("question_bank", a, { search: "US mornings", exclude_job_id: j1.id })).questions.some((x) => x.question.id === "mornings"), "exclude_job_id kept that job's own question");
+    ok(!(await call("question_bank", b, { search: "time zone do you work" })).questions.length, "another workspace sees the questions");
+    for (const j of [j1, j2]) await jobsData.archiveJob(a.id, j.id);
+  });
+
+  await check("a listing shown in Spanish or Filipino words its apply page that way and keeps answers as they were", async () => {
+    const lj = await call("create_job", a, { title: "Idioma Probe", status: "OPEN" });
+    await call("set_application_form", a, { job_id: lj.id, questions: [{ id: "ok", label: "¿Puedes trabajar de mañana?", type: "yes_no", required: true, knockout: { accept: ["Yes"] } }] });
+    const es = await call("create_listing", a, { job_id: lj.id, board: "careers", title: "Asistente", body: "Trabaja con nosotros.", language: "es" });
+    await refuses(call("create_listing", a, { job_id: lj.id, board: "careers", title: "x", body: "x", language: "de" }), /language is one of/);
+    const esSlug = es.applyUrl.split("/").pop();
+    const page = await publicData.publicListing(esSlug);
+    ok(page.language === "es" && /Tu postulación va a/.test(page.privacyNotice), `language ${page.language}, notice ${page.privacyNotice}`);
+    ok((await call("get_listing", a, { listing_id: es.id })).language === "es", "get_listing doesn't say the language");
+    const sent = await publicData.submitApplication(esSlug, { name: "Sol Idioma", email: `sol-${stamp}@probe.invalid`, answers: { ok: "Yes" }, telemetry: {}, recorded: false, durationMs: 0 });
+    ok((await call("get_application", a, { application_id: sent.applicationId })).qualified === true, "a Spanish page's yes didn't pass the knockout");
+    ok((await call("update_listing", a, { listing_id: es.id, language: "fil" })).language === "fil", "update_listing didn't change the language");
+    ok(/Mapupunta ang aplikasyon mo/.test((await publicData.publicListing(esSlug)).privacyNotice), "the Filipino notice isn't shown");
+    await jobsData.archiveJob(a.id, lj.id);
+  });
+
+  await check("the voluntary survey is offered only where it's on, saved apart from the application, and reported only as counts", async () => {
+    const sj = await call("create_job", a, { title: "Survey Probe Role", status: "OPEN" });
+    const sl = await call("create_listing", a, { job_id: sj.id, board: "careers", title: "Survey Probe Role", body: "x" });
+    const sSlug = sl.applyUrl.split("/").pop();
+    const bare = (name, email) => ({ name, email, answers: {}, telemetry: {}, recorded: false, durationMs: 0 });
+    const before = await publicData.submitApplication(sSlug, bare("Pre Survey", `pre-${stamp}@probe.invalid`));
+    ok((await publicData.surveyLink(before.applicationId)) === null, "a survey link where the job doesn't offer it");
+    await call("update_job", a, { job_id: sj.id, demographics_survey: true });
+    const ids = [];
+    for (let i = 0; i < 6; i++) ids.push((await publicData.submitApplication(sSlug, bare(`Sur Vey ${i}`, `survey${i}-${stamp}@probe.invalid`))).applicationId);
+    const link = await publicData.surveyLink(ids[0]);
+    ok(link && link.startsWith("/status/") && link.endsWith("#survey"), `survey link ${link}`);
+    const tokenOf = async (id) => (await db.application.findUnique({ where: { id } })).screenToken;
+    ok((await publicData.publicSurvey(await tokenOf(ids[0]))).answered === false, "the survey shows as answered before it was");
+    for (let i = 0; i < 6; i++) await publicData.answerSurvey(await tokenOf(ids[i]), { gender: i < 5 ? "woman" : "man", ethnicity: "nonsense", veteran: "decline" });
+    await publicData.answerSurvey(await tokenOf(ids[0]), { gender: "man" });
+    ok((await db.demographicAnswer.findUnique({ where: { applicationId: ids[0] } })).gender === "woman", "a second answer overwrote the first");
+    await refuses(publicData.answerSurvey(await tokenOf(before.applicationId) + "x", { gender: "woman" }), /isn't valid/);
+    const report = await call("demographics_report", a, { job_id: sj.id });
+    const g = report.questions.find((q) => q.question === "Gender").answers;
+    ok(g.find((x) => x.answer === "Woman").answered === 5 && g.find((x) => x.answer === "Man").answered === "fewer than 5", `gender counts ${JSON.stringify(g)}`);
+    ok(report.questions.find((q) => q.question === "Race or ethnicity").skipped === 6, "an unknown answer wasn't counted as skipped");
+    const app = JSON.stringify(await call("get_application", a, { application_id: ids[0] }));
+    ok(!/woman|demograph|ethnicity/i.test(app), "get_application shows survey answers");
+    ok(!JSON.stringify(await call("list_applications", a, { job_id: sj.id })).match(/woman/i), "list_applications shows survey answers");
+    const mine = await call("export_applicant_data", a, { application_id: ids[0] });
+    ok(mine.applications[0].voluntarySurvey?.gender === "woman", "the applicant's own data request leaves out their survey answers");
+    await jobsData.archiveJob(a.id, sj.id);
+  });
+
   await check("the public form refuses an answer set with a required question missing", async () => {
     await refuses(
       publicData.submitApplication(slug, { name: "No Answers", email: `none-${stamp}@probe.invalid`, answers: {}, telemetry: {}, recorded: false, durationMs: 0 }),
@@ -326,6 +472,28 @@ try {
     ok(narrowed.count === 1 && !narrowed.prev && !narrowed.next, "a search doesn't narrow next and previous");
     const foreign = await appsData.applicationNeighbors(b.id, passing.applicationId, {});
     ok(foreign.position === null && !foreign.prev && !foreign.next, "another workspace walks into A's applicants");
+  });
+
+  await check("list_applications pages with a cursor, compact rows are short, and another workspace's cursor is refused", async () => {
+    const all = (await call("list_applications", a, { sort: "tier" })).applications.map((r) => r.id);
+    const walked = [];
+    let cursor;
+    for (let i = 0; i < 10; i++) {
+      const page = await call("list_applications", a, { sort: "tier", limit: 1, ...(cursor ? { cursor } : {}) });
+      walked.push(...page.applications.map((r) => r.id));
+      ok(page.total === all.length, `page ${i} says ${page.total}, not ${all.length}`);
+      cursor = page.nextCursor;
+      if (!cursor) break;
+    }
+    ok(JSON.stringify(walked) === JSON.stringify(all), `one at a time walked ${walked.length} of ${all.length}, or in another order`);
+    const compact = await call("list_applications", a, { compact: true, sort: "tier" });
+    ok(compact.applications.length === all.length && !("provenance" in compact.applications[0]) && !("email" in compact.applications[0]), "compact rows carry the long fields");
+    ok(compact.applications[0].id === all[0] && "effectiveTier" in compact.applications[0], "compact rows aren't in the same order, or lack the tier");
+    const foreign = await rpcCall(b, "list_applications", { cursor: all[0] });
+    ok(foreign.error, "B paged with one of A's applicants as the cursor");
+    const last = all[all.length - 1];
+    const near = await appsData.applicationNeighbors(a.id, last, { sort: "tier" });
+    ok(near.next === null && near.prev === all[all.length - 2] && near.position === all.length, `the last one's neighbors are ${JSON.stringify(near)}`);
   });
 
   await check("the job, form and listing writes land", async () => {
@@ -509,6 +677,29 @@ try {
     await db.user.update({ where: { id: a.id }, data: { role: "MEMBER" } });
   });
 
+  await check("a slow query lands in health as SQL without its values, and Server-Timing counts the database", async () => {
+    const marker = `probe-slow-${stamp}`;
+    await db.$queryRawUnsafe(`SELECT pg_sleep(0.6)::text AS slept, $1::text AS "${marker}"`, "a-secret-value");
+    let row;
+    for (let i = 0; i < 20 && !row; i++) {
+      await new Promise((done) => setTimeout(done, 100));
+      row = await db.slowQuery.findFirst({ where: { query: { contains: marker } } });
+    }
+    ok(row && row.ms >= 500, "the slow query wasn't kept");
+    ok(!row.query.includes("a-secret-value"), "the slow query kept its values");
+    await db.user.update({ where: { id: a.id }, data: { role: "OWNER" } });
+    const h = await call("instance_health", a, {});
+    await db.user.update({ where: { id: a.id }, data: { role: "MEMBER" } });
+    ok(h.slowQueries.lastSevenDays >= 1 && h.slowQueries.slowest.some((q) => q.query.includes(marker)), "health doesn't list the slow query");
+    const { timed, withTiming } = await load("timing.ts");
+    const res = await timed(async () => {
+      await db.user.count();
+      return withTiming(new Response("ok"));
+    });
+    ok(/^db;dur=\d+;desc="1 query", total;dur=\d+$/.test(res.headers.get("server-timing") ?? ""), `Server-Timing is ${res.headers.get("server-timing")}`);
+    await db.slowQuery.deleteMany({ where: { query: { contains: marker } } });
+  });
+
   await check("a mailbox is saved only after it signs in, and its password never comes back", async () => {
     const box = { host: "127.0.0.1", port: smtp.port, security: "none", username: "a@probe.invalid", from_email: `hiring-${stamp}@probe.invalid`, from_name: "Probe Hiring" };
     ok((await call("set_mailbox", a, {})).connected === false, "a mailbox is connected before any was");
@@ -650,7 +841,7 @@ try {
     ok("retention" in first && "receipts" in first && "reminders" in first && "prune" in first, `the first tick ran ${Object.keys(first)}`);
     ok(Object.keys(await scheduledData.runDue(new Date(now.getTime() + 60_000))).length === 0, "a tick a minute later ran something again");
     const later = await scheduledData.runDue(new Date(now.getTime() + 16 * 60_000));
-    ok(Object.keys(later).join() === "receipts,alerts,reminders", `sixteen minutes later it ran ${Object.keys(later)}`);
+    ok(Object.keys(later).join() === "receipts,alerts,reminders,briefs,replies,later", `sixteen minutes later it ran ${Object.keys(later)}`);
     await db.setting.deleteMany({ where: { key: { startsWith: "loop." } } });
     ok(systemData.newerThan("0.10.0", "0.9.9") && !systemData.newerThan("0.2.0", "0.2.0") && !systemData.newerThan("junk", "0.1.0"), "release versions compare wrong");
   });
@@ -749,7 +940,29 @@ try {
     ok((await db.application.findMany({ where: { id: { in: two } } })).every((x, i) => x.stage === stages.find((s) => s.id === x.id).stage), "a refused bulk move moved someone");
     const moved = await call("move_stage", a, { application_ids: two, stage: "INTERVIEW" });
     ok(moved.moved === 2 && moved.applications.every((x) => x.stage === "INTERVIEW"), "the bulk move didn't move both");
-    for (const x of stages) await db.application.update({ where: { id: x.id }, data: { stage: x.stage, step: x.step } });
+    // The app's Undo puts them back where moveMany says they were.
+    await appsData.restoreStages(a.id, moved.applications.map((x) => ({ id: x.id, ...x.was })));
+    const back = await db.application.findMany({ where: { id: { in: two } }, select: { id: true, stage: true, step: true } });
+    ok(back.every((x) => { const was = stages.find((s) => s.id === x.id); return x.stage === was.stage && x.step === was.step; }), "Undo of a bulk move didn't put them back");
+    await refuses(appsData.restoreStages(b.id, moved.applications.map((x) => ({ id: x.id, ...x.was }))), /No application/);
+    // A bulk tier is all or none, and its Undo puts back each one's own tier.
+    const tiers = await db.application.findMany({ where: { id: { in: two } }, select: { id: true, tier: true, tierReason: true, tierBy: true } });
+    await refuses(call("set_tier", a, { application_ids: [...two, "nope"], tier: "B" }), /No application/);
+    const set = await call("set_tier", a, { application_ids: two, tier: "B", reason: "Solid." });
+    ok(set.set === 2 && (await db.application.count({ where: { id: { in: two }, tier: "B" } })) === 2, "the bulk tier didn't set both");
+    const many = await appsData.setTierMany(a.id, two, null, "", "app");
+    await appsData.restoreTiers(a.id, many);
+    ok((await db.application.count({ where: { id: { in: two }, tier: "B" } })) === 2, "restoreTiers didn't put the tiers back");
+    for (const t of tiers) await db.application.update({ where: { id: t.id }, data: { tier: t.tier, tierReason: t.tierReason, tierBy: t.tierBy } });
+    // Archiving takes them out of every list and restore brings them back; nothing is deleted.
+    const listed = async () => (await call("list_applications", a, { job_id: job.id })).total;
+    const listedBefore = await listed();
+    const archived = await call("archive_applications", a, { application_ids: two });
+    ok(archived.archived === 2 && (await listed()) === listedBefore - 2, "archiving didn't take both out of the list");
+    await refuses(call("archive_applications", a, { application_ids: two }), /already archived/);
+    await refuses(call("archive_applications", b, { application_ids: two, restore: true }), /aren't archived applications in this workspace/);
+    const restored = await call("archive_applications", a, { application_ids: two, restore: true });
+    ok(restored.restored === 2 && (await listed()) === listedBefore, "restore didn't bring both back");
   });
 
   await check("a mail server that refuses leaves the draft a draft, with the reason", async () => {
@@ -872,6 +1085,9 @@ try {
     await call("update_listing", a, { listing_id: live.id, status: "LIVE" });
     const page = await publicData.publicCareers(`probe-${stamp}`);
     ok(page.jobs.length === 1 && page.jobs[0].title === "Careers Probe Role", `careers lists ${JSON.stringify(page.jobs.map((j) => j.title))}`);
+    const feed = await publicData.careersFeed(`probe-${stamp}`);
+    ok(feed.jobs.length === 1 && feed.jobs[0].body === "Do the work." && feed.jobs[0].applyPath.startsWith("/apply/"), `the job feed: ${JSON.stringify(feed.jobs)}`);
+    ok((await publicData.careersFeed("no-such-careers-page")) === null, "a feed for a careers page that doesn't exist");
     ok((await publicData.publicListing(live.applyUrl.split("/").pop())).indexable === true, "the live careers listing isn't indexable");
     ok((await publicData.publicListing(slug)).indexable === false, "an onlinejobs_ph apply link is indexable");
     await jobsData.archiveJob(a.id, open.id);
@@ -1069,6 +1285,304 @@ try {
     ok(!card.error, `their own card was refused: ${card.error}`);
     ok((await db.scorecard.findUnique({ where: { id: card.data.id } })).interviewer === "Probe INTERVIEWER", "the card went in under another name");
     ok((await rpcCall(iv, "list_jobs")).error, "an interviewer reached list_jobs");
+  });
+
+  await check("webhooks tell Slack or a JSON endpoint what happened, with no contact details, only over https to a public address", async () => {
+    const posts = [];
+    const realFetch = globalThis.fetch;
+    const realLookup = dns.promises.lookup;
+    let address = "93.184.216.34";
+    globalThis.fetch = async (url, init) => {
+      posts.push({ url: String(url), headers: init.headers, body: init.body });
+      return new Response("ok", { status: 200 });
+    };
+    dns.promises.lookup = async () => [{ address, family: 4 }];
+    try {
+      await refuses(call("set_webhooks", a, { url: "http://hooks.example.com/x" }), /https/);
+      await refuses(call("set_webhooks", a, { url: "https://localhost/x" }), /public address/);
+      await refuses(call("set_webhooks", a, { url: "https://10.1.2.3/x" }), /public address/);
+      await refuses(call("set_webhooks", a, { url: "https://example.com/x", events: ["nope"] }), /isn't an event/);
+      const slack = await call("set_webhooks", a, { url: "https://hooks.slack.com/services/T0/B0/probe" });
+      ok(slack.kind === "slack" && slack.events.join() === "applied,a_tier,hired" && !slack.secret, `the Slack hook: ${JSON.stringify(slack)}`);
+      const json = await call("set_webhooks", a, { url: "https://example.com/recruited", events: ["stage", "hired"] });
+      ok(json.kind === "json" && json.secret, "a JSON hook has no secret");
+      ok(/isn't available/.test((await rpcCall(iv, "set_webhooks")).error ?? ""), "an interviewer reached set_webhooks");
+      await refuses(call("set_webhooks", b, { webhook_id: json.id, test: true }), /No webhook/);
+      await refuses(call("set_webhooks", b, { webhook_id: json.id, remove: true }), /No webhook/);
+
+      const hookJob = await call("create_job", a, { title: "Hook Probe Role", status: "OPEN" });
+      const who = (await call("add_applicant", a, { job_id: hookJob.id, name: "Hana Hook", email: `hana-${stamp}@probe.invalid`, phone: "+1 555 0100" })).applicationId;
+      await call("set_tier", a, { application_id: who, tier: "A" });
+      await call("set_tier", a, { application_id: who, tier: "A" });
+      await call("move_stage", a, { application_id: who, stage: "HIRED" });
+      await notifyData.flushNotifications();
+      const toSlack = posts.filter((p) => p.url.includes("hooks.slack.com"));
+      const toJson = posts.filter((p) => p.url.includes("example.com"));
+      ok(toSlack.length === 2 && /Hana Hook is A tier/.test(toSlack[0].body) && /was hired/.test(toSlack[1].body), `Slack got: ${toSlack.map((p) => p.body).join(" | ")}`);
+      ok(toJson.length === 1 && JSON.parse(toJson[0].body).event === "hired", `the JSON hook got ${toJson.length}: a hire is one post, not a stage move as well`);
+      const sig = createHmac("sha256", json.secret).update(toJson[0].body).digest("hex");
+      ok(toJson[0].headers["x-recruited-signature"] === `sha256=${sig}`, "the JSON body isn't signed with the hook's secret");
+      ok(!posts.some((p) => /hana-|555 0100|@probe\.invalid/.test(p.body)), "an email or phone number left in a webhook");
+
+      // A new application through an apply link.
+      posts.length = 0;
+      const hookSlug = (await call("create_listing", a, { job_id: hookJob.id, board: "careers", title: "Hook Probe Role", body: "Apply below." })).applyUrl.split("/").pop();
+      const applied = await publicData.submitApplication(hookSlug, { name: "Ari Apply", email: `ari-${stamp}@probe.invalid`, answers: {} });
+      await notifyData.flushNotifications();
+      ok(posts.length === 1 && /Ari Apply applied/.test(posts[0].body), `applying sent ${posts.length}`);
+      ok(applied.applicationId, "no application");
+
+      // Test, then a host that resolves to a private address.
+      ok((await call("set_webhooks", a, { webhook_id: slack.id, test: true })).ok, "the test didn't go");
+      address = "10.0.0.5";
+      const blocked = await call("set_webhooks", a, { webhook_id: slack.id, test: true });
+      ok(!blocked.ok && /private address/.test(blocked.error), `a private address got a post: ${JSON.stringify(blocked)}`);
+      ok((await call("set_webhooks", a, {})).find((h) => h.id === slack.id).lastError, "the hook doesn't show its last failure");
+      ok((await call("set_webhooks", a, { webhook_id: json.id, events: ["applied"] })).events.join() === "applied", "events weren't replaced");
+      await call("set_webhooks", a, { webhook_id: slack.id, remove: true });
+      await call("set_webhooks", a, { webhook_id: json.id, remove: true });
+      ok((await call("set_webhooks", a, {})).length === 0, "a removed hook is still listed");
+    } finally {
+      globalThis.fetch = realFetch;
+      dns.promises.lookup = realLookup;
+      await db.webhook.deleteMany({ where: { userId: a.id } });
+    }
+  });
+
+  await check("the daily brief by email goes once a local day, to the person who chose it, at their hour", async () => {
+    await refuses(call("set_brief_email", a, { time_zone: "Mars/Olympus" }), /isn't a time zone/);
+    await refuses(call("set_brief_email", a, { hour: 25 }), /0 to 23/);
+    const mine = await call("set_brief_email", a, { on: true, hour: 8, time_zone: "Asia/Manila" });
+    ok(mine.on && mine.hour === 8 && mine.timeZone === "Asia/Manila", `the setting: ${JSON.stringify(mine)}`);
+    const theirs = await rpcCall(iv, "set_brief_email", { on: true, hour: 9, time_zone: "UTC" });
+    ok(!theirs.error && theirs.data.to === iv.email, `an interviewer can't set their own: ${theirs.error}`);
+    ok((await call("set_brief_email", a, {})).hour === 8, "a teammate's setting changed the owner's");
+    ok(!briefMailData.briefDue(new Date("2026-06-01T15:00:00Z"), { briefHour: 8, timeZone: "Asia/Manila", briefSentOn: "" }).due, "due at 11pm Manila");
+    ok(briefMailData.briefDue(new Date("2026-06-01T00:30:00Z"), { briefHour: 8, timeZone: "Asia/Manila", briefSentOn: "" }).due, "not due at 8:30am Manila");
+    await call("set_mailbox", a, { host: "127.0.0.1", port: smtp.port, security: "none", username: "a@probe.invalid", password: "right-password", from_email: `hiring-${stamp}@probe.invalid` });
+    try {
+      const today = new Date();
+      const at = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate(), 0, 30));
+      const before = smtp.received.length;
+      await briefMailData.sendBriefs(at);
+      await briefMailData.sendBriefs(new Date(at.getTime() + 15 * 60_000));
+      const toA = smtp.received.slice(before).filter((m) => m.rcpt.some((r) => r.includes(a.email)));
+      ok(toA.length === 1 && /Subject: Recruited:/.test(toA[0].data), `the owner got ${toA.length} briefs`);
+      ok(!smtp.received.slice(before).some((m) => m.rcpt.some((r) => r.includes(iv.email))), "the interviewer got one at 12:30am their time");
+      const ivSeat = await teamData.seatFor(iv);
+      const ivBrief = await briefMailData.briefText(ivSeat, "UTC", new Date(), BASE);
+      ok(!ivBrief || !/Hana Hook|Ari Apply|eve-/.test(ivBrief.text), "an interviewer's brief names someone they don't interview");
+    } finally {
+      await call("set_brief_email", a, { on: false });
+      await rpcCall(iv, "set_brief_email", { on: false });
+      await call("set_mailbox", a, { disconnect: true });
+    }
+  });
+
+  await check("an @mention in a note reaches a teammate who can open the applicant, shows on their Today, and no one else", async () => {
+    const hmHandle = hm.email.split("@")[0];
+    const ivHandle = iv.email.split("@")[0];
+    const note = await call("add_note", a, { application_id: app2, body: `@${hmHandle} can you call her? cc @${ivHandle} @nobody` });
+    ok(note.mentioned === 1 && note.unmatched.includes(ivHandle) && note.unmatched.includes("nobody"), `mentions: ${JSON.stringify(note)}`);
+    const row = await db.note.findUnique({ where: { id: note.id } });
+    ok(row.mentions.length === 1 && row.mentions[0] === hm.id && row.authorId === a.id, "the note's mentions or author are wrong");
+    const theirs = await appsData.mentionsFor(a.id, hm.id, { jobIds: [job2.id] });
+    ok(theirs.length === 1 && theirs[0].applicationId === app2 && theirs[0].viaClaude, "the mention isn't on their Today");
+    const offJob = await call("add_note", a, { application_id: app, body: `@${hmHandle} have a look` });
+    ok(offJob.mentioned === 0 && offJob.unmatched.includes(hmHandle), "a hiring manager was mentioned on a job they can't open");
+    ok((await appsData.mentionsFor(b.id, hm.id)).length === 0, "another workspace sees the mention");
+  });
+
+  await check("a snooze keeps an applicant off the brief until it wakes, and a hiring manager snoozes only their own job's applicants", async () => {
+    await call("set_tier", a, { application_id: app2, tier: null });
+    await db.application.update({ where: { id: app2 }, data: { proposedTier: "B", proposedReason: "Probe." } });
+    const listedIn = async () => (await call("daily_brief", a, {})).proposalsToDecide.items.some((x) => x.applicationId === app2);
+    ok(await listedIn(), "the proposal isn't on the brief to begin with");
+    const later = new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString();
+    const snoozed = await call("snooze_applicants", a, { application_id: app2, until: later });
+    ok(snoozed.snoozed === 1, "snooze_applicants didn't snooze");
+    ok(!(await listedIn()), "a snoozed applicant is still on the brief");
+    ok((await call("daily_brief", a, {})).snoozed >= 1, "the brief doesn't count the snoozed");
+    await refuses(call("snooze_applicants", a, { application_id: app2, until: "2020-01-01" }), /in the past/);
+    await call("snooze_applicants", a, { application_id: app2, until: null });
+    ok(await listedIn(), "waking didn't bring them back");
+    ok(!(await rpcCall(hm, "snooze_applicants", { application_id: app2, until: later })).error, "a hiring manager can't snooze their own job's applicant");
+    ok((await rpcCall(hm, "snooze_applicants", { application_ids: [app2, app], until: later })).error, "a hiring manager snoozed an applicant on another job");
+    await call("snooze_applicants", a, { application_id: app2, until: null });
+  });
+
+  await check("replies from applicants are filed under their application from the inbox, and nothing else is kept", async () => {
+    await refuses(call("set_mailbox", a, { imap_host: "imap.example.com" }), /Connect the mailbox first/);
+    await call("set_mailbox", a, { host: "127.0.0.1", port: smtp.port, security: "none", username: "a@probe.invalid", password: "right-password", from_email: `hiring-${stamp}@probe.invalid` });
+    try {
+      // A server that isn't there: nothing is saved.
+      await refuses(call("set_mailbox", a, { imap_host: "127.0.0.1", imap_port: 1 }), /Couldn't reach/);
+      ok((await call("set_mailbox", a, {})).replies.on === false, "replies turned on after a failed sign-in");
+      const replyJob = await call("create_job", a, { title: "Reply Probe Role", status: "OPEN" });
+      const rid = (await call("add_applicant", a, { job_id: replyJob.id, name: "Rae Reply", email: `rae-${stamp}@probe.invalid` })).applicationId;
+      const mails = [
+        { messageId: `<r1-${stamp}@probe>`, from: `RAE-${stamp}@probe.invalid`, subject: "Re: Interview", date: new Date(), text: "Tuesday works.\n\nOn Mon, Dana wrote:\n> Does Tuesday work?" },
+        { messageId: `<r2-${stamp}@probe>`, from: `stranger-${stamp}@probe.invalid`, subject: "Newsletter", date: new Date(), text: "Buy now" },
+      ];
+      ok((await repliesData.fileReplies(a.id, mails)) === 1, "the wrong number of emails were filed");
+      ok((await repliesData.fileReplies(a.id, mails)) === 0, "the same email was filed twice");
+      ok((await repliesData.fileReplies(b.id, mails)) === 0, "another workspace filed A's applicant's reply");
+      ok((await db.message.count({ where: { body: { contains: "Buy now" } } })) === 0, "mail from a stranger was stored");
+      const got = await call("get_application", a, { application_id: rid, timeline: true });
+      const reply = got.messages.find((m) => m.kind === "REPLY");
+      ok(reply && reply.status === "RECEIVED" && reply.body === "Tuesday works.", `the reply: ${JSON.stringify(reply)}`);
+      ok(got.timeline.some((e) => e.text === "They replied"), "the history doesn't show the reply");
+      ok((await call("daily_brief", a, {})).repliesFromApplicants.items.some((m) => m.applicationId === rid), "the brief doesn't list the reply");
+      await refuses(call("send_message", a, { message_id: reply.id }), /reply from the applicant/);
+      await refuses(messagesData.updateMessage(a.id, reply.id, { body: "edited" }), /stays as they wrote it/);
+      await refuses(messagesData.deleteDraft(a.id, reply.id), /stay in the record/);
+      await refuses(call("save_message", a, { application_id: rid, kind: "OTHER", body: "x", status: "RECEIVED" }));
+      await call("set_mailbox", a, { replies: false });
+    } finally {
+      await call("set_mailbox", a, { disconnect: true });
+    }
+  });
+
+  await check("an applicant withdraws from their status page: out of the running, interviews cancelled, the team told", async () => {
+    const wJob = await call("create_job", a, { title: "Withdraw Probe Role", status: "OPEN" });
+    const wid = (await call("add_applicant", a, { job_id: wJob.id, name: "Wes Withdraw", email: `wes-${stamp}@probe.invalid` })).applicationId;
+    await call("schedule_interview", a, { application_id: wid, title: "First call", scheduled_at: new Date(Date.now() + 3 * 86_400_000).toISOString() });
+    const token = (await db.application.findUnique({ where: { id: wid } })).screenToken;
+    ok((await publicData.publicApplicantStatus(token)).canWithdraw, "the status page doesn't offer to withdraw");
+    await publicData.withdrawApplication(token);
+    await publicData.withdrawApplication(token);
+    const got = await call("get_application", a, { application_id: wid, timeline: true });
+    ok(got.stage === "REJECTED" && got.withdrawnAt, `after withdrawing: ${got.stage}`);
+    ok(got.timeline.some((e) => /Withdrew/.test(e.text)), "the history doesn't say they withdrew");
+    ok((await db.interview.findFirst({ where: { applicationId: wid } })).status === "CANCELLED", "their interview wasn't cancelled");
+    ok((await db.stageChange.count({ where: { applicationId: wid, to: "REJECTED" } })) === 1, "withdrawing twice moved them twice");
+    const page = await publicData.publicApplicantStatus(token);
+    ok(page.status === "closed" && page.withdrawnAt && !page.canWithdraw, "the status page doesn't show the withdrawal");
+    ok((await call("daily_brief", a, {})).withdrew.items.some((x) => x.applicationId === wid), "the brief doesn't say who withdrew");
+    await refuses(publicData.withdrawApplication("not-a-token"), /isn't valid/);
+    const hired = (await call("add_applicant", a, { job_id: wJob.id, name: "Hal Hired", email: `hal-${stamp}@probe.invalid` })).applicationId;
+    await call("move_stage", a, { application_id: hired, stage: "HIRED" });
+    await refuses(publicData.withdrawApplication((await db.application.findUnique({ where: { id: hired } })).screenToken), /hired/);
+  });
+
+  await check("a draft sent later goes at 9am the applicant's time, once, and not before it's due", async () => {
+    await call("set_mailbox", a, { host: "127.0.0.1", port: smtp.port, security: "none", username: "a@probe.invalid", password: "right-password", from_email: `hiring-${stamp}@probe.invalid` });
+    try {
+      const lJob = await call("create_job", a, { title: "Later Probe Role", status: "OPEN" });
+      const lid = (await call("add_applicant", a, { job_id: lJob.id, name: "Lou Later", email: `lou-${stamp}@probe.invalid` })).applicationId;
+      await db.candidate.updateMany({ where: { email: `lou-${stamp}@probe.invalid` }, data: { timeZone: "Asia/Manila" } });
+      const draft = await call("save_message", a, { application_id: lid, kind: "OTHER", subject: "Hello", body: "A note for the morning." });
+      const later = await call("send_message", a, { message_id: draft.id, send_at: "morning" });
+      ok(later.status === "DRAFT" && new Date(later.sendAt).getUTCHours() === 1, `morning in Manila is ${later.sendAt}`);
+      await refuses(call("send_message", a, { message_id: draft.id, send_at: "2020-01-01T00:00:00Z" }), /passed/);
+      await refuses(call("send_message", b, { message_id: draft.id, send_at: "morning" }), /No message/);
+      const before = smtp.received.length;
+      await mailboxData.sendScheduled(new Date());
+      ok(smtp.received.length === before, "it went before its time");
+      const due = new Date(new Date(later.sendAt).getTime() + 60_000);
+      await mailboxData.sendScheduled(due);
+      await mailboxData.sendScheduled(due);
+      ok(smtp.received.length === before + 1, `it went ${smtp.received.length - before} times`);
+      const sent = await db.message.findUnique({ where: { id: draft.id } });
+      ok(sent.status === "SENT" && sent.sendAt === null, "it wasn't marked sent");
+      await refuses(call("send_message", a, { message_id: draft.id, send_at: "morning" }), /Only a draft/);
+      const second = await call("save_message", a, { application_id: lid, kind: "OTHER", body: "Never mind." });
+      await call("send_message", a, { message_id: second.id, send_at: "morning" });
+      ok((await call("send_message", a, { message_id: second.id, send_at: "" })).sendAt === null, "'' didn't take it off the schedule");
+    } finally {
+      await call("set_mailbox", a, { disconnect: true });
+    }
+  });
+
+  await check("someone who passed every must-have on a job with a screening form is suggested for screening until an invite is drafted", async () => {
+    const sJob = await call("create_job", a, { title: "Screen Probe Role", status: "OPEN" });
+    const sid = (await call("add_applicant", a, { job_id: sJob.id, name: "Sam Screen", email: `sam-${stamp}@probe.invalid` })).applicationId;
+    await db.application.update({ where: { id: sid }, data: { qualified: true } });
+    const listed = async () => (await call("daily_brief", a, {})).readyForScreening.items.some((x) => x.applicationId === sid);
+    ok(!(await listed()), "suggested for screening on a job with no screening form");
+    await call("create_screening_form", a, { job_id: sJob.id, name: "A few questions", questions: [{ id: "q", label: "Why this role?", type: "short_text" }] });
+    ok(await listed(), "not suggested once the job has a screening form");
+    await call("save_message", a, { application_id: sid, kind: "SCREENING_INVITE", body: "Here's the form." });
+    ok(!(await listed()), "still suggested after the invite was drafted");
+  });
+
+  await check("an applicant reads and answers an extended offer on their own page; drafts, old versions and other workspaces can't be", async () => {
+    const oJob = await call("create_job", a, { title: "Offer Page Probe Role", status: "OPEN" });
+    const oid = (await call("add_applicant", a, { job_id: oJob.id, name: "Ola Offer", email: `ola-${stamp}@probe.invalid` })).applicationId;
+    const v1 = await call("record_offer", a, { application_id: oid, pay_amount: 40000, pay_currency: "PHP", pay_period: "month", hours: "40 a week" });
+    ok(v1.link && /\/offer\//.test(v1.link) && !("token" in v1), `record_offer's link: ${v1.link}`);
+    const t1 = v1.link.split("/offer/")[1];
+    const draft = await publicData.publicOffer(t1);
+    ok(draft.state === "not_ready" && draft.terms === null, "a DRAFT offer shows its terms");
+    await refuses(publicData.answerOffer(t1, { accept: true, name: "Ola Offer" }), /can't be answered/);
+    const v2 = await call("record_offer", a, { application_id: oid, pay_amount: 45000 });
+    await call("record_offer", a, { offer_id: v2.id, status: "EXTENDED" });
+    const t2 = v2.link.split("/offer/")[1];
+    ok((await publicData.publicOffer(t1)).state === "replaced", "the old version's link still offers it");
+    await refuses(publicData.answerOffer(t1, { accept: true, name: "Ola Offer" }), /replaced/);
+    const page = await publicData.publicOffer(t2);
+    ok(page.state === "extended" && /45,000/.test(page.terms.pay) && page.terms.hours === "40 a week", `the page: ${JSON.stringify(page)}`);
+    ok(!JSON.stringify(page).includes(`ola-${stamp}`), "the offer page shows the applicant's email");
+    await refuses(publicData.answerOffer(t2, { accept: true, name: " " }), /full name/);
+    await publicData.answerOffer(t2, { accept: true, name: "Ola  Offer" });
+    await publicData.answerOffer(t2, { accept: false });
+    const row = await db.offer.findUnique({ where: { id: v2.id } });
+    ok(row.status === "ACCEPTED" && row.answeredBy === "applicant" && row.acceptedName === "Ola Offer", `after accepting then declining: ${row.status} ${row.acceptedName}`);
+    ok((await db.application.findUnique({ where: { id: oid } })).stage !== "HIRED", "accepting hired them");
+    ok((await call("daily_brief", a, {})).offersAnswered.items.some((x) => x.applicationId === oid && x.answer === "ACCEPTED"), "the brief doesn't show the answer");
+    const prep = await call("prep_message", a, { application_id: oid, kind: "OFFER" });
+    ok(prep.offer.link === v2.link, "prep_message doesn't give the latest version's link");
+    await refuses(call("prep_message", b, { application_id: oid, kind: "OFFER" }));
+    ok((await publicData.publicOffer("nope")) === null, "a made-up token found an offer");
+  });
+
+  await check("a referral link credits the teammate, a hire lists its handoff, and an evergreen job skips closing", async () => {
+    const rJob = await call("create_job", a, { title: "Referral Probe Role", status: "OPEN" });
+    const rListing = await call("create_listing", a, { job_id: rJob.id, board: "careers", title: "Referral Probe Role", body: "Come work with us." });
+    await call("update_listing", a, { listing_id: rListing.id, status: "LIVE" });
+    const rSlug = rListing.applyUrl.split("/").pop();
+    const mine = (await call("get_listing", a, { listing_id: rListing.id })).referralUrl;
+    const code = new URL(mine).searchParams.get("ref");
+    ok(code && mine.startsWith(rListing.applyUrl), `referralUrl: ${mine}`);
+    ok((await call("get_listing", a, { listing_id: rListing.id })).referralUrl === mine, "the code changed on a second read");
+    const theirs = await teamData.referralCode(b.id, b.id);
+    const bare = (name, email, ref) => ({ name, email, answers: {}, telemetry: {}, recorded: false, durationMs: 0, ref });
+    const viaRef = await publicData.submitApplication(rSlug, bare("Rae Referred", `rae-${stamp}@probe.invalid`, code));
+    const viaOther = await publicData.submitApplication(rSlug, bare("Oli Other", `oli-${stamp}@probe.invalid`, theirs));
+    ok((await call("get_application", a, { application_id: viaRef.applicationId })).referredBy, "the referral wasn't recorded");
+    ok((await call("get_application", a, { application_id: viaOther.applicationId })).referredBy === null, "another workspace's code was credited");
+    const report = await call("listing_report", a, { job_id: rJob.id });
+    ok(report.referrals.length === 1 && report.referrals[0].applicants === 1, `referrals: ${JSON.stringify(report.referrals)}`);
+
+    const hJob = await call("create_job", a, { title: "Handoff Probe Role", status: "OPEN" });
+    const hired = (await call("add_applicant", a, { job_id: hJob.id, name: "Hal Hired", email: `hal-${stamp}@probe.invalid` })).applicationId;
+    await call("add_applicant", a, { job_id: hJob.id, name: "Wyn Waiting", email: `wyn-${stamp}@probe.invalid` });
+    ok((await call("get_application", a, { application_id: hired })).handoff === null, "a handoff before the hire");
+    await call("move_stage", a, { application_id: hired, stage: "HIRED" });
+    let h = (await call("get_application", a, { application_id: hired })).handoff;
+    ok(h && h.of === 5 && h.done === 0 && h.items.find((x) => x.key === "others").how.startsWith("1 applicant"), `handoff: ${JSON.stringify(h)}`);
+    ok((await call("daily_brief", a, {})).handoffsOpen.items.some((x) => x.applicationId === hired && x.next === "Offer accepted"), "the brief doesn't list the open handoff");
+    const o = await call("record_offer", a, { application_id: hired, pay_amount: 1000, start_date: "2027-01-04" });
+    await call("record_offer", a, { offer_id: o.id, status: "ACCEPTED" });
+    await call("close_out_job", a, { job_id: hJob.id, close_job: true });
+    h = (await call("get_application", a, { application_id: hired })).handoff;
+    ok(h.done === 4 && !h.items.find((x) => x.key === "welcome").done, `after the offer and close-out: ${JSON.stringify(h)}`);
+    await call("update_job", a, { job_id: hJob.id, evergreen: true, status: "OPEN" });
+    h = (await call("get_application", a, { application_id: hired })).handoff;
+    ok(h.of === 3 && !h.items.some((x) => x.key === "closed"), "an evergreen job still asks to close");
+    ok((await call("get_job", a, { job_id: hJob.id })).evergreen === true, "evergreen didn't save");
+    await jobsData.archiveJob(a.id, hJob.id);
+    await jobsData.archiveJob(a.id, rJob.id);
+  });
+
+  await check("Recent from Claude downloads as CSV, with formulas defused, and only the workspace's own", async () => {
+    await db.toolCall.create({ data: { userId: a.id, personId: a.id, tool: "add_note", ok: true } });
+    await db.toolCall.create({ data: { userId: b.id, personId: b.id, tool: "add_note", ok: true } });
+    const csv = await activityData.toolCallsCsv(a.id, new Map([["add_note", "=HYPERLINK(1)"]]));
+    const lines = csv.trim().split("\r\n");
+    ok(lines[0].startsWith('"When (UTC)"') && lines.length >= 2, "the CSV has no header or rows");
+    ok(csv.includes(`"'=HYPERLINK(1)"`), "a cell starting with = wasn't defused");
+    ok(!csv.includes("Probe b"), "B's activity is in A's CSV");
   });
 
   await check("the owner changes a role, withdraws an invite and removes a teammate, whose connection then stops", async () => {
@@ -1284,6 +1798,8 @@ try {
     ["get_application", { application_id: ids.application_id }],
     ["rank_applicants", { job_id: ids.job_id, rankings: [{ application_id: ids.application_id, tier: "C", reason: "Nothing in the application speaks to running an inbox." }] }],
     ["set_tier", { application_id: ids.application_id, tier: "C" }],
+    ["set_tier", { application_ids: [ids.application_id], tier: "C" }],
+    ["archive_applications", { application_ids: [ids.application_id] }],
     ["read_upload", { upload_id: ids.upload_id }],
     ["add_applicant", { job_id: ids.job_id, name: "Spy", email: "spy@probe.invalid" }],
     ["import_applicants", { job_id: ids.job_id, csv: "Name,Email\nSpy,spy@probe.invalid\n", dry_run: false }],
@@ -1301,6 +1817,7 @@ try {
     ["save_message_template", { template_id: templateId, body: "x" }],
     ["save_message_template", { template_id: templateId, delete: true }],
     ["add_note", { application_id: ids.application_id, body: "x" }],
+    ["snooze_applicants", { application_id: ids.application_id, until: null }],
     ["prep_message", { application_id: ids.application_id, kind: "REJECTION" }],
     ["save_message", { application_id: ids.application_id, kind: "OTHER", body: "x" }],
     ["save_message", { message_id: message.id, status: "SENT" }],

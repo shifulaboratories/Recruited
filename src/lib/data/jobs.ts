@@ -31,6 +31,10 @@ export type JobInput = {
   rubric?: string;
   afterApply?: string;
   status?: JobStatus;
+  /** Always hiring: a hire doesn't fill it. */
+  evergreen?: boolean;
+  /** Offer the voluntary demographics survey after applying (US roles). */
+  demographicsSurvey?: boolean;
 };
 
 function check(input: JobInput) {
@@ -64,6 +68,8 @@ export async function createJob(userId: string, input: JobInput & { title: strin
       rubric: input.rubric ?? "",
       afterApply: input.afterApply ?? "",
       status: input.status ?? "DRAFT",
+      evergreen: input.evergreen ?? false,
+      demographicsSurvey: input.demographicsSurvey ?? false,
       closedAt: input.status === "CLOSED" ? new Date() : null,
     },
   });
@@ -114,6 +120,8 @@ export async function duplicateJob(userId: string, jobId: string, input: JobInpu
         rubric: input.rubric ?? from.rubric,
         afterApply: input.afterApply ?? from.afterApply,
         steps: from.steps ?? [],
+        evergreen: input.evergreen ?? from.evergreen,
+        demographicsSurvey: input.demographicsSurvey ?? from.demographicsSurvey,
         status: "DRAFT",
       },
     });
@@ -207,4 +215,27 @@ export async function navCounts(userId: string, opts: { jobIds?: string[] } = {}
     db.application.count({ where: { userId, archivedAt: null, job: { userId, archivedAt: null, ...scope } } }),
   ]);
   return { open, applicants };
+}
+
+/**
+ * How many applied to each job on each of the last `days` days (UTC), oldest
+ * first: the sparkline on a job's card on Jobs. Archived jobs and applications
+ * don't count. jobIds narrows to a hiring manager's jobs.
+ */
+export async function arrivalsByDay(userId: string, opts: { jobIds?: string[]; days?: number; now?: Date } = {}) {
+  const days = Math.min(Math.max(opts.days ?? 14, 1), 90);
+  const now = opts.now ?? new Date();
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const since = new Date(today - (days - 1) * 86_400_000);
+  const rows = await db.application.findMany({
+    where: { userId, archivedAt: null, job: { archivedAt: null }, createdAt: { gte: since }, ...(opts.jobIds ? { jobId: { in: opts.jobIds } } : {}) },
+    select: { jobId: true, createdAt: true },
+  });
+  const out: Record<string, number[]> = {};
+  for (const r of rows) {
+    const day = Math.floor((r.createdAt.getTime() - since.getTime()) / 86_400_000);
+    if (day < 0 || day >= days) continue;
+    (out[r.jobId] ??= Array(days).fill(0))[day]++;
+  }
+  return out;
 }

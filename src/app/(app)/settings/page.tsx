@@ -24,6 +24,12 @@ import {
   requireTwoFactorAction,
   resetTeammateTwoFactorAction,
   saveReceiptAction,
+  saveBriefEmailAction,
+  saveRepliesAction,
+  addWebhookAction,
+  updateWebhookAction,
+  removeWebhookAction,
+  testWebhookAction,
   saveTemplateAction,
   deleteTemplateAction,
   addStarterTemplatesAction,
@@ -38,7 +44,9 @@ import { MAX_RETENTION_MONTHS, privacyNotice } from "@/lib/privacy";
 import { addressWarning, publicAddress, spamCheckStatus } from "@/lib/data/settings";
 import { hasSample } from "@/lib/data/sample";
 import { ALERT_AT, instanceHealth, latestRelease } from "@/lib/data/system";
-import { ActionForm, ConnectionUrl, LocalTime } from "@/components/forms";
+import { ActionForm, ConnectionUrl, LocalTime, TimeZoneField } from "@/components/forms";
+import { getBriefEmail } from "@/lib/data/brief-mail";
+import { EVENT_LABEL, EVENTS, listWebhooks } from "@/lib/data/notify";
 import { RestoreBackup } from "@/components/restore-backup";
 import { RenewRecoveryCodes, TwoFactorConfirm } from "@/components/two-factor";
 import { pendingTwoFactor, twoFactorStatus } from "@/lib/data/two-factor";
@@ -245,6 +253,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                   <a className="text-rt-primary underline" href={`/careers/${user.careersSlug}`} target="_blank" rel="noreferrer">
                     Open your careers page
                   </a>
+                  <span className="text-rt-faint">
+                    {" "}
+                    · Job feed for boards that take one: <code className="text-[11.5px]">{origin}/careers/{user.careersSlug}/feed.xml</code>
+                  </span>
                 </p>
               )}
             </ActionForm>
@@ -253,10 +265,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   }
 
   async function MailboxTab() {
-    const mail = await getMailbox(userId);
+    const [mail, hooks] = await Promise.all([getMailbox(userId), listWebhooks(userId)]);
     // Never prefill the address made before the setup screen existed.
     const realEmail = user.email.endsWith("@localhost") ? "" : user.email;
     return (
+      <div className="space-y-6">
           <section className="card p-5 space-y-4">
             <div>
               <h2 className="h-section mb-1">Your mailbox</h2>
@@ -331,12 +344,84 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                   <input className="field" name="subject" placeholder={mail.defaultReceipt.subject} defaultValue={mail.receipt.subject} />
                   <textarea className="field min-h-28" name="body" placeholder={mail.defaultReceipt.body} defaultValue={mail.receipt.body} />
                 </ActionForm>
+                <div className="border-t border-rt-border pt-4 space-y-2" id="replies">
+                  <h3 className="font-medium text-[13px]">Replies</h3>
+                  <p className="text-[12.5px] text-rt-faint">
+                    {mail.replies.on
+                      ? `On: every fifteen minutes Recruited reads ${mail.replies.host} and files what applicants write back under their application.`
+                      : "Read what applicants write back into each applicant's messages. Recruited checks this account's inbox every fifteen minutes, read-only, with the same sign-in, and keeps only mail from applicants."}
+                    {mail.replies.on && mail.replies.checkedAt && !mail.replies.error ? " Last checked " : ""}
+                    {mail.replies.on && mail.replies.checkedAt && !mail.replies.error ? <LocalTime iso={mail.replies.checkedAt.toISOString()} /> : null}
+                  </p>
+                  {mail.replies.error && <p className="text-xs text-rt-destructive">The last check failed: {mail.replies.error}</p>}
+                  <ActionForm action={saveRepliesAction} submit={mail.replies.on ? "Save" : "Turn on"}>
+                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_90px] gap-3">
+                      <label className="block space-y-1">
+                        <span className="text-rt-muted">IMAP server</span>
+                        <input className="field" name="host" placeholder="imap.gmail.com" defaultValue={mail.replies.host} autoComplete="off" />
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="text-rt-muted">Port</span>
+                        <input className="field" name="port" inputMode="numeric" defaultValue={mail.replies.port} />
+                      </label>
+                    </div>
+                    <p className="text-[12.5px] text-rt-faint">Gmail: imap.gmail.com. Microsoft 365: outlook.office365.com. Leave it empty and save to stop.</p>
+                  </ActionForm>
+                </div>
                 <form action={disconnectMailboxAction}>
                   <button className="btn btn-quiet text-xs">Disconnect the mailbox</button>
                 </form>
               </>
             )}
           </section>
+          <section className="card p-5 space-y-4" aria-labelledby="webhooks">
+            <div>
+              <h2 id="webhooks" className="h-section mb-1">Slack and webhooks</h2>
+              <p className="text-[12.5px] text-rt-muted">
+                Post a line to a Slack channel, or JSON to any https address, when something happens. It carries the applicant&apos;s name, the job, the
+                stage or tier and a link into Recruited, never an email address, a phone number or an answer. For Slack, make an incoming webhook in your
+                Slack workspace and paste its URL. A JSON hook is signed: X-Recruited-Signature is sha256= and the HMAC of the body with the hook&apos;s secret.
+              </p>
+            </div>
+            {hooks.length > 0 && (
+              <ul className="divide-y divide-rt-border">
+                {hooks.map((h) => (
+                  <li key={h.id} className="py-2.5 space-y-2">
+                    <div className="flex flex-wrap items-baseline gap-x-3">
+                      <span className="font-medium break-all">{h.kind === "slack" ? "Slack" : "JSON"}: {h.url.replace(/^https:\/\//, "").slice(0, 48)}…</span>
+                      <span className={`text-xs ${h.lastError ? "text-rt-destructive" : "text-rt-faint"}`}>
+                        {h.lastAt ? (h.lastError ? `Last try failed: ${h.lastError}` : `Last sent, answered ${h.lastStatus}`) : "Nothing sent yet"}
+                      </span>
+                    </div>
+                    <details className="text-sm">
+                      <summary className="btn btn-quiet text-xs cursor-pointer">Events, test or remove</summary>
+                      <ActionForm action={updateWebhookAction.bind(null, h.id)} submit="Save events" className="pt-3">
+                        <WebhookEvents chosen={h.events} />
+                      </ActionForm>
+                      {h.secret && <p className="pt-3 text-[12.5px] text-rt-faint break-all">Secret: <code>{h.secret}</code></p>}
+                      <ActionForm action={testWebhookAction.bind(null, h.id)} submit="Send a test" className="pt-3">
+                        {null}
+                      </ActionForm>
+                      <form action={removeWebhookAction.bind(null, h.id)} className="pt-3">
+                        <button className="btn btn-quiet text-xs">Remove this hook</button>
+                      </form>
+                    </details>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <details className="text-sm">
+              <summary className="btn text-xs cursor-pointer">Add a hook</summary>
+              <ActionForm action={addWebhookAction} submit="Add" className="pt-3">
+                <label className="block space-y-1">
+                  <span className="text-rt-muted">URL</span>
+                  <input className="field" name="url" type="url" placeholder="https://hooks.slack.com/services/…" required autoComplete="off" />
+                </label>
+                <WebhookEvents chosen={["applied", "a_tier", "hired"]} />
+              </ActionForm>
+            </details>
+          </section>
+      </div>
     );
   }
 
@@ -427,9 +512,44 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   }
 
   async function AccountTab() {
-    const [sessions, twoFactor, pending] = await Promise.all([listSessions(person.id, await currentSessionHash()), twoFactorStatus(person.id), pendingTwoFactor(person.id)]);
+    const [sessions, twoFactor, pending, briefMail, mail] = await Promise.all([
+      listSessions(person.id, await currentSessionHash()),
+      twoFactorStatus(person.id),
+      pendingTwoFactor(person.id),
+      getBriefEmail(person.id),
+      getMailbox(userId),
+    ]);
     return (
       <div className="space-y-6">
+          <section className="card p-5 space-y-3" aria-labelledby="brief-email">
+            <div>
+              <h2 id="brief-email" className="h-section">The daily brief by email</h2>
+              <p className="text-[12.5px] text-rt-faint">
+                {seat.role === "OWNER" || seat.role === "RECRUITER"
+                  ? "Once a day, to " + briefMail.to + ": who applied, what's waiting for a decision, interviews in the next two days and scorecards still owed."
+                  : "Once a day, to " + briefMail.to + ": your interviews in the next two days and the ones still waiting for a scorecard."}{" "}
+                A day with nothing in it sends nothing.
+                {mail.connected ? "" : " It goes out through the workspace's mailbox, and none is connected yet, so nothing is sent until the owner connects one."}
+              </p>
+            </div>
+            <ActionForm action={saveBriefEmailAction} submit="Save">
+              <label className="flex items-center gap-2 text-[13px]">
+                <input type="checkbox" name="on" defaultChecked={briefMail.on} /> Email me the brief
+              </label>
+              <label className="block space-y-1 max-w-[200px]">
+                <span className="text-rt-muted">At</span>
+                <select className="field" name="hour" defaultValue={briefMail.hour}>
+                  {Array.from({ length: 24 }, (_, h) => (
+                    <option key={h} value={h}>
+                      {`${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? "AM" : "PM"}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <TimeZoneField name="timeZone" saved={briefMail.timeZone === "UTC" ? "" : briefMail.timeZone} />
+              <p className="text-[12.5px] text-rt-faint">In your time zone, which this browser gives when you save{briefMail.on ? ` (now ${briefMail.timeZone})` : ""}.</p>
+            </ActionForm>
+          </section>
           <section className="card p-5 space-y-3" aria-labelledby="two-factor">
             <div>
               <h2 id="two-factor" className="h-section">Two-factor sign-in</h2>
@@ -523,6 +643,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 detail={`${health.errors.lastSevenDays} in the last seven days. ${ALERT_AT} or more in an hour emails you${mailboxOn ? "" : " once a mailbox is connected"}, at most once a day${health.errors.lastAlertSent ? `; the last went out ${utc(health.errors.lastAlertSent)}` : ""}.`}
               />
               <HealthRow
+                ok={health.slowQueries.lastSevenDays < 20}
+                label="Slow queries"
+                detail={
+                  health.slowQueries.lastSevenDays === 0
+                    ? `none over ${health.slowQueries.thresholdMs} ms in the last seven days`
+                    : `${health.slowQueries.lastSevenDays} over ${health.slowQueries.thresholdMs} ms in the last seven days; the slowest took ${health.slowQueries.slowest[0]?.ms ?? 0} ms`
+                }
+              />
+              <HealthRow
                 ok={!!health.backgroundJobs.retention && Date.now() - health.backgroundJobs.retention.getTime() < 2 * 86400_000}
                 label="Background jobs"
                 detail={
@@ -553,6 +682,19 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                   {health.errors.recent.map((e, i) => (
                     <li key={i}>
                       <LocalTime iso={e.createdAt.toISOString()} /> {e.where}: {e.message}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            {health.slowQueries.slowest.length > 0 && (
+              <details className="text-[12.5px]">
+                <summary className="cursor-pointer text-rt-muted">The slowest queries this week</summary>
+                <p className="mt-2 text-rt-faint">The statement only, never the values in it. Many on the same statement are worth an issue on GitHub.</p>
+                <ul className="mt-2 space-y-1 font-mono text-[11.5px]">
+                  {health.slowQueries.slowest.map((q, i) => (
+                    <li key={i} className="break-all">
+                      <LocalTime iso={q.at.toISOString()} /> {q.ms} ms: {q.query}
                     </li>
                   ))}
                 </ul>
@@ -745,6 +887,19 @@ function RoleFields({ jobs, role, jobIds = [] }: { jobs: { id: string; title: st
 }
 
 /** A short name for a browser from its user agent, for the sessions list. A wrong guess is cosmetic. */
+function WebhookEvents({ chosen }: { chosen: string[] }) {
+  return (
+    <fieldset className="space-y-1.5">
+      <legend className="text-rt-muted text-[13px] mb-1">Send when</legend>
+      {EVENTS.map((e) => (
+        <label key={e} className="flex items-center gap-2 text-[13px]">
+          <input type="checkbox" name="events" value={e} defaultChecked={chosen.includes(e)} /> {EVENT_LABEL[e]}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 function browserName(ua: string): string {
   if (!ua) return "A browser";
   const os = /iPhone|iPad/.test(ua) ? "iPhone or iPad" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";

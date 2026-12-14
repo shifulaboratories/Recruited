@@ -25,6 +25,8 @@ model User {
   id                   String    @id @default(cuid())
   email                String    @unique
   name                 String    @default("")
+  /// The person's referral code: their apply links carry ?ref=<code>, and applications that came by it say they referred them. Made the first time it's asked for.
+  refCode              String?   @unique
   /// The company the person hires for. Shown on every public apply page.
   companyName          String    @default("")
   /// A few sentences about the company, shown on every public job page.
@@ -57,37 +59,46 @@ model User {
   recoveryCodes        String[]  @default([])
   /// On the owner's account: everyone in the workspace must use two-factor sign-in.
   requireTwoFactor     Boolean   @default(false)
+  /// This person's own choice: the daily brief by email, from the workspace's mailbox, at briefHour in timeZone.
+  briefEmail           Boolean   @default(false)
+  briefHour            Int       @default(8)
+  /// The person's time zone (IANA), from their browser when they saved it. Empty means UTC.
+  timeZone             String    @default("")
+  /// The local date (YYYY-MM-DD) the last brief went out, so one goes a day.
+  briefSentOn          String    @default("")
   createdAt            DateTime  @default(now())
 
-  sessions       Session[]
-  resets         PasswordReset[]
-  connections    Connection[]
-  jobs           Job[]
-  listings       Listing[]
-  forms          Form[]
-  candidates     Candidate[]
-  applications   Application[]
-  submissions    Submission[]
-  answers        Answer[]
-  notes          Note[]
-  uploads        Upload[]
-  messages       Message[]
-  interviews     Interview[]
-  scorecards     Scorecard[]
-  offers         Offer[]
-  references     Reference[]
-  mailbox        Mailbox?
-  offsiteBackup  OffsiteBackup?
-  scorecardLinks ScorecardLink[]
-  stageChanges   StageChange[]
-  templates      MessageTemplate[]
+  sessions           Session[]
+  resets             PasswordReset[]
+  connections        Connection[]
+  jobs               Job[]
+  listings           Listing[]
+  forms              Form[]
+  candidates         Candidate[]
+  applications       Application[]
+  submissions        Submission[]
+  answers            Answer[]
+  notes              Note[]
+  uploads            Upload[]
+  messages           Message[]
+  interviews         Interview[]
+  scorecards         Scorecard[]
+  offers             Offer[]
+  references         Reference[]
+  mailbox            Mailbox?
+  offsiteBackup      OffsiteBackup?
+  scorecardLinks     ScorecardLink[]
+  stageChanges       StageChange[]
+  templates          MessageTemplate[]
+  webhooks           Webhook[]
+  demographicAnswers DemographicAnswer[]
   /// Set when this account is a teammate in someone else's workspace.
-  membership     Membership?      @relation("MemberAccount")
+  membership         Membership?         @relation("MemberAccount")
   /// The teammates in this account's workspace.
-  members        Membership[]     @relation("WorkspaceMembers")
-  invites        Invite[]
-  toolCalls      ToolCall[]
-  challenges     LoginChallenge[]
+  members            Membership[]        @relation("WorkspaceMembers")
+  invites            Invite[]
+  toolCalls          ToolCall[]
+  challenges         LoginChallenge[]
 }
 
 /// What a teammate may do. The owner is the account the workspace belongs to.
@@ -210,36 +221,40 @@ enum JobStatus {
 
 /// A role you are hiring for. The description is the source every listing is written from.
 model Job {
-  id             String    @id @default(cuid())
-  userId         String
-  title          String
-  team           String    @default("")
-  location       String    @default("")
+  id                 String    @id @default(cuid())
+  userId             String
+  title              String
+  team               String    @default("")
+  location           String    @default("")
   /// remote | hybrid | onsite
-  workplace      String    @default("remote")
+  workplace          String    @default("remote")
   /// full_time | part_time | contract | internship | temporary
-  employmentType String    @default("full_time")
-  salaryMin      Int?
-  salaryMax      Int?
-  salaryCurrency String    @default("USD")
+  employmentType     String    @default("full_time")
+  /// Always hiring: a hire doesn't fill it, and nothing suggests closing it.
+  evergreen          Boolean   @default(false)
+  /// Offer applicants the voluntary demographics survey (US roles) after they apply.
+  demographicsSurvey Boolean   @default(false)
+  salaryMin          Int?
+  salaryMax          Int?
+  salaryCurrency     String    @default("USD")
   /// hour | month | year
-  salaryPeriod   String    @default("year")
+  salaryPeriod       String    @default("year")
   /// Markdown. The canonical description; listings are adapted from it.
-  description    String    @default("")
+  description        String    @default("")
   /// What makes an A, B or C applicant for this role, in the hiring person's words. Read by rank_applicants.
-  rubric         String    @default("")
-  status         JobStatus @default(DRAFT)
+  rubric             String    @default("")
+  status             JobStatus @default(DRAFT)
   /// When the job last became CLOSED. The retention clock starts here.
-  closedAt       DateTime?
+  closedAt           DateTime?
   /// What applicants are told happens after they apply, shown on the thank-you page. Empty uses the default.
-  afterApply     String    @default("")
+  afterApply         String    @default("")
   /// The job's own stages: [{ id, label, stage }], each inside one of the six fixed stages. See src/lib/steps.ts.
-  steps          Json      @default("[]")
+  steps              Json      @default("[]")
   /// Part of the demo workspace (load_sample_workspace). wipe_sample_workspace deletes only these.
-  sample         Boolean   @default(false)
-  archivedAt     DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  sample             Boolean   @default(false)
+  archivedAt         DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   listings     Listing[]
@@ -269,6 +284,8 @@ model Listing {
   /// "A", "B", … — unique per job and board.
   variant     String        @default("A")
   title       String
+  /// The language of the apply page's own wording: en, es or fil. The title, body and questions are shown as written.
+  language    String        @default("en")
   /// Markdown as written. The board's own format is rendered from it on read.
   body        String        @default("")
   slug        String        @unique
@@ -316,17 +333,21 @@ model Form {
 }
 
 model Candidate {
-  id        String   @id @default(cuid())
-  userId    String
-  name      String
-  email     String
-  phone     String   @default("")
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  email       String
+  phone       String   @default("")
   /// Their time zone as their browser said it when they applied or booked (IANA, e.g. Asia/Manila). Empty when unknown.
-  timeZone  String   @default("")
+  timeZone    String   @default("")
   /// Free-form links: LinkedIn, portfolio, a published Hired resume.
-  links     String[] @default([])
-  sample    Boolean  @default(false)
-  createdAt DateTime @default(now())
+  links       String[] @default([])
+  /// Earlier names this email applied under, oldest first. `name` is the latest.
+  otherNames  String[] @default([])
+  /// Addresses folded in by merge_applicants: the same person applied under these too. Mail from them files here, and a new application from one joins this person.
+  otherEmails String[] @default([])
+  sample      Boolean  @default(false)
+  createdAt   DateTime @default(now())
 
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   applications Application[]
@@ -383,17 +404,23 @@ model Application {
   requestId      String?   @unique
   /// Questions to ask on the call, written for this applicant: Probe[] (src/lib/probes.ts).
   probes         Json      @default("[]")
+  /// Kept off Today and the daily brief until this time (snooze_applicants). Null when awake.
+  snoozedUntil   DateTime?
+  /// The teammate (a User id) whose referral link they applied through. Null otherwise.
+  referredById   String?
   /// An unlisted read-only link to this applicant (/s/<slug>). Null when not shared.
   shareSlug      String?   @unique
   sharedAt       DateTime?
+  /// When the applicant withdrew from their status page. They're moved to REJECTED at the same time.
+  withdrawnAt    DateTime?
   archivedAt     DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  job          Job           @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  candidate    Candidate     @relation(fields: [candidateId], references: [id], onDelete: Cascade)
-  listing      Listing?      @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job          Job                @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  candidate    Candidate          @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  listing      Listing?           @relation(fields: [listingId], references: [id], onDelete: SetNull)
   submissions  Submission[]
   notes        Note[]
   messages     Message[]
@@ -401,6 +428,7 @@ model Application {
   offers       Offer[]
   references   Reference[]
   stageChanges StageChange[]
+  demographics DemographicAnswer?
 
   @@unique([jobId, candidateId])
   @@index([userId, jobId, stage])
@@ -503,6 +531,10 @@ model Note {
   body          String
   /// "app" or "mcp"
   writtenBy     String   @default("app")
+  /// The person who wrote it (a User id: the owner or a teammate). Null on notes from before it was kept.
+  authorId      String?
+  /// Teammates @mentioned in it (User ids), shown on their Today. Resolved when the note is saved.
+  mentions      String[] @default([])
   createdAt     DateTime @default(now())
 
   user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -522,11 +554,15 @@ enum MessageKind {
   CONFIRMATION
   /// The day before an interview, sent only when the owner turned reminders on.
   REMINDER
+  /// The applicant wrote back: read from the mailbox's inbox over IMAP. Status RECEIVED.
+  REPLY
 }
 
 enum MessageStatus {
   DRAFT
   SENT
+  /// A reply the applicant sent, read from the inbox. Never edited, never sent.
+  RECEIVED
 }
 
 /// A message to an applicant. A draft goes out one of two ways: from the
@@ -553,6 +589,10 @@ model Message {
   attempts      Int           @default(0)
   /// The interview it's about. When it has a time, sending from the mailbox attaches a calendar invite.
   interviewId   String?
+  /// A REPLY's Message-ID header, so the same email is read in once.
+  externalId    String?
+  /// A draft the person said to send later: the loop sends it from the mailbox at this time.
+  sendAt        DateTime?
   sentAt        DateTime?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
@@ -561,6 +601,7 @@ model Message {
   application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   interview   Interview?  @relation(fields: [interviewId], references: [id], onDelete: SetNull)
 
+  @@unique([userId, externalId])
   @@index([userId, applicationId])
   @@index([userId, status])
 }
@@ -665,6 +706,12 @@ model Offer {
   respondBy     DateTime?
   status        OfferStatus @default(DRAFT)
   statusAt      DateTime?
+  /// The applicant's link to read and answer this version (/offer/<token>). Made with the version.
+  token         String?     @unique
+  /// "applicant" when they answered on that page; "" when the team set the status.
+  answeredBy    String      @default("")
+  /// The full name they typed to accept.
+  acceptedName  String      @default("")
   createdAt     DateTime    @default(now())
 
   user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -720,6 +767,18 @@ model Setting {
 /// Server errors the app caught: where, what, when. Instance-level, read by
 /// the owner through instance_health. Messages are cut to 500 characters and
 /// the newest 1000 are kept.
+/// A database query that took 500 ms or more: the SQL with its $1 placeholders
+/// (never the values), how long, when. Instance-level, read by the owner
+/// through instance_health; the newest 200 are kept.
+model SlowQuery {
+  id        String   @id @default(cuid())
+  query     String
+  ms        Int
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
 model ErrorEvent {
   id        String   @id @default(cuid())
   where     String
@@ -754,6 +813,15 @@ model Mailbox {
   /// settings, for links inside mail. Never taken from an applicant's request,
   /// whose Host header they control.
   siteUrl        String    @default("")
+  /// Replies: read applicants' answers from this account's inbox over IMAP, with the same username and password. Empty host means off.
+  imapHost       String    @default("")
+  imapPort       Int       @default(993)
+  /// The inbox's UIDVALIDITY and the last UID read; a new UIDVALIDITY starts over from the last 14 days.
+  imapValidity   String    @default("")
+  imapLastUid    Int       @default(0)
+  imapCheckedAt  DateTime?
+  /// Why the last check failed, if it did. Cleared when one works.
+  imapError      String    @default("")
   verifiedAt     DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
@@ -859,4 +927,49 @@ model MessageTemplate {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, name])
+}
+
+/// Where the workspace tells another system what happened: a Slack incoming
+/// webhook (kind "slack", a line of text) or any URL taking JSON (kind "json",
+/// signed with secret). Owner-only. It carries an applicant's name, the job and
+/// a link to the app, never their email, phone or answers.
+model Webhook {
+  id         String    @id @default(cuid())
+  userId     String
+  url        String
+  kind       String    @default("json")
+  /// Which events it gets: applied, a_tier, stage, hired, booked. See src/lib/data/notify.ts.
+  events     String[]  @default([])
+  /// For kind "json": the key of the X-Recruited-Signature HMAC.
+  secret     String
+  lastAt     DateTime?
+  /// The HTTP status of the last delivery, or 0 when it didn't connect.
+  lastStatus Int?
+  lastError  String    @default("")
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// A voluntary self-identification survey answer (US EEO categories), one per application at most.
+/// Kept apart: no screen or tool that shows an applicant reads it, and demographics_report shows only
+/// counts, hiding any group smaller than five. Deleted with the application.
+model DemographicAnswer {
+  id            String   @id @default(cuid())
+  userId        String
+  applicationId String   @unique
+  jobId         String
+  /// Each is a key from src/lib/demographics.ts, or "" when skipped. "decline" is an answer.
+  gender        String   @default("")
+  ethnicity     String   @default("")
+  veteran       String   @default("")
+  disability    String   @default("")
+  createdAt     DateTime @default(now())
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, jobId])
 }

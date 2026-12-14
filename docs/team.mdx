@@ -27,8 +27,22 @@ Claude can see who has it on (`list_team`), but no tool turns it on, off or clea
 
 ## Seeing what Claude changed
 
-Jobs has a Recent from Claude list for owners and recruiters: the last twenty changes made through anyone's connected assistant, who made each one, the applicant or job it touched, and any that didn't go through. Reads aren't listed, and nothing an assistant was told is stored, only which tool it called and the ids it named. The workspace keeps the last 500.
+Jobs has a Recent from Claude list for owners and recruiters: the last twenty changes made through anyone's connected assistant, who made each one, the applicant or job it touched, and any that didn't go through. Reads aren't listed, and nothing an assistant was told is stored, only which tool it called and the ids it named. The workspace keeps the last 500. Download all as CSV, under the list, gives you the last 100 as a spreadsheet: when, who, the tool, what it touched, and whether it went through.
 
 ## Someone without an account
 
 To show one applicant to someone outside the team, `share_applicant` makes a read-only link to their answers. It never shows email, phone, notes or files, and you can turn it off again.
+
+## The daily brief by email
+
+Anyone on the team can have the daily brief emailed to them, under Settings, Account, or by telling Claude (`set_brief_email`). Pick the hour; your browser gives your time zone when you save. Owners and recruiters get what's waiting for a decision, who applied, interviews in the next two days and scorecards still owed. A hiring manager or interviewer gets their own interviews and the scorecards they still owe. A day with nothing in it sends nothing.
+
+It goes out through the workspace's connected mailbox, from that address to yours, so nothing is sent until the owner has connected one. It names applicants and jobs and links into the app; it never carries answers or contact details.
+
+## Slack and webhooks
+
+The owner can have Recruited post to a Slack channel, or send JSON to any https address, when someone applies, lands in A tier (decided, or proposed by Claude), moves stage, is hired, or picks an interview time. Add one under Settings, Mailbox, Slack and webhooks, or ask Claude (`set_webhooks`). For Slack, make an incoming webhook in your Slack workspace and paste its URL.
+
+What leaves is the applicant's name, the job, the stage or tier and a link into Recruited, which needs a sign-in. Never an email address, a phone number, an answer or a note. A JSON hook is signed: `X-Recruited-Signature` is `sha256=` followed by the HMAC-SHA256 of the body with the hook's secret, shown under the hook. Hooks only go to https on a public address, checked when you save one and again at each delivery, and a slow endpoint never slows the app down: each post waits five seconds at most and happens after the change is saved. Each hook shows how its last delivery went, and **Send a test** checks it now.
+
+Webhooks aren't in a workspace backup: a URL like that is a credential for another system, so add them again after a restore.

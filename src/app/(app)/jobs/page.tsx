@@ -2,8 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireSeat } from "@/lib/auth";
 import { seesEverything } from "@/lib/team";
-import { formatPay, listJobs } from "@/lib/data/jobs";
-import { applicationCounts, STAGES } from "@/lib/data/applications";
+import { arrivalsByDay, formatPay, listJobs } from "@/lib/data/jobs";
+import { applicationCounts, mentionsFor, STAGES } from "@/lib/data/applications";
 import { listInterviews } from "@/lib/data/interviews";
 import { boardByKey } from "@/lib/boards";
 import { createJob, dismissChecklistAction, loadSampleAction } from "@/server/actions";
@@ -13,7 +13,8 @@ import { isConnected } from "@/lib/data/connections";
 import { dailyBrief } from "@/lib/data/brief";
 import { hiringReport } from "@/lib/data/reports";
 import { STARTERS } from "@/lib/starters";
-import { ActionForm, AskClaude } from "@/components/forms";
+import { ActionForm, AskClaude, When } from "@/components/forms";
+import { Collapsible } from "@/components/collapsible";
 import { Empty, Icon, PageHeader, Stat } from "@/components/ui";
 import { STAGE_LABEL, STAGE_TONE, StageChip } from "@/components/provenance";
 import { recentToolCalls } from "@/lib/data/activity";
@@ -31,7 +32,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   const full = seesEverything(seat.role);
   const now = new Date();
   const owner = seat.role === "OWNER";
-  const [jobs, counts, interviews, brief, start, connected, report, welcome, recent] = await Promise.all([
+  const [jobs, counts, interviews, brief, start, connected, report, welcome, recent, arrivals, mentions] = await Promise.all([
     listJobs(userId, { jobIds: seat.jobIds }),
     applicationCounts(userId, { jobIds: seat.jobIds, now }),
     listInterviews(userId, { from: now.toISOString(), to: new Date(now.getTime() + WEEK).toISOString(), status: "SCHEDULED", jobIds: seat.jobIds }),
@@ -43,8 +44,20 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     owner ? null : teammateWelcome(user.id),
     // What assistants changed, workspace-wide, so only seats that see everything get it.
     full ? recentToolCalls(userId, 20) : [],
+    arrivalsByDay(userId, { jobIds: seat.jobIds, now }),
+    // Notes that @mention you: yours alone, so every seat that sees applicants gets them.
+    mentionsFor(userId, user.id, { jobIds: seat.jobIds, now }),
   ]);
-  const today = brief ? todayItems(brief) : [];
+  const today = [
+    ...mentions.map((m) => ({
+      icon: "note" as const,
+      tone: "var(--rt-primary)",
+      title: `${m.by}${m.viaClaude ? " (through Claude)" : ""} mentioned you on ${m.candidate}`,
+      sub: `${m.job} · ${m.excerpt.replace(/\s+/g, " ")}`,
+      href: `/applications/${m.applicationId}#new-note`,
+    })),
+    ...(brief ? todayItems(brief) : []),
+  ];
   const { thisWeek, aTierOpen: aTier, undecided } = counts;
   // "Owner" was the name instances made before the setup screen gave everyone their own.
   const first = user.name === "Owner" ? "" : user.name?.split(/\s+/)[0];
@@ -75,7 +88,12 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         <section className="space-y-3">
           <div className="flex items-baseline gap-3">
             <h2 className="h-section">Today</h2>
-            <AskClaude prompt="What needs me today?" compact />
+            {full && <AskClaude prompt="What needs me today?" compact />}
+            {brief && brief.snoozed > 0 && (
+              <span className="text-[12px] text-rt-faint">
+                {brief.snoozed} snoozed {brief.snoozed === 1 ? "applicant is" : "applicants are"} left off until they wake.
+              </span>
+            )}
           </div>
           <ul className="card rise divide-y divide-rt-border overflow-hidden" style={{ ["--i" as string]: 5 }}>
             {today.map((t, k) => (
@@ -195,6 +213,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                     <div className="flex items-baseline gap-2">
                       <span className="text-[28px] font-semibold tracking-tight tabular leading-none">{j.applicants}</span>
                       <span className="text-rt-muted text-[12.5px]">applicant{j.applicants === 1 ? "" : "s"}</span>
+                      <Spark days={arrivals[j.id]} />
                       {j.stages.NEW > 0 && (
                         <span className="chip ml-auto" style={{ ["--tone" as string]: "var(--rt-primary)" }}>
                           {j.stages.NEW} new
@@ -240,16 +259,39 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   );
 }
 
+/** Who applied each day for the last two weeks, as a row of small bars. Nothing when nobody did. */
+function Spark({ days }: { days?: number[] }) {
+  if (!days || !days.some(Boolean)) return null;
+  const top = Math.max(...days);
+  const total = days.reduce((a, b) => a + b, 0);
+  const label = `${total} applied in the last ${days.length} days`;
+  return (
+    <span className="ml-2 inline-flex items-end gap-px h-4" role="img" aria-label={label} title={`${label}, a bar a day, today last`}>
+      {days.map((n, i) => (
+        <span key={i} className="w-[3px] rounded-[1px]" style={{ height: n ? `${Math.max(18, (n / top) * 100)}%` : "2px", background: n ? "var(--rt-primary)" : "var(--rt-border)" }} />
+      ))}
+    </span>
+  );
+}
+
 type Calls = Awaited<ReturnType<typeof recentToolCalls>>;
 
 /** The last changes connected assistants made, so you can check Claude did what it said. */
 function Recent({ calls }: { calls: Calls }) {
   return (
-    <section className="space-y-3" aria-labelledby="recent-from-claude">
-      <div className="flex flex-wrap items-baseline gap-x-3">
-        <h2 id="recent-from-claude" className="h-section">Recent from Claude</h2>
-        <span className="text-[12px] text-rt-faint">The last changes made through a connected assistant, by anyone on the team.</span>
-      </div>
+    <section aria-labelledby="recent-from-claude">
+      <Collapsible
+        id="recent"
+        title={<h2 id="recent-from-claude" className="h-section">Recent from Claude</h2>}
+        aside={
+          <span className="text-[12px] text-rt-faint">
+            The last changes made through a connected assistant, by anyone on the team.{" "}
+            <a className="link" href="/files/activity" download>
+              Download all as CSV
+            </a>
+          </span>
+        }
+      >
       <ul className="card divide-y divide-rt-border overflow-hidden text-[12.5px]">
         {calls.map((c) => {
           const what = toolsByName.get(c.tool)?.title ?? c.tool;
@@ -263,12 +305,13 @@ function Recent({ calls }: { calls: Calls }) {
               {!c.ok && <span className="chip" style={{ ["--tone" as string]: "var(--rt-warning)" }}>Didn&apos;t go through</span>}
               <span className="flex-1" />
               <span className="text-rt-faint">
-                {c.by} · <time dateTime={c.at.toISOString()}>{c.at.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</time>
+                {c.by} · <When date={c.at} time />
               </span>
             </li>
           );
         })}
       </ul>
+      </Collapsible>
     </section>
   );
 }
@@ -280,11 +323,12 @@ function Report({ r }: { r: HiringReport }) {
   const top = r.funnel[0].reached || 1;
   const waited = r.medianDaysInStage.filter((s) => s.days !== null);
   return (
-    <section className="space-y-3">
-      <div className="flex flex-wrap items-baseline gap-x-3">
-        <h2 className="h-section">The last {r.window.days} days</h2>
-        <span className="text-[12px] text-rt-faint">Across every role. Ask Claude for one role or another window.</span>
-      </div>
+    <section>
+      <Collapsible
+        id="report"
+        title={<h2 className="h-section">The last {r.window.days} days</h2>}
+        aside={<span className="text-[12px] text-rt-faint">Across every role. Ask Claude for one role or another window.</span>}
+      >
       <div className="grid lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] gap-3">
         <div className="card p-5 space-y-2.5">
           <h3 className="text-[13px] font-medium">How far people get</h3>
@@ -331,6 +375,7 @@ function Report({ r }: { r: HiringReport }) {
           </div>
         </div>
       </div>
+      </Collapsible>
     </section>
   );
 }

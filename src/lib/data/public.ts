@@ -1,13 +1,18 @@
 import { db } from "@/lib/db";
+import { referrerFor } from "@/lib/data/team";
 import { UserError } from "@/lib/data/errors";
-import { screeningPath, upsertCandidate } from "@/lib/data/applications";
+import { screeningPath, stageChanges, upsertCandidate } from "@/lib/data/applications";
 import { failedKnockouts, FILE_TYPES, readQuestions, validateAnswer, WRITTEN_TYPES, type FormQuestion } from "@/lib/forms";
 import { classifyOrigin, readTelemetry, styleSignals } from "@/lib/provenance";
 import { secret } from "@/lib/ids";
-import { publicStatusOf } from "@/lib/applicant-status";
-import { privacyNotice } from "@/lib/privacy";
+import { publicStatusOf, statusPath } from "@/lib/applicant-status";
+import { privacyNoticeIn } from "@/lib/privacy";
+import { asLang } from "@/lib/apply-i18n";
+import { cleanSurvey } from "@/lib/demographics";
 import { addScorecard, bookingCalendar } from "@/lib/data/interviews";
+import { notify, notifyMoves } from "@/lib/data/notify";
 import { checkReferenceAnswers, REFERENCE_QUESTIONS } from "@/lib/references";
+import { formatOfferPay } from "@/lib/scorecards";
 import { accepts, acceptLabel, cleanFilename, isVideo, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_VIDEO_BYTES, sniffMime } from "@/lib/files";
 
 /**
@@ -37,6 +42,8 @@ export type PublicPayload = {
   requestId?: string;
   /** The applicant's time zone, from their browser (already checked). */
   timeZone?: string;
+  /** A teammate's referral code from the apply link's ?ref=, if it had one. */
+  ref?: string;
 };
 
 /** A unique-constraint failure on requestId: a second tap of the same send got there at the same moment. */
@@ -66,11 +73,13 @@ export async function publicListing(listingSlug: string) {
     /** Whether a receipt is emailed after applying, so the thank-you page doesn't say otherwise. */
     emailsReceipt: !!l.user.mailbox?.receiptOn,
     /** Who gets the application, how long it's kept, where to write. The rule it states is the one privacy.ts enforces. */
-    privacyNotice: privacyNotice({
+    privacyNotice: privacyNoticeIn(l.language, {
       company: l.user.companyName,
       retentionMonths: l.user.retentionMonths,
       contactEmail: l.user.privacyEmail || l.user.mailbox?.fromEmail || "",
     }),
+    /** The language of the page's own wording (en, es, fil). The listing and questions are shown as written. */
+    language: asLang(l.language),
     afterApply: l.job.afterApply,
     board: l.board,
     title: l.title,
@@ -118,6 +127,39 @@ export async function publicCareers(careersSlug: string) {
     jobs: jobs.map((j) => ({
       title: j.listings[0]!.title,
       team: j.team,
+      location: j.location,
+      workplace: j.workplace,
+      employmentType: j.employmentType,
+      salaryMin: j.salaryMin,
+      salaryMax: j.salaryMax,
+      salaryCurrency: j.salaryCurrency,
+      salaryPeriod: j.salaryPeriod,
+      applyPath: `/apply/${j.listings[0]!.slug}`,
+    })),
+  };
+}
+
+/**
+ * The careers page as a job feed, for boards that read one (Indeed's XML
+ * format, which most aggregators also take). The same jobs and facts as the
+ * page, plus each careers listing's text. Public, like the page.
+ */
+export async function careersFeed(careersSlug: string) {
+  const u = await db.user.findUnique({ where: { careersSlug }, select: { id: true, companyName: true, companyWebsite: true } });
+  if (!u) return null;
+  const jobs = await db.job.findMany({
+    where: { userId: u.id, archivedAt: null, status: "OPEN", listings: { some: { board: "careers", status: "LIVE" } } },
+    orderBy: { createdAt: "desc" },
+    include: { listings: { where: { board: "careers", status: "LIVE" }, orderBy: { variant: "asc" }, take: 1, select: { id: true, slug: true, title: true, body: true, updatedAt: true } } },
+  });
+  return {
+    company: u.companyName,
+    companyWebsite: u.companyWebsite,
+    jobs: jobs.map((j) => ({
+      id: j.listings[0]!.id,
+      title: j.listings[0]!.title,
+      body: j.listings[0]!.body,
+      date: j.listings[0]!.updatedAt,
       location: j.location,
       workplace: j.workplace,
       employmentType: j.employmentType,
@@ -191,6 +233,13 @@ export class FormErrors extends UserError {
 }
 
 export async function submitApplication(listingSlug: string, p: PublicPayload) {
+  const r = await saveApplication(listingSlug, p);
+  // Tell the workspace's hooks after the application is saved; a repeat of a send that landed is not news.
+  if (!r.repeat) notify(r.userId, { event: "applied", applicationIds: [r.applicationId] });
+  return r;
+}
+
+async function saveApplication(listingSlug: string, p: PublicPayload) {
   const l = await db.listing.findUnique({
     where: { slug: listingSlug },
     include: { job: { include: { forms: { where: { kind: "APPLICATION" } } } } },
@@ -228,10 +277,11 @@ export async function submitApplication(listingSlug: string, p: PublicPayload) {
 
   const hasKnockouts = questions.some((q) => q.knockout);
   const requestId = p.requestId ?? null;
+  const referredById = await referrerFor(userId, p.ref);
   try {
     return await db.$transaction(async (tx) => {
       const app = existing
-        ? await tx.application.update({ where: { id: existing.id }, data: { archivedAt: null, stage: "NEW", step: null, listingId: l.id, qualified: hasKnockouts ? built.failed.length === 0 : null, requestId } })
+        ? await tx.application.update({ where: { id: existing.id }, data: { archivedAt: null, stage: "NEW", step: null, listingId: l.id, qualified: hasKnockouts ? built.failed.length === 0 : null, requestId, ...(referredById ? { referredById } : {}) } })
         : await tx.application.create({
             data: {
               userId,
@@ -239,6 +289,7 @@ export async function submitApplication(listingSlug: string, p: PublicPayload) {
               candidateId: candidate.id,
               listingId: l.id,
               source: l.board,
+              referredById,
               screenToken: secret("scr"),
               qualified: hasKnockouts ? built.failed.length === 0 : null,
               requestId,
@@ -292,7 +343,7 @@ export async function publicApplicantStatus(token: string) {
     },
   });
   if (!app) return null;
-  const status = publicStatusOf({ stage: app.stage, jobStatus: app.job.status, rejectionSent: app.messages.some((m) => m.kind === "REJECTION") });
+  const status = app.withdrawnAt ? "closed" : publicStatusOf({ stage: app.stage, jobStatus: app.job.status, rejectionSent: app.messages.some((m) => m.kind === "REJECTION") });
   const done = new Set(app.submissions.map((s) => s.formId));
   // A screening form appears only once the team has sent one: having a
   // screening form on the job isn't the same as asking this person to fill it.
@@ -305,10 +356,72 @@ export async function publicApplicantStatus(token: string) {
     firstName: app.candidate.name.trim().split(/\s+/)[0] || "",
     appliedAt: app.createdAt,
     status,
+    withdrawnAt: app.withdrawnAt,
+    /** They can withdraw while the application is open and they weren't hired. */
+    canWithdraw: open && !app.withdrawnAt && app.stage !== "HIRED",
     afterApply: app.job.afterApply,
     forms: open && invited ? app.job.forms.filter((f) => !done.has(f.id)).map((f) => ({ name: f.name, path: screeningPath(app.screenToken, f.slug) })) : [],
     toBook: open ? app.interviews.filter((i) => i.slots.length).map((i) => ({ title: i.title, path: `/book/${encodeURIComponent(i.bookToken!)}` })) : [],
   };
+}
+
+/**
+ * The applicant withdraws, from their own status page. Moves them to REJECTED
+ * (so every list treats them as out), records when, and cancels interviews
+ * still to come. Sends nothing to anyone; the team sees it on the applicant's
+ * page, in the brief and in their webhooks. Saying it twice is fine.
+ */
+export async function withdrawApplication(token: string) {
+  if (!token || token.length > 200) throw new UserError("This link isn't valid.");
+  const app = await db.application.findFirst({ where: { screenToken: token, archivedAt: null, job: { archivedAt: null } }, select: { id: true, userId: true, stage: true, withdrawnAt: true } });
+  if (!app) throw new UserError("This link isn't valid.");
+  if (app.withdrawnAt) return { ok: true };
+  if (app.stage === "HIRED") throw new UserError("You've been hired for this role, so there's nothing to withdraw here. Reply to the team's email instead.");
+  const now = new Date();
+  await db.$transaction([
+    db.application.update({ where: { id: app.id }, data: { withdrawnAt: now, stage: "REJECTED", step: null } }),
+    ...stageChanges(app.userId, [{ id: app.id, from: app.stage, to: "REJECTED" }]),
+    db.interview.updateMany({ where: { applicationId: app.id, userId: app.userId, status: "SCHEDULED" }, data: { status: "CANCELLED", slots: [] } }),
+  ]);
+  notifyMoves(app.userId, [{ id: app.id, from: app.stage, to: "REJECTED" }]);
+  return { ok: true };
+}
+
+/**
+ * The voluntary demographics survey on the applicant's status page, when their
+ * job offers it. Says only whether it's open and whether it's been answered;
+ * never what was answered.
+ */
+export async function publicSurvey(token: string) {
+  if (!token || token.length > 200) return null;
+  const app = await db.application.findFirst({
+    where: { screenToken: token, archivedAt: null, job: { archivedAt: null } },
+    select: { job: { select: { demographicsSurvey: true } }, demographics: { select: { id: true } } },
+  });
+  if (!app || !app.job.demographicsSurvey) return null;
+  return { answered: !!app.demographics };
+}
+
+/** Save the applicant's survey answers, once. Unknown values count as skipped. Nothing about it reaches their application. */
+export async function answerSurvey(token: string, raw: Record<string, unknown>) {
+  if (!token || token.length > 200) throw new UserError("This link isn't valid.");
+  const app = await db.application.findFirst({
+    where: { screenToken: token, archivedAt: null, job: { archivedAt: null } },
+    select: { id: true, userId: true, jobId: true, job: { select: { demographicsSurvey: true } } },
+  });
+  if (!app || !app.job.demographicsSurvey) throw new UserError("This link isn't valid.");
+  try {
+    await db.demographicAnswer.create({ data: { userId: app.userId, applicationId: app.id, jobId: app.jobId, ...cleanSurvey(raw) } });
+  } catch (e) {
+    if ((e as { code?: string })?.code !== "P2002") throw e;
+  }
+  return { ok: true };
+}
+
+/** Where the survey is, for the thank-you screen right after applying: their status page. Null when the job doesn't offer it. */
+export async function surveyLink(applicationId: string) {
+  const a = await db.application.findUnique({ where: { id: applicationId }, select: { screenToken: true, job: { select: { demographicsSurvey: true } } } });
+  return a?.job.demographicsSurvey ? `${statusPath(a.screenToken)}#survey` : null;
 }
 
 export async function publicScreening(formSlug: string, token: string) {
@@ -448,6 +561,7 @@ export async function bookSlot(token: string, slot: string, timeZone = "") {
   const r = await db.interview.updateMany({ where: { id: i.id, scheduledAt: null }, data: { scheduledAt: pick, slots: [] } });
   if (!r.count) throw new UserError("You've already picked a time.");
   if (timeZone) await db.candidate.update({ where: { id: i.application.candidateId }, data: { timeZone } });
+  notify(i.userId, { event: "booked", applicationIds: [i.applicationId] });
   return { scheduledAt: pick.toISOString(), userId: i.userId, interviewId: i.id };
 }
 
@@ -563,4 +677,67 @@ export async function publicShared(shareSlug: string) {
     })),
     interviews: a.interviews.map((i) => ({ title: i.title, at: i.scheduledAt, status: i.status, scorecards: i.scorecards })),
   };
+}
+
+// ---------------------------------------------------------------------------
+// The offer page: /offer/<token>
+// ---------------------------------------------------------------------------
+
+/**
+ * One offer version, for the applicant it was made for. Shows terms only once
+ * the team marked it EXTENDED (a DRAFT is still being worked out), and only
+ * the latest version can be answered: an older link says it was replaced.
+ * Never shows notes, scorecards or anything else about the application.
+ */
+export async function publicOffer(token: string) {
+  if (!token || token.length > 200) return null;
+  const o = await db.offer.findUnique({
+    where: { token },
+    include: {
+      application: {
+        select: {
+          archivedAt: true,
+          job: { select: { archivedAt: true } },
+          candidate: { select: { name: true } },
+          user: { select: { companyName: true } },
+          offers: { orderBy: { version: "desc" }, take: 1, select: { id: true } },
+        },
+      },
+    },
+  });
+  if (!o || o.application.archivedAt || o.application.job.archivedAt) return null;
+  const replaced = o.application.offers[0]?.id !== o.id;
+  const visible = o.status !== "DRAFT";
+  return {
+    company: o.application.user.companyName,
+    firstName: o.application.candidate.name.trim().split(/\s+/)[0] || "",
+    state: replaced ? ("replaced" as const) : !visible ? ("not_ready" as const) : (o.status.toLowerCase() as "extended" | "accepted" | "declined" | "withdrawn"),
+    terms:
+      visible && !replaced
+        ? { title: o.title, pay: formatOfferPay(o), startDate: o.startDate, hours: o.hours, terms: o.terms, respondBy: o.respondBy }
+        : null,
+    answeredAt: o.answeredBy === "applicant" ? o.statusAt : null,
+    acceptedName: o.status === "ACCEPTED" ? o.acceptedName : "",
+  };
+}
+
+/**
+ * The applicant accepts (typing their full name) or declines the latest
+ * extended version. It records their answer and tells nobody by email; the
+ * team sees it on the applicant's page and in the brief. It doesn't move the
+ * stage: hiring is the team's step. Answering twice keeps the first answer.
+ */
+export async function answerOffer(token: string, input: { accept: boolean; name?: string }) {
+  if (!token || token.length > 200) throw new UserError("This link isn't valid.");
+  const o = await db.offer.findUnique({ where: { token }, include: { application: { select: { id: true, archivedAt: true, job: { select: { archivedAt: true } }, candidate: { select: { name: true } }, offers: { orderBy: { version: "desc" }, take: 1, select: { id: true } } } } } });
+  if (!o || o.application.archivedAt || o.application.job.archivedAt) throw new UserError("This link isn't valid.");
+  if (o.application.offers[0]?.id !== o.id) throw new UserError("This offer was replaced by a newer one. Use the link in the most recent email.");
+  if (o.status === "ACCEPTED" || o.status === "DECLINED") return { status: o.status };
+  if (o.status !== "EXTENDED") throw new UserError("This offer can't be answered here. Reply to the team's email.");
+  const name = (input.name ?? "").trim().replace(/\s+/g, " ").slice(0, 200);
+  if (input.accept && name.length < 2) throw new UserError("Type your full name to accept.");
+  const status = input.accept ? "ACCEPTED" : "DECLINED";
+  const won = await db.offer.updateMany({ where: { id: o.id, status: "EXTENDED" }, data: { status, statusAt: new Date(), answeredBy: "applicant", acceptedName: input.accept ? name : "" } });
+  if (!won.count) return { status: (await db.offer.findUnique({ where: { id: o.id }, select: { status: true } }))!.status };
+  return { status };
 }

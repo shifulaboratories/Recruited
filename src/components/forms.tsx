@@ -84,6 +84,13 @@ export function LocalTime({ iso, withTime = true }: { iso: string; withTime?: bo
 }
 
 /** A datetime-local picker that submits an ISO string with the viewer's offset, so the server stores the moment they meant. */
+/** A hidden field holding the browser's time zone, or the saved one until the browser says. */
+export function TimeZoneField({ name, saved }: { name: string; saved: string }) {
+  const [tz, setTz] = useState(saved);
+  useEffect(() => setTz(Intl.DateTimeFormat().resolvedOptions().timeZone || saved), [saved]);
+  return <input type="hidden" name={name} value={tz} />;
+}
+
 export function DateTimeInput({ name }: { name: string }) {
   const [iso, setIso] = useState("");
   return (
@@ -211,5 +218,28 @@ export function AskClaude({ prompt, connected = true, compact = false }: { promp
         </a>
       )}
     </div>
+  );
+}
+
+const FULL: Intl.DateTimeFormatOptions = { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" };
+
+/**
+ * A short date ("Dec 14", or "Dec 14, 3:05 PM" with time) with the full date
+ * and time on hover, both in the viewer's own time zone. The server renders a
+ * UTC guess and the browser corrects it after load.
+ */
+export function When({ date, time = false }: { date: Date | string; time?: boolean }) {
+  const iso = typeof date === "string" ? date : date.toISOString();
+  const fmt = (tz?: string) => {
+    const d = new Date(iso);
+    const short = d.toLocaleString("en-US", { month: "short", day: "numeric", ...(time ? { hour: "numeric", minute: "2-digit" } : {}), ...(tz ? { timeZone: tz } : {}) });
+    return { short, full: d.toLocaleString("en-US", { ...FULL, ...(tz ? { timeZone: tz } : {}) }) };
+  };
+  const [text, setText] = useState(() => fmt("UTC"));
+  useEffect(() => setText(fmt()), [iso, time]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <time dateTime={iso} title={text.full} className="underline decoration-dotted decoration-rt-border underline-offset-2">
+      {text.short}
+    </time>
   );
 }

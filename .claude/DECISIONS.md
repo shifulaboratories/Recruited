@@ -831,3 +831,293 @@ Not done: a cancelled or moved interview doesn't send a CANCEL or an update by i
 That's a message the person should see first, and the next invite they send for the
 new time updates the event. The eval wasn't run for the changed descriptions (no API
 key in this session).
+## 2026-12-14: Skeletons without loading.tsx; error and not-found pages
+
+The idea list asked for loading.tsx skeletons. They went in and came straight back out:
+in a production build, any loading.tsx above a page makes a server action's
+revalidatePath miss the page some of the time. The save lands and the action's
+response carries the new tree, but the screen keeps the old render until a reload;
+even `router.refresh()` doesn't repaint it. It reproduces on main plus a one-line
+`loading.tsx` (Settings, Set it up: two of three tries stuck), not in `next dev`, not
+with fonts or prefetches blocked, and not because of `dynamic = "force-dynamic"`
+(removing it looked like a fix once, then failed three of three). Next 15.5.29 is the
+newest 15. The browser tests caught it as flakes in the tier Undo, the two-factor setup
+and Sign out everywhere else, all of which depend on that in-place refresh.
+
+So the skeletons are shown by `NavPending` in the app layout: a capture-phase click
+listener on in-app links (and an `rt:navigate` event from J and K) swaps the page for
+the target's skeleton, and new layout children (the navigation committed) or ten
+seconds put the page back. No Suspense boundary wraps a page. Worth retrying
+loading.tsx after the move to Next 16, with the browser test run three times.
+
+Error pages: `(app)/error.tsx` inside the sidebar, `app/error.tsx` for public pages in
+words for an applicant, `global-error.tsx` in plain HTML. `onRequestError` in
+instrumentation records render failures in ErrorEvent under the digest the page shows,
+so "Reference 123" can be found in health. Its import sits inside the nodejs branch;
+after an early return it pulls nodemailer into the edge bundle and `next dev` fails.
+Pages that read one record by id wrap the read in `found()`, so a missing or archived
+job or applicant is a 404 page, not a server error (it was a 500 before).
+
+## 2026-12-14 — Copied answers and shared contact details
+
+`get_application` gains `signals`, built in `applicantSignals` (applications.ts):
+
+- Copied answers are compared in Postgres, both sides normalized the same way
+  (`lower`, non-alphanumerics to one space, trimmed), so there's no fingerprint column
+  to backfill and no JS/SQL normalization to keep in step. It's a scan of the
+  workspace's answers per applicant page; fine at the sizes this is built for. If it
+  isn't, an expression index on (userId, normalized value) is the fix, but Prisma
+  can't declare one and would try to drop it, so not before it's needed. Twelve words
+  minimum, written answers only, other candidates only (reusing your own answer across
+  roles is normal). Exact matches only; near-duplicates were left out.
+- Shared contacts: last nine digits of the phone (needs seven or more), and the email
+  as an inbox (no +tag, no dots at Gmail). Same workspace, unarchived, and only jobs the
+  seat reaches; the interviewer view of get_application leaves signals out entirely.
+- `Candidate.otherNames` (additive migration) keeps earlier names when an email applies
+  again under a different one, compared without case, accents or punctuation; ten kept.
+  It's in the applicant's data export.
+
+Copy says "likely copied" and "possibly the same person", each with an innocent reading,
+and the probe checks no note uses cheat, fraud, fake or lying. The eval wasn't run.
+## 2026-12-14 — Add by hand, snooze, mentions (QOL thread)
+
+- Pasting a resume fills the add form through `src/lib/profile-parse.ts`, a pure regex pass
+  for name, email, phone and links. No model call: the person checks the fields before
+  saving, and the paste is kept as a note only if they tick it.
+- Snooze hides an application from Today and the brief only. Lists, reports and booked
+  interviews ignore it on purpose: snoozing is "not now", and hiding someone from the
+  pipeline would make them easy to lose. One tool, `snooze_applicants`, takes one id or
+  many and `until: null` wakes; hiring managers get it for their own roles.
+- Mentions resolve at write time against people who can open the applicant (first name or
+  email local part), and store person ids on `Note.mentions`. No notification is sent; they
+  show on Today. A backup restore clears authors and mentions, since person ids don't
+  travel between instances.
+## 2026-12-14: Daily brief by email, and webhooks out (Slack or signed JSON)
+
+The brief email is each person's own setting (`User.briefEmail`, `briefHour`,
+`timeZone`), set from Settings, Account or `set_brief_email`, which every role gets: it
+only ever changes the connected person's own row. It goes from the workspace's mailbox
+to the person's own address, so it never reaches an applicant and the "nothing to an
+applicant without a yes" rule isn't touched. It doesn't count against the mailbox's 150
+a day, which is about applicants. Owners and recruiters get daily_brief in words; a
+narrow seat gets only interviews in its scope (its jobs, or the panels it's on) and the
+ones with no scorecard, so the email can't widen what a role sees. Due from the chosen
+hour to two hours after, so turning it on at night doesn't send one that night; once a
+local day via `briefSentOn`, claimed with an updateMany. An empty day sends nothing.
+
+Webhooks are the owner's (`set_webhooks` is in OWNER_TOOLS): they're workspace settings
+and a URL into someone's Slack. Five events: applied (apply link only, not imports or
+add_applicant), a_tier (decided, or newly proposed by Claude on an undecided applicant),
+stage, hired, booked. A move to HIRED is "hired" to hooks that take it and "stage" only
+to hooks that don't, so one channel doesn't get two lines. The call sites are in the
+data layer (moveStage, moveMany, setTier, proposeTiers, submitApplication, bookSlot),
+after the write, so the app and every tool fire the same events.
+
+What leaves: name, job, stage or tier, a link into the app. No email, phone, answer,
+note or file, the same line the share link draws; a probe case looks for the email and
+phone in every body. Delivery is fire-and-forget after the change (five-second timeout,
+no retries, last status kept on the hook) so a slow endpoint never slows a move. SSRF:
+https only, no credentials in the URL, no localhost or private literal at save, and the
+host's DNS answers are checked against private ranges at every delivery; redirects
+aren't followed. A gap: a DNS answer can change between the check and fetch's own
+lookup. Pinning the address would need a custom agent; for a hook the owner typed, the
+check is a guard against mistakes and the obvious misuse on a shared instance, not a
+wall. Webhooks are left out of the backup (COVERAGE says why).
+## 2026-12-14: Paging past 500, and J prefetched
+
+`list_applications` takes `cursor` and returns `nextCursor`, using Prisma's own cursor
+paging over the list's order (tier nulls-last, then createdAt, then id). Checked first
+in a scratch run: 230 rows with null tiers, ranks and tied dates, walked 37 at a time,
+came back identical to one unpaged read. The cursor is an applicant id; one from
+another workspace is a UserError before any read, so it can't be used to probe order.
+The Applicants screen pages 200 at a time with `after` and `from` (the count, for the
+"201–400 of 456" line) and falls back to the top on a stale cursor.
+
+`applicationNeighbors` no longer reads 500 ids: previous and next come from cursor
+reads around the row, position from up to 2,000 ids before it (null past that).
+
+`compact` is a separate function, `listApplicationsCompact`, rather than a flag on
+`listApplications`: a union return type broke every screen that reads the full row. It
+skips the answers join entirely, which is most of the list's cost.
+
+J's target is a `<Link prefetch>` (only next; each prefetch is a full server render),
+and `experimental.staleTimes.static` is 30 s, Next's minimum, so a prefetched page is
+reused for half a minute rather than five.
+
+## 2026-12-14: The speed list from the December ideas
+
+- **Reads side by side, not streamed.** The applicant and job pages now make one
+  `Promise.all` of their reads, wrapped in `found()` so whichever read notices a
+  missing record first gives the 404. Streaming the applicant page behind Suspense was
+  the idea, but a Suspense boundary above a page is what breaks the in-place refresh
+  after a server action (see "Skeletons without loading.tsx"), and that page is all
+  server actions. Parallel reads get most of the win without a boundary.
+- **Video.** `RecordedVideo` sets no `src` until it's within 300px of the screen, then
+  loads metadata with `#t=0.001` so the first frame shows as its poster (Safari draws
+  nothing otherwise). `/files/[id]` answers a range with `substring()` in Postgres
+  (`readUploadRange`, userId in the raw SQL too) and caps an open range at 4 MB, so a
+  seek no longer pulls the whole file out of the database.
+- **Trigram indexes** are created in a `DO` block that swallows a refused
+  `CREATE EXTENSION`, and are not in schema.prisma, so a host without pg_trgm still
+  migrates. `prisma migrate diff` reports them as extra; that's expected. Checked with
+  a role that can't create extensions: the migration applies and skips them.
+- **Slow queries** go to a `SlowQuery` table (SQL with placeholders, never params; one
+  a minute per statement per process; newest 200). Not an ErrorEvent, so they don't
+  count toward the error alert. Server-Timing uses AsyncLocalStorage, filled from a
+  `$extends` query hook, not from `$on("query")`: the event fires outside the
+  request's async context and every request read zero.
+- **Apply page bundle.** 27 kB of its own gzipped JS came from importing
+  `WRITTEN_TYPES` from forms.ts (which pulls zod, 14.6 kB) and `toHtml` from boards.ts
+  (every board guide). They now live in question-types.ts and markdown.ts, re-exported
+  from the old modules and imported with a relative `.ts` path, because
+  tools/rules.test.mjs loads those files in plain Node (`allowImportingTsExtensions` is
+  on for that). The recorder is a `next/dynamic` import. First load 130 kB to 112 kB.
+- **Not done here:** object storage for uploads (an L, and it wants a bucket to test
+  against), and checking cold start on Railway (William's account). The image was
+  already standalone on bookworm-slim, so there was nothing obvious to prune.
+
+## 2026-12-14: Replies from applicants, read over IMAP
+
+The mailbox's own inbox, with its SMTP username and password: the owner adds only the
+IMAP host (`Mailbox.imapHost`, empty = off). imapflow and mailparser, the pair Hired
+uses, loaded with a dynamic import only when a check runs, and listed in
+serverExternalPackages. A reply is a Message with kind REPLY and a new status RECEIVED,
+so the log shows both sides in one list; it can't be edited, sent or deleted (sent
+messages can't be deleted either), and save_message refuses RECEIVED, so an assistant
+can't invent one. `Message.externalId` (the Message-ID, unique per workspace) makes a
+second read a no-op.
+
+Privacy line: envelopes are read for the sender only; a body is downloaded only when the
+sender's address is an applicant in this workspace, and everything else is never
+stored. The inbox is opened read-only. Attachments are left in the inbox; the text is
+kept with the quoted history cut (`src/lib/reply-text.ts`, tested). A reply goes under
+the applicant's live application they were last written to, else the newest.
+
+The loop checks every fifteen minutes from the last UID; a new UIDVALIDITY, or the first
+check, looks back 14 days. A failure is kept on the mailbox (Settings shows it) rather
+than recorded as a server error, so a changed password doesn't trip the error-alert
+email four times an hour. The fetch from a live IMAP server isn't in the probe (it
+would need a fake IMAP server); the probe covers filing, dedupe, the cross-workspace
+line, the refusals and a sign-in that can't connect.
+
+## 2026-12-14: Send later, withdraw, "I posted it", ready for screening
+
+Send later is `Message.sendAt` on a DRAFT, set by `send_message` with `send_at` (or the
+applicant page's button) and sent by a five-minute loop job through the same
+`sendMessage`, so the daily limit and the mailbox rules hold. The approval is the same
+as sending now: the person saw the draft and said send, at a time. "morning" is 9:00
+where the applicant is (`nextMorning` in ics.ts, tested across a DST change), at least
+ten minutes ahead. The job claims each draft by clearing sendAt with an updateMany
+before sending; a failure leaves the draft with "Scheduled send didn't go" and no retry.
+No new tool: send_message grew one argument.
+
+Withdraw is the applicant's own act on /status/<token>, a plain form post (works without
+script) under the public rate limit. It sets `Application.withdrawnAt`, moves them to
+REJECTED with a StageChange and cancels SCHEDULED interviews, in one transaction; it
+refuses someone HIRED and is idempotent. Nothing is emailed; the team sees it on the
+page, the history, the brief and stage webhooks. The status page then says Withdrawn.
+
+"I posted it" needed no data change: update_listing already took external_url. Reopen a
+closed job already existed (Open for applications). Ready for screening is a brief
+section only: NEW, qualified true, job has a screening form, no SCREENING_INVITE drafted
+or sent. It suggests; the assistant drafts on a yes.
+
+## 2026-12-14: The offer page (/offer/<token>)
+
+Each Offer version gets its own token when it's recorded (`Offer.token`, minted on first
+use for older rows, regenerated on restore like the other public tokens). One link per
+version rather than per application, so a link in an old email can never show newer
+terms by surprise: it says "replaced". Terms show only when the version is EXTENDED; a
+DRAFT says not ready, so a figure still being argued over never leaks. Accept needs the
+typed full name (`acceptedName`), decline doesn't; `answeredBy` = "applicant" tells the
+team it was the applicant's press, and the team setting a status clears it. The first
+answer stands (an updateMany on status EXTENDED). Accepting doesn't move the stage:
+HIRED is the person's call, and it's what fires the hired webhook. Plain form posts
+under the public rate limit; error codes, not text, travel in the redirect, so the page
+can't be made to show arbitrary words. No new tool: record_offer returns link, and
+prep_message's offer carries it with guidance to mark the version EXTENDED when it goes.
+
+## 2026-12-14 — Activity CSV and the careers job feed
+
+Recent from Claude gets a CSV download (/files/activity, owner and recruiter only, like the
+list), capped at the last 100; every cell is formula-defused because tool names and record
+titles come from applicants and assistants. The careers feed is Indeed's XML at
+/careers/<slug>/feed.xml: the format most aggregators accept, built from the same query as
+the careers page, so a job leaves the feed the moment it leaves the page. No new tool:
+update_company returns careersFeedUrl.
+
+## 2026-12-14 — Talent pool and merging applicants
+
+talent_pool is a read, not a list_applications argument: it answers a different question
+(people, not applications) and returns one row per person, their strongest past
+application. The pool is applications that are over (REJECTED, or the job CLOSED) and were
+strong (tier A or B, decided or proposed, or ever moved to INTERVIEW or OFFER), minus anyone
+in the job, hired anywhere or who ever withdrew: withdrawing is them saying no, and the pool
+should not be the way around that. Bringing someone in is add_applicant (email-matched), so
+nothing goes to them without the person approving a message.
+
+merge_applicants takes two application ids, since that is what get_application's
+sharedContact signal names. Where both applied to the same job the duplicate's rows are
+re-pointed to the kept application and the duplicate application deleted; the kept stage and
+tier stand. Two offer histories for one job refuse rather than renumber versions. The
+duplicate's email lands in Candidate.otherEmails, which upsertCandidate, IMAP reply filing,
+search and the privacy tools all read, so a merge never strands mail or a data request.
+Never automatic: a shared phone or inbox is often two people.
+
+## 2026-12-14 — Hire handoff, evergreen jobs and referral links
+
+The handoff is derived, not stored: offer ACCEPTED, a startDate on the latest offer, a SENT
+non-rejection message since the hire, the job CLOSED, and nobody in the close-out stages
+without a rejection message (close-out's own test). A ticked checklist would need a tool to
+tick it and would drift from the record; this way doing the step is ticking it, and
+get_application and the brief carry it with no new tool. Evergreen drops the last two
+items and keeps a hire from offering the close-out on the job page.
+
+Referral codes live on User.refCode, made lazily, not per listing: one code works on any
+apply link, including the careers page. The code is not a secret (it opens nothing), and
+referrerFor only credits a code whose owner is this workspace's owner or a member, so a
+code from elsewhere on the instance is ignored. Application.referredById is a plain id, no
+relation, and is cleared on import like a note's author, since accounts don't travel.
+
+## 2026-12-14 — Question bank and blind review
+
+The question bank is derived from every non-archived, non-sample job's forms, deduped by
+type plus wording (case and punctuation ignored), not a table of saved favourites: the
+questions you have asked are the bank, and there is nothing to keep in step. It returns
+questions whole so a copy keeps its knockout rule; the editor regenerates an id only on a
+clash within the form.
+
+Blind review is a display preference (a cookie, rt-blind), so no tool and no column, like
+the theme. It masks names as "Applicant XXXX" from the application id's last four
+characters, which stays the same on every screen. It hides Worth a closer look entirely,
+since those notes name people, and leaves the messages section and the delete box alone,
+which need the real address and name to work. An assistant ranking through rank_applicants
+reads names as before; the rubric is what it ranks on.
+
+## 2026-12-14 — Apply pages in Spanish and Filipino
+
+Language is per listing (Listing.language, en/es/fil), not per job or workspace: the same
+role can run an English listing on LinkedIn and a Spanish one elsewhere, and a split test
+can compare them. Only the page's own words are translated, from src/lib/apply-i18n.ts,
+which the server page and the client form both import (the form gets the language code,
+since functions can't cross to the client). The employer's text is shown as written.
+Stored answers don't change: a yes/no radio still submits "Yes" or "No" with a translated
+label, so knockouts, tools and reports need nothing. Server errors stay English in the
+code and the form swaps the known ones by exact match; rules.test fails if a language
+misses a phrase or a validateAnswer message. Not translated yet: formatPay and whereLine
+on the facts row, the receipt email, /how-forms-work (its link says "in English"), and
+the /f/ screening page. The Spanish and Filipino copy was written here, not by a native
+reviewer; worth a read by one before leaning on it.
+
+## 2026-12-14 — The voluntary demographics survey
+
+Its own table (DemographicAnswer), linked to the application only so the report can count
+who reached an interview or was hired, and so it's deleted with them. Nothing reads it
+per person except the applicant's own data request (privacy.ts), which is theirs by right.
+get_application, lists, the timeline, the packet and the share page never touch it; the
+probe asserts get_application and list_applications don't. Workspace backups skip it,
+because export_workspace can hand rows to an assistant. demographics_report is owner-only
+(OWNER_TOOLS) and prints counts with any cell under five as "fewer than 5". The survey
+lives on the status page rather than the apply form, so it's plainly separate from the
+application and can be answered after the fact; the apply response carries the link back
+to the thank-you screen. Off by default, per job, since the categories are US EEO ones.

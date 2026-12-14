@@ -21,7 +21,10 @@ async function findCandidate(userId: string, by: { applicationId?: string; email
   }
   const email = by.email?.trim().toLowerCase();
   if (!email) throw new UserError("Give the application's id or the applicant's email address.");
-  const c = await db.candidate.findFirst({ where: { userId, email: { equals: email, mode: "insensitive" } }, select: { id: true } });
+  const c = await db.candidate.findFirst({
+    where: { userId, OR: [{ email: { equals: email, mode: "insensitive" } }, { otherEmails: { has: email } }] },
+    select: { id: true },
+  });
   if (!c) throw new UserError("Nobody with that email address applied to this workspace.");
   return c.id;
 }
@@ -54,6 +57,8 @@ export async function exportApplicantData(userId: string, by: { applicationId?: 
           offers: true,
           // The referee's own contact details are theirs, not the applicant's, so they stay out.
           references: { select: { name: true, relation: true, answers: true, submittedAt: true } },
+          // Their own voluntary survey answers: theirs to see, though nothing else shows them per person.
+          demographics: { select: { gender: true, ethnicity: true, veteran: true, disability: true, createdAt: true } },
         },
       },
       user: { select: { companyName: true } },
@@ -62,7 +67,7 @@ export async function exportApplicantData(userId: string, by: { applicationId?: 
   if (!c) throw new UserError("Nobody with that email address applied to this workspace.");
   return {
     about: `Everything ${c.user.companyName || "this workspace"} holds about ${c.name}, as of ${new Date().toISOString().slice(0, 10)}.`,
-    person: { name: c.name, email: c.email, phone: c.phone, links: c.links, firstSeen: c.createdAt },
+    person: { name: c.name, otherNames: c.otherNames, email: c.email, otherEmails: c.otherEmails, phone: c.phone, links: c.links, firstSeen: c.createdAt },
     applications: c.applications.map((a) => ({
       job: a.job.title,
       appliedAt: a.createdAt,
@@ -85,6 +90,7 @@ export async function exportApplicantData(userId: string, by: { applicationId?: 
       interviews: a.interviews.map(({ id: _i, userId: _u, applicationId: _a, bookToken: _b, ...i }) => i),
       offers: a.offers.map(({ id: _i, userId: _u, applicationId: _a, ...o }) => o),
       references: a.references,
+      voluntarySurvey: a.demographics,
     })),
   };
 }

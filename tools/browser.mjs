@@ -19,12 +19,19 @@
  *   - a second application from the same email is refused;
  *   - sign-in works; a search narrows Applicants, and J and K walk from one applicant to
  *     the next; a tier click and a stage move on the decision bar both undo; every
+<<<<<<< HEAD
  *     Settings tab renders without a console error; a template drafts a message;
+=======
+ *     Settings tab renders without a console error;
+ *   - a missing job, applicant or public link answers 404 with its own page,
+ *     and a click shows the next page's skeleton while it loads;
+>>>>>>> b846c55 (Show a page's outline while it loads, and say so when one fails)
  *   - without Claude, a role made with pay gets a form from the editor and a listing
  *     from the dialog, and its apply page shows both; a role starts from a starter;
  *     Jobs shows the report;
  *   - Cmd+K opens a job or an applicant from what's typed, and the theme sticks;
- *   - Applicants filters, comes back to the last filter, and saves a filter as a view.
+ *   - Applicants filters, comes back to the last filter, and saves a filter as a view;
+ *   - the bulk bar's tier and archive undo, and an applicant's page answers 2 and ?.
  *
  * Everything it makes is deleted in `finally`.
  */
@@ -495,6 +502,121 @@ try {
     await ctx.close();
   });
 
+  await check("the bulk bar sets a tier and archives, each with an Undo, and 2 and ? work on an applicant's page", async () => {
+    const ctx = await browser.newContext();
+    const pg = await ctx.newPage();
+    pg.on("console", (m) => {
+      if (m.type() === "error") errors.push(`${pg.url()}: ${m.text()}`);
+    });
+    await pg.goto(`${BASE}/login`);
+    await pg.fill("input[name=email]", email);
+    await pg.fill("input[name=password]", password);
+    await pg.click("button:has-text('Sign in')");
+    await pg.waitForURL("**/jobs");
+    await pg.goto(`${BASE}/applications?all=1`);
+    const boxes = pg.locator("input[data-bulk]");
+    const ids = [await boxes.nth(0).getAttribute("value"), await boxes.nth(1).getAttribute("value")];
+    const before = await db.application.findMany({ where: { id: { in: ids } }, select: { id: true, tier: true } });
+    await boxes.nth(0).check();
+    await boxes.nth(1).check();
+    await pg.getByRole("group", { name: "Set their tier" }).getByRole("button", { name: "C" }).click();
+    await pg.getByRole("button", { name: "Undo" }).waitFor();
+    ok((await db.application.count({ where: { id: { in: ids }, tier: "C" } })) === 2, "the bulk tier didn't set both");
+    await pg.getByRole("button", { name: "Undo" }).click();
+    await pg.getByRole("button", { name: "Undo" }).waitFor({ state: "detached" });
+    const after = await db.application.findMany({ where: { id: { in: ids } }, select: { id: true, tier: true } });
+    ok(after.every((x) => x.tier === before.find((b) => b.id === x.id).tier), "Undo didn't put the tiers back");
+    await pg.reload();
+    await pg.locator(`input[data-bulk][value="${ids[0]}"]`).check();
+    await pg.getByRole("button", { name: "Archive" }).click();
+    await pg.getByRole("button", { name: "Undo" }).waitFor();
+    ok((await db.application.findUnique({ where: { id: ids[0] } })).archivedAt, "Archive didn't archive");
+    await pg.getByRole("button", { name: "Undo" }).click();
+    await pg.getByRole("button", { name: "Undo" }).waitFor({ state: "detached" });
+    ok(!(await db.application.findUnique({ where: { id: ids[0] } })).archivedAt, "Undo didn't bring them back");
+    // Keys on one applicant's page.
+    await pg.goto(`${BASE}/applications/${ids[0]}`);
+    await pg.getByRole("group", { name: "Tier" }).waitFor();
+    const was = (await db.application.findUnique({ where: { id: ids[0] } })).tier;
+    await pg.keyboard.press("2");
+    await pg.getByRole("button", { name: "Undo" }).waitFor();
+    ok((await db.application.findUnique({ where: { id: ids[0] } })).tier === (was === "B" ? null : "B"), "2 didn't set tier B");
+    await pg.getByRole("button", { name: "Undo" }).click();
+    await pg.keyboard.press("?");
+    await pg.getByRole("dialog", { name: "Keyboard shortcuts" }).waitFor();
+    await pg.keyboard.press("Escape");
+    await pg.getByRole("dialog", { name: "Keyboard shortcuts" }).waitFor({ state: "detached" });
+    // Opened from its button, the list takes focus and Esc hands it back to the button.
+    await pg.getByRole("button", { name: "Keyboard shortcuts" }).click();
+    await pg.getByRole("dialog", { name: "Keyboard shortcuts" }).waitFor();
+    await pg.waitForFunction(() => document.activeElement?.getAttribute("role") === "dialog");
+    await pg.keyboard.press("Escape");
+    await pg.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Keyboard shortcuts");
+    await ctx.close();
+  });
+
+  await check("a pasted profile fills in Add someone by hand, the person lands on their page, and Snooze then Wake set and clear the date", async () => {
+    const ctx = await browser.newContext();
+    const pg = await ctx.newPage();
+    pg.on("console", (m) => {
+      if (m.type() === "error") errors.push(`${pg.url()}: ${m.text()}`);
+    });
+    await pg.goto(`${BASE}/login`);
+    await pg.fill("input[name=email]", email);
+    await pg.fill("input[name=password]", password);
+    await pg.click("button:has-text('Sign in')");
+    await pg.waitForURL("**/jobs");
+    const job = await db.job.findFirst({ where: { archivedAt: null }, orderBy: { createdAt: "asc" } });
+    await pg.goto(`${BASE}/jobs/${job.id}?add=1`);
+    await pg.fill("textarea[name=pasted]", "Rosa Delgado\nSenior Support Lead\nrosa.delgado@example.test · +1 415 555 0134\nlinkedin.com/in/rosadelgado");
+    await pg.getByRole("button", { name: "Fill in from this" }).click();
+    ok((await pg.getByLabel("Full name").inputValue()) === "Rosa Delgado", "the name didn't fill in");
+    ok((await pg.getByLabel("Email").inputValue()) === "rosa.delgado@example.test", "the email didn't fill in");
+    await pg.getByRole("button", { name: "Add them" }).click();
+    await pg.waitForURL(/\/applications\/[^/?]+/);
+    const app = await db.application.findFirst({ where: { candidate: { email: "rosa.delgado@example.test" } }, include: { notes: true } });
+    ok(app && app.jobId === job.id, "the application wasn't made on that job");
+    ok(app.notes.some((n) => n.body.includes("Senior Support Lead")), "the pasted text wasn't kept as a note");
+    await pg.getByLabel("Snooze: keep them off Today for a while").selectOption({ index: 1 });
+    await pg.getByRole("button", { name: "Wake" }).waitFor();
+    ok((await db.application.findUnique({ where: { id: app.id } })).snoozedUntil, "Snooze didn't set a date");
+    await pg.getByRole("button", { name: "Wake" }).click();
+    await pg.getByLabel("Snooze: keep them off Today for a while").waitFor();
+    ok(!(await db.application.findUnique({ where: { id: app.id } })).snoozedUntil, "Wake didn't clear the date");
+    await ctx.close();
+  });
+
+  await check("Compare shows two ticked applicants side by side, and the packet prints one with its answers", async () => {
+    const ctx = await browser.newContext();
+    const pg = await ctx.newPage();
+    pg.on("console", (m) => {
+      if (m.type() === "error") errors.push(`${pg.url()}: ${m.text()}`);
+    });
+    await pg.goto(`${BASE}/login`);
+    await pg.fill("input[name=email]", email);
+    await pg.fill("input[name=password]", password);
+    await pg.click("button:has-text('Sign in')");
+    await pg.waitForURL("**/jobs");
+    await pg.goto(`${BASE}/applications?all=1`);
+    const boxes = pg.locator("input[data-bulk]");
+    const ids = [await boxes.nth(0).getAttribute("value"), await boxes.nth(1).getAttribute("value")];
+    await boxes.nth(0).check();
+    ok(!(await pg.getByRole("link", { name: "Compare" }).count()), "Compare showed for one");
+    await boxes.nth(1).check();
+    await pg.getByRole("link", { name: "Compare" }).click();
+    await pg.waitForURL("**/applications/compare?ids=**");
+    await pg.getByRole("heading", { name: "Side by side" }).waitFor();
+    const names = await db.application.findMany({ where: { id: { in: ids } }, select: { candidate: { select: { name: true } } } });
+    for (const n of names) ok(await pg.getByRole("link", { name: n.candidate.name, exact: true }).count(), `${n.candidate.name} isn't in the comparison`);
+    await pg.goto(`${BASE}/applications/${ids[0]}`);
+    await pg.getByRole("link", { name: "Print packet" }).click();
+    await pg.waitForURL(`**/packet/${ids[0]}`);
+    await pg.getByRole("button", { name: "Print or save as PDF" }).waitFor();
+    const answer = await db.answer.findFirst({ where: { submission: { applicationId: ids[0] }, NOT: { value: "" } } });
+    if (answer) ok((await pg.textContent("main")).includes(answer.value.split("\n")[0].slice(0, 30)), "the packet is missing an answer");
+    await ctx.close();
+  });
+
   await check("a sign-in renews on use, lapses when idle, and Sign out everywhere else ends the others", async () => {
     const signIn = async () => {
       const ctx = await browser.newContext();
@@ -571,6 +693,40 @@ try {
     await pg.click("button:has-text('Turn off')");
     await pg.getByText(/^Off\. Turn it on/).waitFor();
     for (const c of [ctx, ctx2]) await c.close();
+  });
+
+  await check("a missing job, applicant or public link answers 404 with its own page, never a server error, and a slow page shows its skeleton", async () => {
+    const ctx = await browser.newContext();
+    const pg = await ctx.newPage();
+    await pg.goto(`${BASE}/login`);
+    await pg.fill("input[name=email]", email);
+    await pg.fill("input[name=password]", password);
+    await pg.click("button:has-text('Sign in')");
+    await pg.waitForURL("**/jobs");
+    for (const path of ["/jobs/no-such-job", "/applications/no-such-applicant"]) {
+      const res = await pg.goto(`${BASE}${path}`);
+      ok(res.status() === 404, `${path} answered ${res.status()}`);
+      await pg.getByRole("heading", { name: "Nothing here" }).waitFor();
+      ok((await pg.getByRole("link", { name: "Back to jobs" }).count()) === 1, `${path} has no way back`);
+    }
+    // A slow page: hold the next page's data back and the skeleton stands in for it.
+    await pg.goto(`${BASE}/jobs`);
+    await pg.route(/\/applications\?_rsc=/, async (r) => {
+      await new Promise((done) => setTimeout(done, 1500));
+      await r.continue();
+    });
+    await pg.click("nav a[href='/applications']");
+    await pg.getByRole("status").filter({ hasText: "Loading applicants" }).waitFor({ state: "attached" });
+    await pg.getByRole("heading", { name: "Everyone who applied" }).waitFor();
+    ok((await pg.getByText("Loading applicants").count()) === 0, "the skeleton stayed after the page came");
+    await pg.unroute(/\/applications\?_rsc=/);
+    const pub = await ctx.newPage();
+    for (const path of ["/apply/no-such-listing", "/status/no-such-token"]) {
+      const res = await pub.goto(`${BASE}${path}`);
+      ok(res.status() === 404, `${path} answered ${res.status()}`);
+      await pub.getByRole("heading", { name: "This link doesn't go anywhere" }).waitFor();
+    }
+    await ctx.close();
   });
 
   await check("no page logged a console error", async () => {

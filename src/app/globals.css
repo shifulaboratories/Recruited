@@ -185,7 +185,23 @@ details > summary::-webkit-details-marker { display: none; }
 @keyframes rt-grow { from { transform: scaleX(0); } }
 .rise { animation: rt-rise 0.5s var(--rt-enter) both; animation-delay: calc(var(--i, 0) * 45ms); }
 .draw { transform-origin: left center; animation: rt-grow 0.8s var(--rt-enter) both; animation-delay: calc(var(--i, 0) * 60ms + 150ms); }
+/* Loading: still grey blocks in the shape of the page that's coming. They
+   appear after 250ms, so a fast page never flashes them, and they never pulse. */
+@keyframes rt-wait { from { opacity: 0; } }
+/* In a layer, so a utility like rounded-full on a bone still wins. */
+@layer components {
+  .skel { border-radius: var(--rt-radius-sm); background: color-mix(in oklch, var(--rt-subtle) 75%, var(--rt-border)); }
+}
+.skel-wait { animation: rt-wait 0.3s ease-out 0.25s both; }
 @media (prefers-reduced-motion: reduce) {
   .rise, .draw { animation: none; }
   .card-link:hover, .btn:active { transform: none; }
+}
+
+/* The applicant packet and anything else meant for paper. */
+@media print {
+  .no-print { display: none !important; }
+  .card { box-shadow: none !important; border: 1px solid #ddd; break-inside: avoid; }
+  body { background: #fff !important; }
+  .chip, .seg, [style*="--tone"] { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }

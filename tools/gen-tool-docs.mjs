@@ -34,7 +34,7 @@ const AREAS = [
     icon: "briefcase",
     intro:
       "A job is the role; a listing is one post of it on one board, with its own apply link. Claude reads a board's guide before writing for it, and the listing is checked against that guide when it's saved. The reports compare listings on applicants who met the must-haves, and the whole funnel on how far people get.",
-    tools: ["get_board_guide", "list_jobs", "get_job", "create_job", "update_job", "create_listing", "get_listing", "update_listing", "listing_report", "hiring_report", "close_out_job"],
+    tools: ["get_board_guide", "list_jobs", "get_job", "create_job", "update_job", "create_listing", "get_listing", "update_listing", "listing_report", "hiring_report", "demographics_report", "close_out_job"],
   },
   {
     slug: "forms",
@@ -42,7 +42,7 @@ const AREAS = [
     icon: "list-check",
     intro:
       "Each job has one application form, and any number of screening forms sent to a shortlisted applicant on a personal link. The question format is shared by the database, the public form and these tools. Writing a form replaces every question, so read it first.",
-    tools: ["set_application_form", "get_form", "update_form", "create_screening_form", "get_screening_link"],
+    tools: ["set_application_form", "get_form", "question_bank", "update_form", "create_screening_form", "get_screening_link"],
   },
   {
     slug: "applicants",
@@ -50,7 +50,7 @@ const AREAS = [
     icon: "users",
     intro:
       "Everyone who applied, with their answers and how each written answer arrived. Ranking proposes; a person decides. Nothing here declines anyone by itself.",
-    tools: ["daily_brief", "list_applications", "get_application", "read_upload", "rank_applicants", "set_tier", "move_stage", "add_note", "add_applicant", "import_applicants", "share_applicant"],
+    tools: ["daily_brief", "list_applications", "get_application", "read_upload", "rank_applicants", "set_tier", "move_stage", "archive_applications", "snooze_applicants", "add_note", "add_applicant", "talent_pool", "merge_applicants", "import_applicants", "share_applicant"],
   },
   {
     slug: "interviews",
@@ -66,7 +66,7 @@ const AREAS = [
     icon: "envelope",
     intro:
       "Everything sent to an applicant starts as a draft a person reads. Mail goes from your own mailbox when you connect one, and only when you say send.",
-    tools: ["prep_message", "save_message", "draft_messages", "save_message_template", "send_message", "set_mailbox"],
+    tools: ["prep_message", "save_message", "draft_messages", "save_message_template", "send_message", "set_mailbox", "set_brief_email", "set_webhooks"],
   },
   {
     slug: "privacy",

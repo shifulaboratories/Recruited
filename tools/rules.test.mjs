@@ -12,14 +12,18 @@ import { checkReferenceAnswers, REFERENCE_QUESTIONS } from "../src/lib/reference
 import { bestListing, nextListingTest } from "../src/lib/listing-score.ts";
 import { jobPostingLd, ldJson } from "../src/lib/job-posting.ts";
 import { publicStatusOf, STATUS_COPY } from "../src/lib/applicant-status.ts";
-import { privacyNotice, retentionSentence } from "../src/lib/privacy.ts";
+import { privacyNotice, privacyNoticeIn, retentionSentence } from "../src/lib/privacy.ts";
+import { cleanSurvey, shownCount, SURVEY } from "../src/lib/demographics.ts";
+import { applyStrings, localError, asLang, LANGUAGES } from "../src/lib/apply-i18n.ts";
 import { whereLine } from "../src/lib/place.ts";
 import { STARTERS } from "../src/lib/starters.ts";
 import { OWNER_TOOLS, SCOPED_TOOLS, toolAllowed, jobScope, MEMBER_ROLES } from "../src/lib/team.ts";
 import { sections, pending, cut } from "./release.mjs";
 import { readFileSync } from "node:fs";
 import { signV4, amzDate } from "../src/lib/s3.ts";
-import { interviewIcs, fold, escapeText, readableTime } from "../src/lib/ics.ts";
+import { interviewIcs, fold, escapeText, readableTime, nextMorning } from "../src/lib/ics.ts";
+import { parseProfile } from "../src/lib/profile-parse.ts";
+import { replyBody } from "../src/lib/reply-text.ts";
 import { base32Decode, base32Encode, codeAt, verifyCode, newRecoveryCodes, normalizeRecoveryCode, otpauthUri } from "../src/lib/totp.ts";
 
 const t = (o) => ({ ...EMPTY_TELEMETRY, ...o });
@@ -534,3 +538,82 @@ test("the S3 signer matches AWS's published Signature Version 4 example", () => 
   );
   assert.equal(amzDate(new Date(Date.UTC(2013, 4, 24))), "20130524T000000Z");
 });
+
+test("a pasted resume fills name, email, phone and links, and invents nothing", () => {
+  const r = parseProfile(`MARIA SANTOS
+Customer Support Lead | Manila, Philippines
+maria.santos@example.com · +63 917 555 0142
+linkedin.com/in/mariasantos · https://maria.dev/portfolio
+
+Experience
+2019 - 2024 Support lead at Acme`);
+  assert.equal(r.name, "Maria Santos");
+  assert.equal(r.email, "maria.santos@example.com");
+  assert.equal(r.phone, "+63 917 555 0142");
+  assert.deepEqual(r.links, ["https://linkedin.com/in/mariasantos", "https://maria.dev/portfolio"]);
+  const empty = parseProfile("Experience\nI ran an inbox from 2019 to 2024.");
+  assert.deepEqual(empty, { name: "", email: "", phone: "", links: [] });
+});
+
+test("a reply keeps what the applicant wrote and drops the history their mail client quoted", () => {
+  const gmail = "Tuesday at 10 works for me.\n\nThanks,\nAna\n\nOn Mon, Dec 14, 2026 at 9:00 AM Dana Lee <dana@acme.com>\nwrote:\n> Does Tuesday work?\n> Dana";
+  assert.equal(replyBody(gmail), "Tuesday at 10 works for me.\n\nThanks,\nAna");
+  const oneLine = "Yes please.\r\nOn Mon, Dec 14, 2026, Dana <dana@acme.com> wrote:\r\n> Hi";
+  assert.equal(replyBody(oneLine), "Yes please.");
+  const outlook = "Sounds good.\n\nFrom: Dana Lee <dana@acme.com>\nSent: Monday, December 14, 2026 9:00 AM\nTo: Ana\nSubject: Interview";
+  assert.equal(replyBody(outlook), "Sounds good.");
+  assert.equal(replyBody("Inline > not a quote, and\n> this one is"), "Inline > not a quote, and");
+  // Nothing but a quote: keep it all rather than file an empty reply.
+  assert.equal(replyBody("> only quoted"), "> only quoted");
+  assert.equal(replyBody("x".repeat(30_000)).length, 20_000);
+});
+
+test("send in the morning means 9:00 where the applicant is, today if it's still ahead, else tomorrow", () => {
+  const now = new Date("2026-12-14T20:00:00Z"); // 4am Dec 15 in Manila, 3pm Dec 14 in New York
+  assert.equal(nextMorning("Asia/Manila", now).toISOString(), "2026-12-15T01:00:00.000Z");
+  assert.equal(nextMorning("America/New_York", now).toISOString(), "2026-12-15T14:00:00.000Z");
+  assert.equal(nextMorning("", now).toISOString(), "2026-12-15T09:00:00.000Z");
+  assert.equal(nextMorning("Not/AZone", now).toISOString(), "2026-12-15T09:00:00.000Z");
+  // The night daylight saving starts in New York: 9am is EDT the next morning.
+  assert.equal(nextMorning("America/New_York", new Date("2026-03-08T05:00:00Z")).toISOString(), "2026-03-08T13:00:00.000Z");
+  // Five minutes before 9 is too close: tomorrow.
+  assert.equal(nextMorning("UTC", new Date("2026-12-14T08:55:00Z")).toISOString(), "2026-12-15T09:00:00.000Z");
+});
+
+test("every apply-page language has every phrase, and server errors the form can show are translated", () => {
+  const en = applyStrings("en");
+  for (const lang of LANGUAGES) {
+    const t = applyStrings(lang);
+    for (const k of Object.keys(en)) assert.ok(k in t && t[k] !== "", `${lang} is missing ${k}`);
+    for (const k of Object.keys(en.employment)) assert.ok(t.employment[k], `${lang} has no word for ${k}`);
+    assert.equal(t.defaultNext.length, en.defaultNext.length);
+    if (lang !== "en") {
+      // Every message validateAnswer can return is covered, so a Spanish form never shows English for a field.
+      const q = (type, extra = {}) => ({ id: "x", label: "x", type, required: true, help: "", options: ["a"], ...extra });
+      const msgs = [validateAnswer(q("short_text"), ""), validateAnswer(q("email"), "nope"), validateAnswer(q("url"), "nope"), validateAnswer(q("number"), "x"), validateAnswer(q("yes_no"), "maybe"), validateAnswer(q("single_choice"), "b"), validateAnswer(q("multi_choice"), "b")];
+      for (const m of msgs) assert.notEqual(localError(t, m), m, `${lang} doesn't translate "${m}"`);
+    }
+  }
+  assert.equal(localError(applyStrings("es"), "Something only the server says."), "Something only the server says.");
+  assert.equal(asLang("de"), "en");
+  assert.equal(asLang("fil"), "fil");
+});
+
+test("the privacy notice says the same thing in each language, and English is unchanged", () => {
+  const i = { company: "Acme", retentionMonths: 12, contactEmail: "privacy@acme.test" };
+  assert.equal(privacyNoticeIn("en", i), privacyNotice(i));
+  assert.match(privacyNoticeIn("es", i), /Acme.*1 año.*privacy@acme\.test/);
+  assert.match(privacyNoticeIn("fil", i), /sa Acme.*1 taon.*privacy@acme\.test/);
+  assert.match(privacyNoticeIn("es", { ...i, retentionMonths: 0, contactEmail: "" }), /hasta que la borren.*responde/);
+  assert.match(privacyNoticeIn("fil", { ...i, company: "" }), /sa kumpanyang naghahanap/);
+});
+
+test("the voluntary survey keeps only known answers, lets every question be declined, and hides small groups", () => {
+  assert.deepEqual(cleanSurvey({ gender: "woman", ethnicity: "made up", veteran: "decline", extra: "x" }), { gender: "woman", ethnicity: "", veteran: "decline", disability: "" });
+  for (const q of SURVEY) assert.ok(q.options.some((o) => o.value === "decline"), `${q.key} can't be declined`);
+  assert.equal(shownCount(0), 0);
+  assert.equal(shownCount(4), "fewer than 5");
+  assert.equal(shownCount(5), 5);
+  assert.ok(OWNER_TOOLS.includes("demographics_report") && !toolAllowed("RECRUITER", "demographics_report"), "a recruiter can read the survey counts");
+});
+

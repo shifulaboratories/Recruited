@@ -194,6 +194,15 @@ export function QuickSwitcher({ places, settings, canCreate }: { places: { href:
 }
 
 /** The sidebar's way in, for people who don't know the shortcut. */
+/** The phone header's version: an icon, since there's no keyboard to show a shortcut for. */
+export function QuickSwitcherIcon() {
+  return (
+    <button type="button" onClick={openQuickSwitcher} className="md:hidden text-rt-faint hover:text-rt-foreground" aria-label="Find anything" title="Find">
+      <Icon name="search" size={15} />
+    </button>
+  );
+}
+
 export function QuickSwitcherButton() {
   return (
     <button type="button" onClick={openQuickSwitcher} className="hidden md:flex items-center gap-2 h-8 px-2.5 rounded-lg text-[13px] text-rt-muted border border-rt-border hover:text-rt-foreground hover:bg-rt-subtle" aria-label="Find anything (Command K)">
