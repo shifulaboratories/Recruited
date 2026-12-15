@@ -128,7 +128,7 @@ export function BookingPicker({ token, slots, durationMin }: { token: string; sl
                 type="button"
                 onClick={() => setPick(s)}
                 aria-pressed={pick === s}
-                className={`text-left rounded-xl px-4 py-3 tabular transition ${pick === s ? "bg-rt-primary text-white" : "inset hover:bg-rt-subtle"}`}
+                className={`text-left rounded-xl px-4 py-3 tabular transition ${pick === s ? "bg-rt-primary text-rt-on-primary" : "inset hover:bg-rt-subtle"}`}
               >
                 {time(s)}
               </button>
@@ -216,11 +216,12 @@ export function ScorecardForm({ token, applicant }: { token: string; applicant: 
           <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_190px] gap-2">
             <input
               className="field"
+              aria-label={`Rating ${i + 1}: what you rated`}
               placeholder="What you rated, e.g. reconciliations"
               value={row.criterion}
               onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, criterion: e.target.value } : r)))}
             />
-            <select className="field" value={row.score} onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, score: Number(e.target.value) } : r)))}>
+            <select className="field" aria-label={`Rating ${i + 1}: score`} value={row.score} onChange={(e) => setRows(rows.map((r, j) => (j === i ? { ...r, score: Number(e.target.value) } : r)))}>
               <option value={0}>Score</option>
               {SCORES.map((s) => (
                 <option key={s.value} value={s.value}>

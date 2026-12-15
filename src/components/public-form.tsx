@@ -430,7 +430,7 @@ export function PublicForm({
         clearDraft(endpoint);
         if (typeof answer.survey === "string" && answer.survey.startsWith("/status/")) setSurvey(answer.survey);
         setDone(true);
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
       } else {
         // A Turnstile token works once; get a fresh one for the next try.
         (window as unknown as { turnstile?: { reset: () => void } }).turnstile?.reset();
@@ -439,7 +439,7 @@ export function PublicForm({
         setMessage(fields._form ?? (answer.error ? localError(t, answer.error) : t.somethingWrong));
         const first = Object.keys(answer.fields ?? {})[0];
         if (first) {
-          document.getElementById(`q-${first}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+          document.getElementById(`q-${first}`)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
           // Focus the field itself, so a screen reader reads the question and its error.
           setTimeout(() => (document.querySelector(`#q-${first} input:not([type=hidden]), #q-${first} textarea, #q-${first} button`) as HTMLElement | null)?.focus({ preventScroll: true }), 50);
         }

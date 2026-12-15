@@ -30,9 +30,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const settingsTabs = visibleSettingsTabs(seat.role, seat.role === "OWNER" && user.role === "OWNER");
   return (
     <div className="min-h-screen md:grid md:grid-cols-[232px_1fr]">
-      <aside className="sticky top-0 z-20 md:h-screen flex md:flex-col items-center md:items-stretch gap-3 md:gap-6 px-4 py-3 md:p-4 md:pt-5 bg-[color-mix(in_oklch,var(--rt-canvas)_85%,transparent)] backdrop-blur md:backdrop-blur-none border-b md:border-b-0 border-rt-border">
+      <a href="#main" className="skip-link">
+        Skip to content
+      </a>
+      <aside aria-label="Sidebar" className="sticky top-0 z-20 md:h-screen flex md:flex-col items-center md:items-stretch gap-3 md:gap-6 px-4 py-3 md:p-4 md:pt-5 bg-[color-mix(in_oklch,var(--rt-canvas)_85%,transparent)] backdrop-blur md:backdrop-blur-none border-b md:border-b-0 border-rt-border">
         <Link href={panel ? "/interviews" : "/jobs"} className="px-1.5">
-          <Lockup />
+          <Lockup wordClass="max-[399px]:sr-only" />
         </Link>
         <QuickSwitcherButton />
         <Nav counts={{ "/jobs": open, "/applications": applicants }} only={only} />
@@ -53,20 +56,20 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </Link>
           </div>
           )}
-          <form action={logout} className="flex items-center gap-2 px-1.5">
+          <form action={logout} className="flex items-center gap-1 px-1.5">
             <span className="text-xs text-rt-faint truncate flex-1" title={user.email}>
               {user.email}
             </span>
             <ThemeToggle />
-            <button className="text-rt-faint hover:text-rt-foreground" title="Sign out" aria-label="Sign out">
+            <button className="icon-btn" title="Sign out" aria-label="Sign out">
               <Icon name="out" size={14} />
             </button>
           </form>
         </div>
-        <form action={logout} className="ml-auto md:hidden flex items-center gap-3">
+        <form action={logout} className="ml-auto md:hidden flex items-center gap-2">
           <QuickSwitcherIcon />
           <ThemeToggle />
-          <button className="text-rt-faint hover:text-rt-foreground" title="Sign out" aria-label="Sign out">
+          <button className="icon-btn" title="Sign out" aria-label="Sign out">
             <Icon name="out" size={15} />
           </button>
         </form>
@@ -77,7 +80,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         settings={settingsTabs.map((key) => ({ key, label: SETTINGS_LABEL[key] }))}
         canCreate={seesEverything(seat.role)}
       />
-      <main className="min-w-0 p-4 sm:p-6 md:p-10 md:pl-6">
+      <main id="main" tabIndex={-1} className="min-w-0 p-4 sm:p-6 md:p-10 md:pl-6 outline-none">
         <div className="mx-auto max-w-[1180px]">
           <NavPending>{children}</NavPending>
         </div>

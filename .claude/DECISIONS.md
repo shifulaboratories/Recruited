@@ -1343,3 +1343,30 @@ as Claude's URL. It needs no host permissions because the endpoint already answe
 with *; activeTab and scripting read the page only when the popup opens. It stays out of
 the image (.dockerignore) and ships as a release asset from release.yml. Publishing it in
 the Chrome Web Store needs William's developer account.
+
+## 2026-12-15 — Accessibility: WCAG 2.2 AA on every screen, both themes
+
+The browser test now runs axe (2.0 to 2.2, A and AA) on every app screen, every Settings
+tab and every public page, in light and in dark (publicTheme "system" plus Playwright's
+colorScheme), walks the form-heavy screens with Tab requiring a visible ring at each stop,
+and checks nothing scrolls sideways at 320px. It loads the sample workspace for content and
+makes an offer, reference, scorecard link and share link so each public page has one.
+
+New token --rt-on-primary (white in light, the dark background in dark): white on the dark
+primary was 2.62:1 and failed on every primary button. Dark --rt-faint went from L 0.6 to
+0.645 so it clears 4.5:1 on surface and subtle too. brand/source/palette.py and
+gen-tokens.py now regenerate tokens.css exactly (the light faint 0.535 from 55cdcf5 was
+only hand-edited in tokens.css, and the primary-tint alpha hex was lost on regeneration).
+
+a.link is underlined always (1.4.1, link in a text block). .icon-btn is in
+@layer components so md:hidden still wins over its display. Collapsible's aside moved out
+of <summary>: a link inside the toggle is a nested control. The applicant page's sticky
+side panel is capped at the window height and scrolls itself, otherwise its last controls
+could be focused off screen (2.4.11). The applicant grid needed grid-cols-[minmax(0,1fr)]
+on phones: an auto track grows to the story strip's 640px min-content.
+
+Left alone: axe's target-size on the Applicants tick boxes passes once the label has pr-2;
+the label itself is the real target. The Quick switcher's input keeps outline-none, since
+it is the only control in its dialog and has the caret. The J/K browser check flakes on
+timing (PR #86 fixes it), not on anything here.
+

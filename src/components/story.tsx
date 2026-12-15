@@ -87,7 +87,7 @@ export function story(s: StoryInput): Chapter[] {
 export function Story({ input }: { input: StoryInput }) {
   const chapters = story(input);
   return (
-    <section aria-label="Their story so far" className="card rise px-5 py-4 overflow-x-auto" style={{ ["--i" as string]: 1 }}>
+    <section aria-label="Their story so far" tabIndex={0} className="card rise px-5 py-4 overflow-x-auto" style={{ ["--i" as string]: 1 }}>
       <ol className="grid grid-cols-5 gap-3 min-w-[640px]">
         {chapters.map((c, i) => {
           const tone = c.tone ?? (c.state === "ahead" ? "var(--rt-border)" : "var(--rt-primary)");

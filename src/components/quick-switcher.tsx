@@ -197,7 +197,7 @@ export function QuickSwitcher({ places, settings, canCreate }: { places: { href:
 /** The phone header's version: an icon, since there's no keyboard to show a shortcut for. */
 export function QuickSwitcherIcon() {
   return (
-    <button type="button" onClick={openQuickSwitcher} className="md:hidden text-rt-faint hover:text-rt-foreground" aria-label="Find anything" title="Find">
+    <button type="button" onClick={openQuickSwitcher} className="icon-btn md:hidden" aria-label="Find anything" title="Find">
       <Icon name="search" size={15} />
     </button>
   );

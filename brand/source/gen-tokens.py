@@ -6,7 +6,7 @@ type_={'font-sans':'"Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI"
  'text-xs':'12px','text-sm':'13px','text-base':'14px','text-md':'16px','text-lg':'20px','text-xl':'28px','text-2xl':'40px','text-display':'64px',
  'tracking-display':'-0.035em','tracking-heading':'-0.02em','tracking-eyebrow':'0.06em','radius-sm':'6px','radius':'10px','radius-lg':'16px','radius-mark':'23.4%'}
 groups=[('Surfaces and ink',['background','surface','subtle','border','foreground','muted','faint']),
- ('The one accent: links, primary buttons, selection, focus',['primary','primary-tint']),
+ ('The one accent: links, primary buttons, selection, focus',['primary','primary-tint','on-primary']),
  ('Candidate tier. Data only, never decoration',['tier-a','tier-b','tier-c']),
  ('Answer provenance: how a screening answer reached the form',['typed','pasted','ai']),
  ('Status',['destructive','success','warning'])]

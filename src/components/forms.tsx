@@ -5,6 +5,18 @@ import type { ActionState } from "@/server/actions";
 import { claudeLink } from "@/lib/claude-link";
 import { MCP_CLIENTS } from "@/lib/mcp/clients";
 
+/**
+ * Where a form says how it went. The live region is always on the page, so a
+ * screen reader announces the error or the confirmation when it appears.
+ */
+export function Said({ error, ok, className = "" }: { error?: string | null; ok?: string | null; className?: string }) {
+  return (
+    <span role="status" aria-live="polite" className={className}>
+      {error ? <span className="text-rt-destructive">{error}</span> : ok ? <span className="text-rt-muted">{ok}</span> : null}
+    </span>
+  );
+}
+
 /** A form bound to a server action, showing its error or confirmation under the button. */
 export function ActionForm({
   action,
@@ -42,8 +54,7 @@ export function ActionForm({
         <button className="btn btn-primary" disabled={pending}>
           {pending ? "Working…" : submit}
         </button>
-        {state?.error && <span className="text-rt-destructive">{state.error}</span>}
-        {state?.ok && <span className="text-rt-muted">{state.ok}</span>}
+        <Said error={state?.error} ok={state?.ok} />
       </div>
     </form>
   );
@@ -61,7 +72,7 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
         setTimeout(() => setDone(false), 1500);
       }}
     >
-      {done ? "Copied" : label}
+      <span aria-live="polite">{done ? "Copied" : label}</span>
     </button>
   );
 }

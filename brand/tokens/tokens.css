@@ -25,6 +25,8 @@
   --rt-primary: oklch(0.535 0.15 240);
   --rt-primary-tint: #E4F3FE;
   --rt-primary-tint: oklch(0.955 0.022 240);
+  --rt-on-primary: #FFFFFF;
+  --rt-on-primary: oklch(1 0 0);
   /* Candidate tier. Data only, never decoration */
   --rt-tier-a: #168B49;
   --rt-tier-a: oklch(0.56 0.14 152);
@@ -81,13 +83,15 @@
     --rt-foreground: oklch(0.965 0.002 265);
     --rt-muted: #96989D;
     --rt-muted: oklch(0.68 0.008 265);
-    --rt-faint: #7E8085;
-    --rt-faint: oklch(0.6 0.008 265);
+    --rt-faint: #8B8E93;
+    --rt-faint: oklch(0.645 0.008 265);
     /* The one accent: links, primary buttons, selection, focus */
     --rt-primary: #3CA9E5;
     --rt-primary: oklch(0.7 0.13 237);
     --rt-primary-tint: #3CA9E52B;
     --rt-primary-tint: oklch(0.7 0.13 237 / 0.17);
+    --rt-on-primary: #0E0F12;
+    --rt-on-primary: oklch(0.17 0.006 265);
     /* Candidate tier. Data only, never decoration */
     --rt-tier-a: #4DBF74;
     --rt-tier-a: oklch(0.72 0.15 152);
@@ -126,13 +130,15 @@
   --rt-foreground: oklch(0.965 0.002 265);
   --rt-muted: #96989D;
   --rt-muted: oklch(0.68 0.008 265);
-  --rt-faint: #7E8085;
-  --rt-faint: oklch(0.6 0.008 265);
+  --rt-faint: #8B8E93;
+  --rt-faint: oklch(0.645 0.008 265);
   /* The one accent: links, primary buttons, selection, focus */
   --rt-primary: #3CA9E5;
   --rt-primary: oklch(0.7 0.13 237);
   --rt-primary-tint: #3CA9E52B;
   --rt-primary-tint: oklch(0.7 0.13 237 / 0.17);
+  --rt-on-primary: #0E0F12;
+  --rt-on-primary: oklch(0.17 0.006 265);
   /* Candidate tier. Data only, never decoration */
   --rt-tier-a: #4DBF74;
   --rt-tier-a: oklch(0.72 0.15 152);

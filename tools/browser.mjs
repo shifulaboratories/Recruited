@@ -28,6 +28,9 @@
  *   - Cmd+K opens a job or an applicant from what's typed, and the theme sticks;
  *   - Applicants filters, comes back to the last filter, and saves a filter as a view;
  *   - the bulk bar's tier and archive undo, and an applicant's page answers 2 and ?;
+ *   - every screen and public page passes axe at WCAG 2.2 AA in light and dark,
+ *     the form-heavy ones show a focus ring at every Tab stop, and none of them
+ *     scrolls sideways at 320px;
  *   - one-click Connect Claude: /api/mcp answers 401 with its discovery pointer, a
  *     client registers, the person signs in and allows it, the code becomes tokens
  *     that work as a bearer and not in a URL, answers carry a screen link, a refresh
@@ -874,6 +877,90 @@ try {
     await pg.locator("code", { hasText: /\/api\/mcp\/rct_[A-Za-z0-9_-]{16,}/ }).last().waitFor();
     ok((await fetch(link, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) })).status === 401, "the old extension link still works");
     await ctx.close();
+  });
+
+  await check("every screen and public page passes axe at WCAG 2.2 AA in light and dark, every tab stop shows a ring, and nothing scrolls sideways at 320px", async () => {
+    // A workspace with something on every screen, and a link for each public page that needs one.
+    const sample = await load("data/sample.ts");
+    await sample.loadSampleWorkspace(owner.id);
+    const sjob = await db.job.findFirst({ where: { userId: owner.id, sample: true } });
+    const sapp = await db.application.findFirst({ where: { userId: owner.id, jobId: sjob.id }, orderBy: { createdAt: "asc" } });
+    const slisting = await db.listing.findFirst({ where: { userId: owner.id, jobId: sjob.id, status: "LIVE" } });
+    const screening = await db.form.findFirst({ where: { userId: owner.id, jobId: sjob.id, kind: "SCREENING" } });
+    const iv = await db.interview.findFirst({ where: { userId: owner.id, NOT: { bookToken: null } } });
+    await db.application.update({ where: { id: sapp.id }, data: { shareSlug: `a11y-${stamp}` } });
+    await db.user.update({ where: { id: owner.id }, data: { careersSlug: `a11y-${stamp}`, publicTheme: "system" } });
+    await db.offer.create({ data: { userId: owner.id, applicationId: sapp.id, version: 1, title: "Support", payAmount: 1000, hours: "40 a week", status: "EXTENDED", token: `a11y-offer-${stamp}` } });
+    await db.reference.create({ data: { userId: owner.id, applicationId: sapp.id, name: "A Referee", token: `a11y-ref-${stamp}` } });
+    if (iv) await db.scorecardLink.create({ data: { userId: owner.id, interviewId: iv.id, interviewer: "Pat", token: `a11y-score-${stamp}` } });
+    const app = ["/jobs", `/jobs/${sjob.id}`, "/applications", `/applications/${sapp.id}`, "/interviews", `/packet/${sapp.id}`, "/start",
+      ...["claude", "company", "mailbox", "templates", "team", "account", "advanced", "health"].map((t) => `/settings?tab=${t}`)];
+    const pub = [`/apply/${slisting.slug}`, `/f/${screening.slug}?t=${sapp.screenToken}`, `/status/${sapp.screenToken}`, `/careers/a11y-${stamp}`, `/s/a11y-${stamp}`,
+      `/offer/a11y-offer-${stamp}`, `/ref/a11y-ref-${stamp}`, iv && `/book/${iv.bookToken}`, iv && `/score/a11y-score-${stamp}`, "/how-forms-work", "/no-such-page"].filter(Boolean);
+    const problems = [];
+    const signIn = await browser.newContext();
+    const sp = await signIn.newPage();
+    await sp.goto(`${BASE}/login`);
+    await sp.fill("input[name=email]", email);
+    await sp.fill("input[name=password]", password);
+    await sp.click("button:has-text('Sign in')");
+    await sp.waitForURL("**/jobs");
+    const state = await signIn.storageState();
+    await signIn.close();
+    for (const colorScheme of ["light", "dark"]) {
+      const ctx = await browser.newContext({ colorScheme, storageState: state });
+      const pg = await ctx.newPage();
+      for (const url of [...app, ...pub, "/login/forgot"]) {
+        await pg.goto(BASE + url, { waitUntil: "networkidle" });
+        const r = await new AxeBuilder({ page: pg }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+        for (const v of r.violations) problems.push(`${colorScheme} ${url}: ${v.id} at ${v.nodes.slice(0, 2).map((n) => n.target.join(" ")).join(", ")}`);
+      }
+      await ctx.close();
+    }
+    // Keyboard: walk each form-heavy screen with Tab; every stop has to show a ring.
+    const ctx = await browser.newContext({ colorScheme: "dark", storageState: state });
+    const pg = await ctx.newPage();
+    for (const url of ["/jobs", `/jobs/${sjob.id}`, `/applications/${sapp.id}`, `/apply/${slisting.slug}`, `/f/${screening.slug}?t=${sapp.screenToken}`, `/ref/a11y-ref-${stamp}`]) {
+      await pg.goto(BASE + url, { waitUntil: "networkidle" });
+      const seen = new Set();
+      for (let i = 0; i < 60; i++) {
+        await pg.keyboard.press("Tab");
+        const at = await pg.evaluate(() => {
+          const e = document.activeElement;
+          if (!e || e === document.body) return null;
+          const cs = getComputedStyle(e);
+          const ring = (cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0) || cs.boxShadow !== "none";
+          return { key: [...document.querySelectorAll("*")].indexOf(e), ring, what: e.outerHTML.slice(0, 90) };
+        });
+        if (!at || seen.has(at.key)) break;
+        seen.add(at.key);
+        if (!at.ring) problems.push(`no focus ring on ${url}: ${at.what}`);
+      }
+      ok(seen.size > 2, `Tab reached only ${seen.size} stops on ${url}`);
+    }
+    // Reflow (WCAG 1.4.10): at 320px wide nothing makes the page scroll sideways.
+    await pg.setViewportSize({ width: 320, height: 640 });
+    for (const url of [...app, ...pub]) {
+      await pg.goto(BASE + url, { waitUntil: "networkidle" });
+      const w = await pg.evaluate(() => document.scrollingElement.scrollWidth);
+      if (w > 322) {
+        // What sticks out, leaving out anything inside its own scroller (that's allowed: the story strip scrolls on its own).
+        const wide = await pg.evaluate(() => {
+          const scrolls = (e) => {
+            for (let x = e.parentElement; x; x = x.parentElement) if (/auto|scroll|hidden/.test(getComputedStyle(x).overflowX)) return true;
+            return false;
+          };
+          return [...document.querySelectorAll("body *")]
+            .filter((e) => e.getBoundingClientRect().right > 322 && !scrolls(e))
+            .slice(0, 4)
+            .map((e) => `${e.tagName.toLowerCase()}.${String(e.className).slice(0, 60)} "${(e.textContent ?? "").trim().slice(0, 30)}"`);
+        });
+        problems.push(`${url} is ${w}px wide at 320px, past the edge: ${wide.join(", ")}`);
+      }
+    }
+    await ctx.close();
+    await sample.wipeSampleWorkspace(owner.id);
+    ok(problems.length === 0, problems.join("\n"));
   });
 
   await check("no page logged a console error", async () => {

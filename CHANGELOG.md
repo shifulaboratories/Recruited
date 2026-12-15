@@ -7,6 +7,12 @@ says so.
 
 ## Unreleased
 
+- Accessibility to WCAG 2.2 AA across the app and every public page, in light and dark.
+  Primary buttons in dark now use dark text (they were 2.6:1), faint text is a shade
+  lighter in dark, icon buttons are 24px targets, links in sentences are underlined, and
+  every app screen has a Skip to content link. Form results are announced to screen
+  readers, Help and the tour keep keyboard focus where it belongs, nothing scrolls
+  sideways at 320px, and motion stops when your system asks for less of it.
 - Sleep when idle: an owner setting (Settings, Health, or `update_company`) that pauses
   the background jobs after four quiet minutes, so a host that stops idle apps, such as
   Railway's Serverless, can stop this one. Off by default. See the hosting guide.
