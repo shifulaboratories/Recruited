@@ -12,6 +12,7 @@
   --color-rt-foreground: var(--rt-foreground);
   --color-rt-muted: var(--rt-muted);
   --color-rt-faint: var(--rt-faint);
+  --color-rt-on-primary: var(--rt-on-primary);
   --color-rt-primary: var(--rt-primary);
   --color-rt-primary-tint: var(--rt-primary-tint);
   --color-rt-tier-a: var(--rt-tier-a);
@@ -75,6 +76,11 @@ body { background: var(--rt-canvas); }
 [data-theme="light"] { color-scheme: light; }
 [data-theme="dark"] { color-scheme: dark; }
 :focus-visible { outline: 2px solid var(--rt-primary); outline-offset: 2px; }
+/* The app's header sticks to the top on phones; keep a focused field from sliding under it (WCAG 2.4.11). */
+@media (max-width: 767px) { html { scroll-padding-top: 72px; } }
+/* First thing a keyboard reaches on every app screen; invisible until it is focused. */
+.skip-link { position: fixed; left: 12px; top: -48px; z-index: 100; padding: 8px 12px; border-radius: 8px; background: var(--rt-primary); color: var(--rt-on-primary); font-weight: 500; }
+.skip-link:focus { top: 12px; }
 
 .tabular { font-variant-numeric: tabular-nums; }
 .eyebrow {
@@ -116,7 +122,7 @@ body { background: var(--rt-canvas); }
 .field:focus { outline: none; box-shadow: 0 0 0 2px var(--rt-primary); }
 .field::placeholder { color: var(--rt-faint); }
 /* .field is unlayered, so it beats Tailwind's width utilities; these two let a field sit inline. */
-.field.w-auto { width: auto; }
+.field.w-auto { width: auto; max-width: 100%; }
 .field.field-sm { padding: 5px 8px; font-size: 12.5px; }
 
 .btn {
@@ -132,10 +138,16 @@ body { background: var(--rt-canvas); }
 .btn:disabled { opacity: 0.6; cursor: default; }
 .btn.text-xs { height: 28px; padding: 0 10px; font-size: 12px; }
 .btn-primary {
-  background: var(--rt-primary); color: white;
+  background: var(--rt-primary); color: var(--rt-on-primary);
   box-shadow: 0 0 0 1px color-mix(in oklch, var(--rt-primary) 80%, black), inset 0 1px 0 oklch(1 0 0 / 0.18), 0 1px 2px oklch(0 0 0 / 0.12);
 }
 .btn-primary:hover { background: color-mix(in oklch, var(--rt-primary) 88%, black); }
+/* A small icon-only button: 24px square, the least WCAG 2.2 asks a pointer target to be.
+   Layered, so a utility like md:hidden still wins over its display. */
+@layer components {
+  .icon-btn { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--rt-faint); flex: none; }
+  .icon-btn:hover { color: var(--rt-foreground); background: var(--rt-subtle); }
+}
 .btn-quiet { background: transparent; box-shadow: none; color: var(--rt-muted); }
 .btn-quiet:hover { background: var(--rt-subtle); color: var(--rt-foreground); }
 
@@ -201,8 +213,9 @@ body { background: var(--rt-canvas); }
   details > summary { padding-block: 8px; }
 }
 
-a.link { color: var(--rt-primary); }
-a.link:hover { text-decoration: underline; }
+/* Underlined as well as coloured, so a link in a sentence never relies on colour alone (WCAG 1.4.1). */
+a.link { color: var(--rt-primary); text-decoration: underline; text-decoration-color: color-mix(in oklch, var(--rt-primary) 40%, transparent); text-underline-offset: 2px; }
+a.link:hover { text-decoration-color: currentColor; }
 
 details > summary { list-style: none; }
 details > summary::-webkit-details-marker { display: none; }
@@ -260,6 +273,8 @@ svg .draw { transform-box: fill-box; }
 @media (prefers-reduced-motion: reduce) {
   .rise, .draw, .h-page, .arrive, .live-dot, .shine, .aurora i { animation: none; }
   .card-link:hover, .btn:active { transform: none; }
+  /* Everything else that moves, including Tailwind's animate-* and any transition, stops or lands at once. */
+  *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
 
 /* The applicant packet and anything else meant for paper. */

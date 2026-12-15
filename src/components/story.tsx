@@ -87,7 +87,7 @@ export function story(s: StoryInput): Chapter[] {
 export function Story({ input }: { input: StoryInput }) {
   const chapters = story(input);
   return (
-    <section aria-label="Their story so far" className="card rise px-5 py-4 sm:overflow-x-auto" style={{ ["--i" as string]: 1 }}>
+    <section aria-label="Their story so far" tabIndex={0} className="card rise px-5 py-4 sm:overflow-x-auto" style={{ ["--i" as string]: 1 }}>
       {/* On a phone the chapters stack, dot beside words, so nothing is cut off at the edge. */}
       <ol className="grid gap-2.5 sm:grid-cols-5 sm:gap-3 sm:min-w-[640px]">
         {chapters.map((c, i) => {

@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { claudeLink } from "@/lib/claude-link";
 import { Icon } from "@/components/ui";
+import { useFocusReturn } from "@/components/focus-return";
 
 /**
  * Help on every screen, and the 60-second tour.
@@ -116,6 +117,8 @@ export function Help() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const page = PAGES.find((p) => p.match.test(path))?.page;
+  const panel = useRef<HTMLDivElement>(null);
+  useFocusReturn(open, panel);
   useEffect(() => setOpen(false), [path]);
   useEffect(() => {
     if (!open) return;
@@ -127,7 +130,7 @@ export function Help() {
   return (
     <div className="fixed right-4 bottom-[calc(var(--rt-tabbar)+16px)] z-40 no-print">
       {open && (
-        <div role="dialog" aria-labelledby="help-title" className="card rise fixed inset-x-3 bottom-[calc(var(--rt-tabbar)+72px)] max-h-[70vh] overflow-y-auto sm:absolute sm:inset-x-auto sm:right-0 sm:bottom-12 sm:w-[340px] sm:max-h-none p-4 space-y-3" style={{ boxShadow: "var(--rt-shadow-raised)" }}>
+        <div ref={panel} tabIndex={-1} role="dialog" aria-labelledby="help-title" className="card rise outline-none fixed inset-x-3 bottom-[calc(var(--rt-tabbar)+72px)] max-h-[70vh] overflow-y-auto sm:absolute sm:inset-x-auto sm:right-0 sm:bottom-12 sm:w-[340px] sm:max-h-none p-4 space-y-3" style={{ boxShadow: "var(--rt-shadow-raised)" }}>
           <div className="space-y-1">
             <p className="eyebrow">This screen</p>
             <h2 id="help-title" className="h-section">{page.title}</h2>
@@ -209,7 +212,7 @@ export function Tour() {
     if (!on || !stops[i]) return;
     const el = shownTarget(stops[i].at);
     if (!el) return;
-    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     const measure = () => setBox(el.getBoundingClientRect());
     measure();
     const t = setTimeout(measure, 350);
@@ -222,9 +225,19 @@ export function Tour() {
     };
   }, [on, i, stops]);
 
+  const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!on) return;
     const key = (e: KeyboardEvent) => {
+      // A modal: Tab goes round the card's buttons rather than into the page behind it.
+      if (e.key === "Tab" && card.current) {
+        const all = [...card.current.querySelectorAll<HTMLElement>("button")];
+        const at = all.indexOf(document.activeElement as HTMLElement);
+        if (all.length) {
+          e.preventDefault();
+          all[(at + (e.shiftKey ? -1 : 1) + all.length) % all.length].focus();
+        }
+      }
       if (e.key === "Escape") end();
       if (e.key === "ArrowRight") setI((x) => Math.min(x + 1, stops.length - 1));
       if (e.key === "ArrowLeft") setI((x) => Math.max(x - 1, 0));
@@ -242,7 +255,7 @@ export function Tour() {
   const top = below ? box.bottom + 14 : Math.max(16, box.top - 14 - 170);
   const last = i === stops.length - 1;
   return (
-    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby="tour-title">
+    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-body">
       <div
         className="absolute rounded-xl pointer-events-none transition-all duration-300"
         style={{
@@ -253,12 +266,12 @@ export function Tour() {
           boxShadow: "0 0 0 2px var(--rt-primary), 0 0 0 9999px oklch(0 0 0 / 0.55)",
         }}
       />
-      <div key={i} className="card rise absolute p-4 space-y-2" style={{ left, top, width: W, boxShadow: "var(--rt-shadow-raised)" }}>
+      <div key={i} ref={card} className="card rise absolute p-4 space-y-2" style={{ left, top, width: W, boxShadow: "var(--rt-shadow-raised)" }}>
         <p className="eyebrow">
           {i + 1} of {stops.length}
         </p>
         <h2 id="tour-title" className="h-section">{s.title}</h2>
-        <p className="text-[13px] text-rt-muted">{s.body}</p>
+        <p id="tour-body" className="text-[13px] text-rt-muted">{s.body}</p>
         <div className="flex items-center gap-2 pt-1">
           <button type="button" className="btn btn-quiet text-xs" onClick={end}>
             {last ? "Close" : "Skip"}

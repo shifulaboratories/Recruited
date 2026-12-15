@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { Said } from "@/components/forms";
 import { confirmTwoFactorAction, renewRecoveryCodesAction, type TwoFactorState } from "@/server/actions";
 
 /** The key, in groups of four, as people type it into an app by hand. */
@@ -55,7 +56,7 @@ export function TwoFactorConfirm({ secret, uri, next }: { secret: string; uri: s
         <button className="btn btn-primary" disabled={pending}>
           {pending ? "Working…" : "Turn on"}
         </button>
-        {state?.error && <span className="text-rt-destructive">{state.error}</span>}
+        <Said error={state?.error} />
       </div>
     </form>
   );
@@ -70,7 +71,7 @@ export function RenewRecoveryCodes() {
       <button className="btn text-xs" disabled={pending}>
         {pending ? "Working…" : "New recovery codes"}
       </button>
-      {state?.error && <span className="text-rt-destructive text-[12.5px]">{state.error}</span>}
+      <Said error={state?.error} className="text-[12.5px]" />
     </form>
   );
 }

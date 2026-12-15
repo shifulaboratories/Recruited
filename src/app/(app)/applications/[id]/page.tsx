@@ -245,8 +245,9 @@ export default async function ApplicationPage({ params, searchParams }: { params
         snoozedUntil={a.snoozedUntil?.toISOString() ?? null}
       />
 
-      <div className="grid lg:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
-      <aside className="space-y-4 lg:sticky lg:top-6 lg:order-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
+      {/* Sticky, but never taller than the window: a keyboard reaching the last control in it can always see it (WCAG 2.4.11). */}
+      <aside aria-label="Decide and share" className="space-y-4 lg:sticky lg:top-6 lg:order-2 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto lg:overscroll-contain lg:-m-1 lg:p-1">
         <section className="card rise p-5 space-y-3" style={{ ["--i" as string]: 1 }}>
           <div className="flex items-center gap-2">
             <h2 className="h-section flex-1">Tier</h2>
@@ -315,7 +316,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
                     <button
                       aria-label={p.asked ? "Mark not asked" : "Mark asked"}
                       aria-pressed={p.asked}
-                      className={`mt-0.5 w-[18px] h-[18px] rounded-md grid place-items-center ${p.asked ? "bg-rt-primary text-white" : "inset"}`}
+                      className={`mt-0.5 w-[18px] h-[18px] rounded-md grid place-items-center ${p.asked ? "bg-rt-primary text-rt-on-primary" : "inset"}`}
                     >
                       {p.asked && (
                         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true">

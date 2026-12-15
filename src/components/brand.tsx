@@ -15,11 +15,12 @@ export function Mark({ size = 20 }: { size?: number }) {
   );
 }
 
-export function Lockup({ size = 15 }: { size?: number }) {
+/** `wordClass` lets a tight header keep only the mark on a narrow phone, leaving the name for screen readers. */
+export function Lockup({ size = 15, wordClass = "" }: { size?: number; wordClass?: string }) {
   return (
     <span className="inline-flex items-center font-semibold tracking-tight" style={{ fontSize: size, gap: size * 0.36 }}>
       <Mark size={Math.round(size * 1.2)} />
-      <span>
+      <span className={wordClass || undefined}>
         recruited<span className="text-rt-muted">.tools</span>
       </span>
     </span>

@@ -17,6 +17,12 @@ says so.
   withdrawn applicant's screening links close; `close_out_job` drafts no rejection for
   someone who withdrew; and an offer's currency must be a three-letter code and its
   respond-by date still ahead when it's extended.
+- Accessibility to WCAG 2.2 AA across the app and every public page, in light and dark.
+  Primary buttons in dark now use dark text (they were 2.6:1), faint text is a shade
+  lighter in dark, icon buttons are 24px targets, links in sentences are underlined, and
+  every app screen has a Skip to content link. Form results are announced to screen
+  readers, Help and the tour keep keyboard focus where it belongs, nothing scrolls
+  sideways at 320px, and motion stops when your system asks for less of it.
 - Recruited on a phone. Jobs, Applicants and Settings move to a bar along the bottom,
   every control is at least 40 pixels tall on a touch screen, and fields use 16-pixel
   text so an iPhone doesn't zoom in when you tap one. A job's buttons wrap instead of

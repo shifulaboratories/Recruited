@@ -255,7 +255,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             In Claude, make a project called Hiring, turn on the Recruited connector in it, and paste these as the project&apos;s instructions. Every
             chat in it then follows your rules without being told.
           </p>
-          <pre className="text-xs inset px-3 py-2.5 whitespace-pre-wrap max-h-48 overflow-auto">{claudeProjectInstructions(user.companyName || undefined)}</pre>
+          <pre tabIndex={0} aria-label="Project instructions" className="text-xs inset px-3 py-2.5 whitespace-pre-wrap max-h-48 overflow-auto">{claudeProjectInstructions(user.companyName || undefined)}</pre>
           <div className="flex gap-2">
             <CopyButton text={claudeProjectInstructions(user.companyName || undefined)} label="Copy instructions" />
             <a className="btn text-xs" href="https://claude.ai/projects/create" target="_blank" rel="noreferrer">

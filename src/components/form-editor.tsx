@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import type { FormQuestion, QuestionType } from "@/lib/forms";
 import { saveFormAction, type ActionState } from "@/server/actions";
+import { Said } from "@/components/forms";
 
 /** The types a person can add here. Work samples and video answers have more to set; Claude writes those. */
 const ADDABLE: { type: QuestionType; label: string }[] = [
@@ -221,8 +222,7 @@ export function FormEditor({
         <button type="button" className="btn btn-quiet" onClick={onDone} disabled={pending}>
           Cancel
         </button>
-        {state?.error && <span className="text-rt-destructive text-[13px]">{state.error}</span>}
-        {state?.ok && <span className="text-rt-muted text-[13px]">{state.ok}</span>}
+        <Said error={state?.error} ok={state?.ok} className="text-[13px]" />
       </div>
       <p className="text-[11.5px] text-rt-faint">Answers already in keep the wording they were asked under. Work samples and video answers are written through Claude.</p>
     </div>

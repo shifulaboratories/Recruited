@@ -81,8 +81,8 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
         <ul className="card divide-y divide-rt-border overflow-hidden">
           {rows.map((a, i) => (
             <li key={a.id} className="rise flex items-center" style={{ ["--i" as string]: Math.min(i, 12) }}>
-              <label className="pl-4 py-3.5 self-stretch flex items-center cursor-pointer">
-                <input type="checkbox" data-bulk value={a.id} aria-label={`Tick ${a.candidate}`} />
+              <label className="pl-4 pr-2 py-3.5 self-stretch flex items-center cursor-pointer">
+                <input type="checkbox" className="size-4" data-bulk value={a.id} aria-label={`Tick ${a.candidate}`} />
               </label>
               {/* No prefetch: a page of 200 rows would send a request per row as it scrolls into view, for nothing a click needs. */}
               <Link href={query ? `/applications/${a.id}?${query}` : `/applications/${a.id}`} prefetch={false} className="flex-1 min-w-0 group grid grid-cols-[auto_1fr_auto] md:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,1fr)_170px_110px_auto] items-center gap-x-4 gap-y-2 px-4 py-3.5 hover:bg-rt-subtle/60 transition-colors">
