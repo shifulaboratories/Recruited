@@ -5,6 +5,7 @@ import { UserError } from "@/lib/data/errors";
 import { overLimit, TOO_MANY } from "@/lib/data/ratelimit";
 import { recordError } from "@/lib/data/system";
 import { validTimeZone } from "@/lib/ics";
+import { readCapped } from "@/lib/body";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   let slot = "";
   let timeZone = "";
   try {
-    const raw = (await request.json()) as { slot?: unknown; timeZone?: unknown };
+    const raw = JSON.parse((await readCapped(request, 8_000)) ?? "") as { slot?: unknown; timeZone?: unknown };
     slot = typeof raw.slot === "string" ? raw.slot.slice(0, 64) : "";
     timeZone = validTimeZone(raw.timeZone);
   } catch {

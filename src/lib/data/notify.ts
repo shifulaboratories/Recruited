@@ -1,6 +1,5 @@
 import { createHmac } from "node:crypto";
-import dns from "node:dns";
-import net from "node:net";
+import { isLocalName, publicRequest } from "@/lib/public-net";
 import { db } from "@/lib/db";
 import { notFound, UserError } from "@/lib/data/errors";
 import { recordError } from "@/lib/data/system";
@@ -55,22 +54,6 @@ export async function listWebhooks(userId: string) {
 // Where a hook may point
 // ---------------------------------------------------------------------------
 
-/** True for an address that isn't on the public internet: loopback, private, link-local, carrier NAT, unique local. */
-export function isPrivateAddress(ip: string) {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split(".").map(Number);
-    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || a >= 224;
-  }
-  if (net.isIPv6(ip)) {
-    const x = ip.toLowerCase();
-    if (x === "::" || x === "::1") return true;
-    const mapped = x.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isPrivateAddress(mapped[1]);
-    return /^(fc|fd|fe8|fe9|fea|feb|ff)/.test(x);
-  }
-  return true;
-}
-
 /** The URL's shape: https, a host name or public address, no credentials in it. */
 export function checkUrl(raw: string) {
   let u: URL;
@@ -82,16 +65,9 @@ export function checkUrl(raw: string) {
   if (u.protocol !== "https:") throw new UserError("A webhook URL has to start with https://.");
   if (u.username || u.password) throw new UserError("Put no user name or password in the URL; a JSON hook is signed with its secret instead.");
   const host = u.hostname.replace(/^\[|\]$/g, "");
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal") || (net.isIP(host) && isPrivateAddress(host)))
+  if (isLocalName(host))
     throw new UserError("A webhook has to point at a public address, not this server's own network.");
   return u.toString();
-}
-
-async function resolvesPublic(url: string) {
-  const host = new URL(url).hostname.replace(/^\[|\]$/g, "");
-  if (net.isIP(host)) return !isPrivateAddress(host);
-  const all = await dns.promises.lookup(host, { all: true });
-  return all.length > 0 && all.every((r) => !isPrivateAddress(r.address));
 }
 
 // ---------------------------------------------------------------------------
@@ -214,12 +190,12 @@ export async function send(h: { id: string; url: string; kind: string; secret: s
   let status = 0;
   let error = "";
   try {
-    if (!(await resolvesPublic(h.url))) throw new Error("the host resolves to a private address, so nothing was sent");
     const headers: Record<string, string> = { "content-type": "application/json", "user-agent": "Recruited-Webhook" };
     if (h.kind === "json") headers["x-recruited-signature"] = `sha256=${createHmac("sha256", h.secret).update(body).digest("hex")}`;
-    const r = await fetch(h.url, { method: "POST", headers, body, redirect: "manual", signal: AbortSignal.timeout(5000) });
+    // The address is checked as the connection opens, so a name can't switch to a private one after it's saved.
+    const r = await publicRequest(h.url, { method: "POST", headers, body, timeoutMs: 5000, maxBytes: 16_000 });
     status = r.status;
-    if (!r.ok) error = `It answered ${r.status}.`;
+    if (r.status < 200 || r.status > 299) error = `It answered ${r.status}.`;
   } catch (e) {
     error = (e as Error).message.slice(0, 200);
   }

@@ -2,6 +2,7 @@ import { exchangeCode, OAuthError, refreshTokens } from "@/lib/data/oauth";
 import { corsHeaders } from "@/lib/mcp/handler";
 import { json } from "@/lib/mcp/oauth-meta";
 import { recordError } from "@/lib/data/system";
+import { readCapped } from "@/lib/body";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -18,7 +19,7 @@ function clientCredentials(request: Request, form: URLSearchParams) {
 
 /** The token endpoint. Form-encoded, as RFC 6749 says and Claude sends. */
 export async function POST(request: Request) {
-  const form = new URLSearchParams(await request.text());
+  const form = new URLSearchParams((await readCapped(request, 16_000)) ?? "");
   const { clientId, clientSecret } = clientCredentials(request, form);
   try {
     switch (form.get("grant_type")) {

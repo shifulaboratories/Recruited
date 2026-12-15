@@ -1343,3 +1343,32 @@ as Claude's URL. It needs no host permissions because the endpoint already answe
 with *; activeTab and scripting read the page only when the popup opens. It stays out of
 the image (.dockerignore) and ships as a release asset from release.yml. Publishing it in
 the Chrome Web Store needs William's developer account.
+
+## 2026-12-15: Security review fixes
+
+A review of sign-in, OAuth, files, public routes and outbound requests. What changed and why:
+
+- Two-factor codes are counted per account (RateHit, key = person + "2fa", 15 an hour, counted
+  before the check so parallel requests can't slip under). The per-challenge five-try limit alone
+  didn't hold: a challenge costs only the password, and successful password sign-ins are not counted.
+- updateAccount asks for currentPassword when the email changes or a password is set; the action then
+  ends the person's other sessions. A browser left signed in could otherwise change the email, then
+  reset the password from it.
+- Emailed sign-in and reset links use mailLinkBase(): the saved public address only. baseUrl() falls
+  back to Host/X-Forwarded-Host, which a direct request can forge, and the email would carry the token
+  to the forger's host. Without a saved address the sign-in page offers no emailed link and resets go to
+  the log. The MCP reset link keeps ctx.baseUrl: it goes back to the token holder, not to an inbox.
+- src/lib/public-net.ts: one https client for addresses someone else names. The private-address check
+  runs inside the socket's DNS lookup, so DNS rebinding between check and connect can't reach the
+  instance's network. Webhooks and the OAuth CIMD fetch (reachable WITHOUT sign-in) use it. SMTP, IMAP
+  and the offsite S3 endpoint are left alone on purpose: they're instance-owner settings, and a
+  self-hoster's mail relay or MinIO on their own network is a real setup.
+- src/lib/body.ts readCapped: public routes count the body as it streams instead of request.text().
+- /files/* use currentFileUser (also refuses someone who must set up two-factor); the range response
+  now carries the same sandbox CSP and Content-Disposition as the full one.
+- zod 3 -> 4 (GHSA-mrhx-c7xc-m3w5); typecheck and every test passed without code changes, but built-in
+  validation messages read differently. effect pinned to 3.22.6 by override (GHSA-7589-6fvf-x4pw, a
+  dependency of Prisma's CLI config); drop the override once Prisma ships a newer effect.
+- Looked at and left: get_password_reset_link over MCP (two-factor still applies after a reset);
+  push subscriptions (hosts are allow-listed); data isolation (spot-checked, the probe's
+  cross-workspace lines cover it).
