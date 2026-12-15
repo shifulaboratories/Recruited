@@ -38,7 +38,6 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import net from "node:net";
 import http from "node:http";
-import dns from "node:dns";
 import { createHash, createHmac } from "node:crypto";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -78,6 +77,41 @@ const reportsData = await load("data/reports.ts");
 const interviewsData = await load("data/interviews.ts");
 const timelineData = await load("data/timeline.ts");
 const notifyData = await load("data/notify.ts");
+const publicNet = await load("public-net.ts");
+const oauthData = await load("data/oauth.ts");
+const bodyLib = await load("body.ts");
+
+/**
+ * Stand in for the network under src/lib/public-net.ts: DNS answers with
+ * address(), and a request records { url, headers, body } and answers 200 with
+ * reply(url), after running the module's own lookup, so a private address is
+ * refused exactly where it would be for real. Returns the undo.
+ */
+function fakePublicNet(address, record, reply = () => "ok") {
+  const real = { ...publicNet.transport };
+  publicNet.transport.lookup = (_host, _opts, cb) => cb(null, [{ address: address(), family: 4 }]);
+  publicNet.transport.request = (url, opts, onResponse) => {
+    const listeners = {};
+    const chunks = [];
+    const req = {
+      on: (ev, fn) => ((listeners[ev] = fn), req),
+      write: (c) => chunks.push(c),
+      destroy: (e) => listeners.error?.(e),
+      end: () => {
+        const go = () => {
+          record({ url: String(url), headers: opts.headers, body: chunks.join("") });
+          const body = Buffer.from(reply(String(url)));
+          const res = { statusCode: 200, on: (ev, fn) => (ev === "data" ? fn(body) : ev === "end" ? setImmediate(fn) : null, res) };
+          onResponse(res);
+        };
+        if (!opts.lookup) return go();
+        opts.lookup(new URL(url).hostname, {}, (err) => (err ? listeners.error?.(err) : go()));
+      },
+    };
+    return req;
+  };
+  return () => Object.assign(publicNet.transport, real);
+}
 const briefMailData = await load("data/brief-mail.ts");
 const repliesData = await load("data/replies.ts");
 const activityData = await load("data/activity.ts");
@@ -1357,14 +1391,8 @@ try {
   });
   await check("webhooks tell Slack or a JSON endpoint what happened, with no contact details, only over https to a public address", async () => {
     const posts = [];
-    const realFetch = globalThis.fetch;
-    const realLookup = dns.promises.lookup;
     let address = "93.184.216.34";
-    globalThis.fetch = async (url, init) => {
-      posts.push({ url: String(url), headers: init.headers, body: init.body });
-      return new Response("ok", { status: 200 });
-    };
-    dns.promises.lookup = async () => [{ address, family: 4 }];
+    const stop = fakePublicNet(() => address, (post) => posts.push(post));
     try {
       await refuses(call("set_webhooks", a, { url: "http://hooks.example.com/x" }), /https/);
       await refuses(call("set_webhooks", a, { url: "https://localhost/x" }), /public address/);
@@ -1411,8 +1439,7 @@ try {
       await call("set_webhooks", a, { webhook_id: json.id, remove: true });
       ok((await call("set_webhooks", a, {})).length === 0, "a removed hook is still listed");
     } finally {
-      globalThis.fetch = realFetch;
-      dns.promises.lookup = realLookup;
+      stop();
       await db.webhook.deleteMany({ where: { userId: a.id } });
     }
   });
@@ -2293,6 +2320,15 @@ try {
     // Five wrong codes end a challenge.
     for (let i = 0; i < 4; i++) await refuses(twoFactorData.finishChallenge(c.token, "111111", later), /doesn't match/);
     ok(!(await twoFactorData.challengeOpen(c.token)), "five wrong codes leave the challenge open");
+    // A fresh challenge costs only the password, so the codes are also counted per account: after
+    // fifteen in an hour (nine so far), even the right code is refused until the hour is out.
+    c = await twoFactorData.startChallenge(tf.id);
+    for (let i = 0; i < 5; i++) await refuses(twoFactorData.finishChallenge(c.token, "111111", later), /doesn't match/);
+    c = await twoFactorData.startChallenge(tf.id);
+    await refuses(twoFactorData.finishChallenge(c.token, "111111", later), /doesn't match/);
+    const after = later + 60_000;
+    await refuses(twoFactorData.finishChallenge(c.token, totp.codeAt(secret, totp.stepAt(after)), after), /Too many codes/);
+    ok(!(await twoFactorData.challengeOpen(c.token)), "a challenge stays open past the account's limit");
     // The owner's rule: only with their own on; then MCP refuses a teammate without it.
     await refuses(twoFactorData.setRequireTwoFactor(a.id, true), /your own account first/);
     await db.user.update({ where: { id: a.id }, data: { totpEnabledAt: new Date(), totpSecret: totp.newSecret() } });
@@ -2313,6 +2349,43 @@ try {
     await refuses(twoFactorData.disableTwoFactor(a.id, "wrong"), /isn't your password/);
     await db.user.update({ where: { id: a.id }, data: { totpEnabledAt: null, totpSecret: null } });
     ok(!TOOLS.some((t) => /two.?factor|totp/i.test(t.name)), "a tool changes two-factor sign-in");
+  });
+
+  await check("changing the email or password asks for the current one, and an emailed link needs a saved public address", async () => {
+    const { person: who } = await join("RECRUITER", { email: `acct-${stamp}@probe.invalid` });
+    const moved = `acct-moved-${stamp}@probe.invalid`;
+    await refuses(usersData.updateAccount(who.id, { email: moved }), /current password/);
+    await refuses(usersData.updateAccount(who.id, { password: "another-long-password", currentPassword: "wrong" }), /current password/);
+    ok((await usersData.updateAccount(who.id, { name: "Probe Renamed", email: who.email })).name === "Probe Renamed", "a name change, or the same email, asked for the password");
+    ok((await usersData.updateAccount(who.id, { email: moved, currentPassword: "a-long-password" })).email === moved, "the right password didn't change the email");
+    await usersData.updateAccount(who.id, { password: "another-long-password", currentPassword: "a-long-password" });
+    ok(await usersData.userByLogin(moved, "another-long-password"), "the new password doesn't sign in");
+    ok(!(await usersData.userByLogin(`nobody-${stamp}@probe.invalid`, "another-long-password")), "an unknown address signed in");
+    // Without a public address there's no trusted base for the link, so nothing is mailed.
+    const before = smtp.received.length;
+    await signInData.sendSignInLink(moved, null);
+    ok(smtp.received.length === before, "a sign-in link went out without a saved public address");
+  });
+
+  await check("addresses someone else names (a client's metadata document) are fetched only from the public internet, and public posts are read only so far", async () => {
+    const doc = "https://client.example.com/oauth.json";
+    let address = "10.0.0.5";
+    const asked = [];
+    const stop = fakePublicNet(() => address, (r) => asked.push(r.url), () => JSON.stringify({ client_id: doc, client_name: "Probe Client", redirect_uris: ["https://client.example.com/cb"] }));
+    try {
+      await refuses(oauthData.resolveClient(doc), /metadata document/);
+      await refuses(oauthData.resolveClient("https://metadata.google.internal/x"), /named public host/);
+      ok(asked.length === 0, `a private address was asked: ${asked.join()}`);
+      address = "93.184.216.34";
+      const client = await oauthData.resolveClient(doc);
+      ok(client.name === "Probe Client" && asked.length === 1, `a public metadata document wasn't read: ${JSON.stringify(client)}`);
+    } finally {
+      stop();
+    }
+    const post = (body, headers = {}) => new Request("http://local/x", { method: "POST", body, headers });
+    ok((await bodyLib.readCapped(post("x".repeat(100)), 50)) === null, "a body past the cap was read");
+    ok((await bodyLib.readCapped(post("hello"), 50)) === "hello", "a small body didn't come back");
+    ok((await bodyLib.readCapped(post("hi", { "content-length": "999999" }), 50)) === null, "a declared length past the cap was read");
   });
 
   await check("a tool error comes back as a tool result, not a crash", async () => {

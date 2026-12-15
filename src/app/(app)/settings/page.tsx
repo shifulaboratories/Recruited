@@ -829,6 +829,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 <span className="text-rt-muted">New password (leave empty to keep it)</span>
                 <input className="field" name="password" type="password" autoComplete="new-password" />
               </label>
+              <label className="block space-y-1">
+                <span className="text-rt-muted">Current password (needed to change your email or password)</span>
+                <input className="field" name="currentPassword" type="password" autoComplete="current-password" />
+              </label>
             </ActionForm>
           </section>
           <section className="card p-5 space-y-3">

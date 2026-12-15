@@ -1,4 +1,4 @@
-import { currentUser } from "@/lib/auth";
+import { currentFileUser } from "@/lib/auth";
 import { interviewCalendar } from "@/lib/data/interviews";
 import { UserError } from "@/lib/data/errors";
 import { reach, seatFor } from "@/lib/data/team";
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
  * interviewer adds the time to their own calendar without Recruited touching it.
  */
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
-  const user = await currentUser();
+  const user = await currentFileUser();
   if (!user) return new Response("Sign in to download this.", { status: 401 });
   const id = (await params).id;
   try {

@@ -21,8 +21,12 @@ const LINK_MINUTES = 20;
 /**
  * Email a sign-in link to whoever owns this address. Says nothing about
  * whether there is an account: the caller answers the same either way.
+ * `base` is the saved public address (mailLinkBase); with none, nothing is sent,
+ * and the sign-in page doesn't offer emailed links.
  */
-export async function sendSignInLink(email: string, base: string): Promise<void> {
+export async function sendSignInLink(email: string, base: string | null): Promise<void> {
+  // No saved public address: the link would have to be built from the request's Host, which anyone can forge.
+  if (!base) return;
   const user = await db.user.findUnique({ where: { email: email.trim().toLowerCase() } });
   if (!user) return;
   const token = randomBytes(32).toString("base64url");

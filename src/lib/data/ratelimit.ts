@@ -17,7 +17,7 @@ import { db } from "@/lib/db";
  * The duplicate-email check in submitApplication does the fine-grained work.
  */
 
-export type Route = "apply" | "screen" | "ref" | "book" | "reset" | "score" | "setup" | "withdraw" | "offer" | "survey" | "funnel";
+export type Route = "apply" | "screen" | "ref" | "book" | "reset" | "score" | "setup" | "withdraw" | "offer" | "survey" | "funnel" | "register";
 
 /** Posts allowed per hashed address per hour: one limit per form, and one across all of them. */
 export const LIMITS = { perTarget: 20, perAddress: 60 } as const;
@@ -118,3 +118,28 @@ export async function loginFailed(request: Request, email: string) {
 export const TOO_MANY_LOGINS = "Too many wrong passwords from your network in the last hour. Try again in an hour, or reset your password.";
 
 export const TOO_MANY = "Too many forms have been sent from your network in the last hour. Try again in an hour.";
+
+/**
+ * Codes typed at the two-factor step, per account per hour, right or wrong.
+ * Each challenge already ends after five wrong codes, but a challenge only
+ * costs a correct password (or an emailed link), so without this someone
+ * holding the password could start challenge after challenge and walk the
+ * million codes. Keyed by the account alone on purpose: getting here takes
+ * the password, so only its owner, or someone who already has it, can use
+ * the hour up. Counted before the code is checked, so requests sent at once
+ * can't all slip under the limit.
+ */
+export const CODE_LIMIT = 15;
+
+export async function codeAttempt(personId: string): Promise<{ over: boolean }> {
+  const now = Date.now();
+  const window = new Date(now - (now % HOUR));
+  try {
+    return { over: (await bump(hash(personId, "2fa"), window)) > CODE_LIMIT };
+  } catch (e) {
+    console.error("[ratelimit] code count failed", e);
+    return { over: false };
+  }
+}
+
+export const TOO_MANY_CODES = "Too many codes have been tried for this account in the last hour. Wait an hour and sign in again.";
