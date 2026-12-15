@@ -21,10 +21,17 @@ export function verifyPassword(password: string, stored: string) {
   return timingSafeEqual(expected, got);
 }
 
+/** Checked against when there's no such account, so a wrong email takes as long as a wrong password and the time doesn't say which addresses have one. */
+let decoy: string | null = null;
+
 export async function userByLogin(email: string, password: string) {
   const user = await db.user.findUnique({ where: { email: email.trim().toLowerCase() } });
-  if (!user || !verifyPassword(password, user.passwordHash)) return null;
-  return user;
+  if (!user) {
+    decoy ??= hashPassword(randomBytes(16).toString("hex"));
+    verifyPassword(password, decoy);
+    return null;
+  }
+  return verifyPassword(password, user.passwordHash) ? user : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -95,9 +102,16 @@ export const PUBLIC_THEMES = ["dark", "light", "system"] as const;
 
 export async function updateAccount(
   userId: string,
-  input: { name?: string; email?: string; companyName?: string; companyAbout?: string; companyWebsite?: string; careersSlug?: string; password?: string; publicTheme?: string },
+  input: { name?: string; email?: string; companyName?: string; companyAbout?: string; companyWebsite?: string; careersSlug?: string; password?: string; publicTheme?: string; currentPassword?: string },
 ) {
   const data: Record<string, string | null> = {};
+  // The email and the password are how this account signs in, so changing either asks for the
+  // password it has now: a browser left signed in isn't enough to take the account over.
+  const proveIt = async () => {
+    const me = await db.user.findUnique({ where: { id: userId }, select: { passwordHash: true } });
+    if (!me || !verifyPassword(input.currentPassword ?? "", me.passwordHash))
+      throw new UserError("To change your email or password, type your current password too. Forgot it? Sign out and use Forgot your password.");
+  };
   if (input.careersSlug !== undefined) {
     const c = input.careersSlug.trim().toLowerCase();
     if (c && !/^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/.test(c))
@@ -123,12 +137,17 @@ export async function updateAccount(
   if (input.email !== undefined) {
     const email = input.email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new UserError("That email address doesn't look right.");
-    const taken = await db.user.findFirst({ where: { email, NOT: { id: userId } } });
-    if (taken) throw new UserError("Another account uses that email.");
-    data.email = email;
+    const was = await db.user.findUnique({ where: { id: userId }, select: { email: true } });
+    if (email !== was?.email) {
+      const taken = await db.user.findFirst({ where: { email, NOT: { id: userId } } });
+      if (taken) throw new UserError("Another account uses that email.");
+      await proveIt();
+      data.email = email;
+    }
   }
   if (input.password) {
     if (input.password.length < 10) throw new UserError("Use at least 10 characters for the password.");
+    await proveIt();
     data.passwordHash = hashPassword(input.password);
   }
   return db.user.update({ where: { id: userId }, data });

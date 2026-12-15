@@ -1,4 +1,4 @@
-import { currentUser } from "@/lib/auth";
+import { currentFileUser } from "@/lib/auth";
 import { readUpload, readUploadRange, uploadMeta } from "@/lib/data/uploads";
 import { UserError } from "@/lib/data/errors";
 import { reach, seatFor } from "@/lib/data/team";
@@ -7,13 +7,19 @@ export const dynamic = "force-dynamic";
 
 const CHUNK = 4 * 1024 * 1024;
 
+/** No script, no plugins, no forms: whatever is inside the file stays inert on this origin. */
+const SANDBOX = "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'";
+
+// Pictures, audio and video play in the page; anything else downloads, so a crafted document never opens on this origin.
+const disposition = (mimeType: string, filename: string) => `${/^(image|video|audio)\//.test(mimeType) ? "inline" : "attachment"}; filename="${filename.replace(/["\r\n]/g, "")}"`;
+
 /**
  * An applicant's file, for a signed-in teammate whose role reaches it. Served with its sniffed
  * type, never sniffed again by the browser, and sandboxed so a PDF can't run
  * script on this origin.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const user = await currentUser();
+  const user = await currentFileUser();
   if (!user) return new Response("Sign in to see this file.", { status: 401 });
   try {
     const id = (await params).id;
@@ -22,7 +28,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     // Video players ask for byte ranges to seek, and Safari won't play without them.
     const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("range") ?? "");
     if (range && (range[1] || range[2])) {
-      const { size } = await uploadMeta(seat.userId, id);
+      const meta = await uploadMeta(seat.userId, id);
+      const { size } = meta;
       const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
       // An open range ("bytes=0-") gets at most 4 MB back; players ask again for the rest
       // as they need it, so opening an answer doesn't read the whole file out of Postgres.
@@ -36,7 +43,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
           "content-length": String(part.bytes.length),
           "content-range": `bytes ${part.start}-${part.end}/${part.size}`,
           "accept-ranges": "bytes",
+          "content-disposition": disposition(part.mimeType, meta.filename),
           "x-content-type-options": "nosniff",
+          "content-security-policy": SANDBOX,
           "cache-control": "private, max-age=3600",
         },
       });
@@ -48,10 +57,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         "content-type": u.mimeType,
         "content-length": String(u.size),
         "accept-ranges": "bytes",
-        // Pictures, audio and video play in the page; anything else downloads, so a crafted document never opens on this origin.
-        "content-disposition": `${/^(image|video|audio)\//.test(u.mimeType) ? "inline" : "attachment"}; filename="${u.filename.replace(/["\r\n]/g, "")}"`,
+        "content-disposition": disposition(u.mimeType, u.filename),
         "x-content-type-options": "nosniff",
-        "content-security-policy": "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
+        "content-security-policy": SANDBOX,
         "cache-control": "private, max-age=3600",
       },
     });

@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { hashToken } from "@/lib/ids";
 import { UserError } from "@/lib/data/errors";
 import { verifyPassword } from "@/lib/data/users";
+import { codeAttempt, TOO_MANY_CODES } from "@/lib/data/ratelimit";
 import { newRecoveryCodes, newSecret, normalizeRecoveryCode, otpauthUri, verifyCode } from "@/lib/totp";
 
 /**
@@ -141,6 +142,10 @@ export async function finishChallenge(token: string, code: string, now = Date.no
   const c = await db.loginChallenge.findUnique({ where: { tokenHash }, include: { user: true } });
   if (!c || c.expiresAt.getTime() < now || c.tries >= CHALLENGE_TRIES) throw new UserError("That sign-in has expired. Start again with your password.");
   const u = c.user;
+  if ((await codeAttempt(u.id)).over) {
+    await db.loginChallenge.deleteMany({ where: { tokenHash } });
+    throw new UserError(TOO_MANY_CODES);
+  }
   const wrong = async () => {
     await db.loginChallenge.update({ where: { tokenHash }, data: { tries: { increment: 1 } } });
     const left = CHALLENGE_TRIES - c.tries - 1;

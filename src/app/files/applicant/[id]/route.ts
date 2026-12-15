@@ -1,4 +1,4 @@
-import { currentUser } from "@/lib/auth";
+import { currentFileUser } from "@/lib/auth";
 import { exportApplicantData } from "@/lib/data/privacy";
 import { UserError } from "@/lib/data/errors";
 import { requireFull, seatFor } from "@/lib/data/team";
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
  * answering a data request.
  */
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
-  const user = await currentUser();
+  const user = await currentFileUser();
   if (!user) return new Response("Sign in to download this.", { status: 401 });
   try {
     const seat = await seatFor(user);
