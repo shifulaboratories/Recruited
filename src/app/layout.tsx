@@ -5,6 +5,8 @@ import { THEME_SCRIPT } from "@/components/theme";
 export const metadata: Metadata = {
   title: { default: "recruited.tools", template: "%s · recruited.tools" },
   description: "Hire from a conversation. Know who wrote the answers.",
+  appleWebApp: { capable: true, title: "Recruited", statusBarStyle: "default" },
+  icons: { apple: "/pwa/icon/180" },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

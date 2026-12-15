@@ -56,6 +56,24 @@ says so.
 - 30, 60 and 90-day check-ins after a hire (`record_check_in`), in the daily brief, with
   retention per listing in `listing_report`.
 - New tables: PlanLine, Approval, CheckIn, FormFunnel, Texting. New columns have defaults.
+- A setup wizard: four short questions (company, kind of role, pay and hours, boards)
+  and you have a live apply link, with no Claude needed. A fresh instance's owner lands
+  on it after setup; **Post a role** on Jobs opens it again.
+- Help on every screen (the **?** in the corner) and a 60-second tour of Jobs.
+- Jobs has a new top and a **Post your first role** card while the workspace has no
+  role of its own. An applicant's page opens on their story so far: how they found you,
+  how they answered, what was decided, who met them, where it's going.
+- Drawings on empty screens, and the landing page's motion in the app: a slow glow
+  behind the top of Jobs, titles that settle in, and a light that follows the pointer
+  on cards. Reduced motion turns all of it off.
+- Install Recruited as an app on your phone or computer, and turn on an alert on that
+  device whenever an applicant is marked A-tier (Settings, Account). Interviewers
+  don't get them.
+- A Chrome extension that adds the person on the page you're looking at to a role. It
+  comes with each release as `recruited-extension.zip`; Settings, Claude makes its link.
+- Applicants' pages are dark by default, in the brand's own look. To keep them light, set
+  Settings, Company, **How applicants' pages look**, or `update_company`'s
+  `public_theme`.
 
 ## 0.3.0 — 14 December 2026
 

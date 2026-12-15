@@ -10,6 +10,9 @@ import { WORKFLOWS, workflowLink } from "@/lib/workflows";
 import { QuickSwitcher, QuickSwitcherButton, QuickSwitcherIcon } from "@/components/quick-switcher";
 import { ThemeToggle } from "@/components/theme";
 import { seesEverything } from "@/lib/team";
+import { Suspense } from "react";
+import { Help, Tour } from "@/components/help";
+import { Spotlight } from "@/components/spotlight";
 import { SETTINGS_TABS, visibleSettingsTabs } from "@/lib/settings-tabs";
 
 const PLACE_LABEL: Record<string, string> = { "/jobs": "Jobs", "/applications": "Applicants", "/interviews": "Your interviews", "/settings": "Settings" };
@@ -35,7 +38,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Nav counts={{ "/jobs": open, "/applications": applicants }} only={only} />
         <div className="hidden md:block mt-auto space-y-4">
           {!panel && (
-          <div className="card p-3.5 text-[12.5px] space-y-1.5">
+          <div className="card spot p-3.5 text-[12.5px] space-y-1.5" data-tour="claude">
             <p className="flex items-center gap-1.5 font-medium">
               <Icon name="sparkle" size={13} className="text-rt-ai" />
               Try asking Claude
@@ -79,6 +82,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <NavPending>{children}</NavPending>
         </div>
       </main>
+      <Help />
+      <Suspense>
+        <Tour />
+      </Suspense>
+      <Spotlight />
     </div>
   );
 }

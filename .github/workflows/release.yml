@@ -1,7 +1,8 @@
 # A v* tag becomes a GitHub release whose notes are that version's section of
 # CHANGELOG.md. Every instance's Settings, Health reads the newest release once
 # a day to say an upgrade is out, so a tag without a release tells nobody.
-# image.yml publishes the image for the same tag.
+# image.yml publishes the image for the same tag. The browser extension (extension/)
+# rides along as recruited-extension.zip, which Settings, Claude links to.
 #
 # Cut one with `node tools/release.mjs 0.3.0`, merge, then tag the merge.
 name: Release
@@ -36,3 +37,9 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" --title "$version" --notes-file notes.md --verify-tag
           fi
+      - name: Attach the browser extension
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          (cd extension && zip -qr ../recruited-extension.zip . -x README.md)
+          gh release upload "$GITHUB_REF_NAME" recruited-extension.zip --clobber

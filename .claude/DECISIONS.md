@@ -1209,6 +1209,7 @@ identity provider. Decisions worth keeping:
   took. One place, so new tools get it free and no handler changed.
 - The flow is exercised end to end in tools/browser.mjs (sign in, Allow, exchange,
   bearer, refresh rotation, spent tokens, Disconnect).
+
 ## 2026-12-14 — Passwordless sign-in and deleting a workspace; no self-serve sign-up
 
 William's "do all of this" list began with making Recruited a hosted service (self-serve
@@ -1293,3 +1294,52 @@ shared Resend sender for hosted workspaces: William decided on 14 Dec that there
 self-serve hosted service (open source, or an enterprise build per client), so there are no
 hosted workspaces to send for. The cost view prices usage at Railway's rates and says it's an
 estimate; the app can't read a host's bill.
+## 2026-12-15 — The setup wizard, help and the tour, the story strip, dark public pages
+
+William asked for the first ten minutes and the app's visuals to be plug-and-play for a
+non-technical owner. Public self-serve sign-up was dropped the same evening (open source
+or a build his team sets up), so the wizard hangs off /setup: setupAction now redirects to
+/start, and Jobs shows a "Post your first role" card while the workspace has no
+non-sample job. The wizard is one data call, `launchRole` in data/starters.ts, made only
+at the last step so going back never leaves half a role. It has no tool on purpose:
+Claude already does the same with create_job (starter) and update_listing, and every
+tool costs routing quality. Pay and hours are never invented: given, they replace the
+starter's "Pay and hours: To be set" section; not given, the section is dropped so a live
+page never says "to be set". rules.test.mjs fails if a starter moves that section.
+
+Help (the ? button) and the tour are display only, no tool and nothing saved. The tour
+starts only from /jobs?tour=1 (the wizard's last screen and skip link, and Help), never by itself, so the
+screenshot tests and returning people never meet it.
+
+Applicants' pages default to dark (User.publicTheme, "dark"), which changes existing
+instances' apply pages on upgrade; the CHANGELOG says how to keep light. The pin is an
+inline script on the public pages, since the tokens switch on <html data-theme>. /s/ and
+/score/ are the team's pages and keep following the viewer's own theme.
+
+app/(app)/template.tsx re-mounts each screen so it arrives the same way. It is not a
+Suspense boundary, so the loading.tsx problem in nav-pending.tsx doesn't apply; the
+browser test's tier and stage undo steps, which rely on in-place refresh, still pass.
+
+## 2026-12-15 — Alerts on your phone, an installable app, and the Chrome extension
+
+Push is hand-written (src/lib/webpush.ts): RFC 8291 aes128gcm and RFC 8292 VAPID with
+node:crypto, checked against the RFC's own test vector in rules.test.mjs, rather than the
+web-push package and its dependencies. The VAPID key pair is made on first use and kept in
+Setting "push.vapid", so there's still one variable.
+
+Alerts fire only for A-tier, from notify()'s a_tier event, to devices whose person reaches
+the job (seatFor + reaches) and never to an interviewer, whose seat never shows tiers. The
+payload is the name, role and tier, encrypted end to end. Endpoints must be https on one
+of the four browser push services (PUSH_HOSTS), so a subscription can't make the server
+POST to an address of the caller's choosing. 404 and 410 delete the subscription.
+
+No MCP tool for push on purpose: a subscription only exists in a browser that granted
+permission, and Claude can't grant it. Same reason transfer.ts skips PushSubscription.
+
+The extension (extension/, plain MV3, no build step) is a client of the MCP endpoint, not
+a second API: list_jobs and add_applicant through a connection named "Browser extension",
+one per person, made from Settings, Claude; primaryConnection ignores it so it never shows
+as Claude's URL. It needs no host permissions because the endpoint already answers CORS
+with *; activeTab and scripting read the page only when the popup opens. It stays out of
+the image (.dockerignore) and ships as a release asset from release.yml. Publishing it in
+the Chrome Web Store needs William's developer account.

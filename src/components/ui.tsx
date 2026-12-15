@@ -1,4 +1,5 @@
 import { AskClaude } from "@/components/forms";
+import { Illustration, type IllustrationKind } from "@/components/illustrations";
 
 /**
  * Small presentational pieces shared by every screen: icons, page headers,
@@ -226,12 +227,33 @@ export function SectionHead({ title, count, children }: { title: string; count?:
  * ask (note).
  */
 /** An empty screen with its one next step: ask Claude, and where there is one, a way to do it in the app. */
-export function Empty({ icon, title, ask, note, connected, action }: { icon: IconName; title: string; ask?: string; note?: string; connected?: boolean; action?: { href: string; label: string } }) {
+export function Empty({
+  icon,
+  title,
+  ask,
+  note,
+  connected,
+  action,
+  illustration,
+}: {
+  icon: IconName;
+  title: string;
+  ask?: string;
+  note?: string;
+  connected?: boolean;
+  action?: { href: string; label: string };
+  /** A drawing in place of the icon tile, for the screens a new workspace sees first. */
+  illustration?: IllustrationKind;
+}) {
   return (
     <div className="card p-8 text-center flex flex-col items-center gap-2">
-      <span className="inset grid place-items-center w-10 h-10 text-rt-muted">
-        <Icon name={icon} size={18} />
-      </span>
+      {illustration ? (
+        <Illustration kind={illustration} className="w-[150px] mb-1" />
+      ) : (
+        <span className="inset grid place-items-center w-10 h-10 text-rt-muted">
+          <Icon name={icon} size={18} />
+        </span>
+      )}
       <p className="font-medium">{title}</p>
       {ask && (
         <div className="max-w-md">

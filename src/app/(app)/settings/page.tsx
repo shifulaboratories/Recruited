@@ -4,7 +4,8 @@ import { listSessions } from "@/lib/data/users";
 import { listTeam } from "@/lib/data/team";
 import { listJobs } from "@/lib/data/jobs";
 import { MEMBER_ROLES, ROLE_FOR_YOU, ROLE_LABEL, ROLE_SUMMARY, toolAllowed } from "@/lib/team";
-import { listSignedInConnections, mcpPath, primaryConnection } from "@/lib/data/connections";
+import { EXTENSION_CONNECTION, listConnections, listSignedInConnections, mcpPath, primaryConnection } from "@/lib/data/connections";
+import { ExtensionLink } from "@/components/extension-link";
 import { MCP_RESOURCE_PATH } from "@/lib/mcp/oauth-meta";
 import { WORKFLOWS, workflowLink } from "@/lib/workflows";
 import { claudeProjectInstructions } from "@/lib/claude-project";
@@ -20,6 +21,7 @@ import {
   revokeInviteAction,
   rotateConnection,
   disconnectConnectionAction,
+  extensionLinkAction,
   updateTeammateAction,
   saveAccount,
   signOutOthersAction,
@@ -42,6 +44,7 @@ import {
   setGoogleSignInAction,
   deleteWorkspaceAction,
   wipeSampleAction,
+  unsubscribePushAction,
   setApprovalsAction,
   connectTextingAction,
   disconnectTextingAction,
@@ -61,6 +64,8 @@ import { ActionForm, ConnectionUrl, CopyButton, LocalTime, TimeZoneField } from 
 import { getBriefEmail } from "@/lib/data/brief-mail";
 import { EVENT_LABEL, EVENTS, listWebhooks } from "@/lib/data/notify";
 import { RestoreBackup } from "@/components/restore-backup";
+import { PushAlerts } from "@/components/push-alerts";
+import { pushStatus } from "@/lib/data/push";
 import { RenewRecoveryCodes, TwoFactorConfirm } from "@/components/two-factor";
 import { pendingTwoFactor, twoFactorStatus } from "@/lib/data/two-factor";
 import { TOOLS } from "@/lib/mcp/tools";
@@ -123,6 +128,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     const masked = `${origin}${mcpPath(`rct_…${conn.hint}`)}`;
     const tools = TOOLS.filter((t) => toolAllowed(seat.role, t.name)).length;
     const signedIn = await listSignedInConnections(person.id);
+    const extension = (await listConnections(person.id)).find((c) => c.name === EXTENSION_CONNECTION && !c.clientId);
     const oneClick = `${origin}${MCP_RESOURCE_PATH}`;
     // Claude signs in from Anthropic's servers, so the instance has to be reachable on the internet over https.
     const reachable = /^https:\/\//.test(origin) && !/^https:\/\/(localhost|127\.|10\.|192\.168\.)/.test(origin);
@@ -199,6 +205,37 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </ul>
           )}
           <p className="text-[12.5px] text-rt-faint">{tools} tools are available to your role.</p>
+        </section>
+        <section className="card rise p-5 space-y-3">
+          <h2 className="h-section">Add people from any page</h2>
+          <p className="text-rt-muted text-[13px]">
+            The Recruited extension for Chrome adds the person you&apos;re looking at to a role: a LinkedIn profile, an Upwork proposal, an OnlineJobs.ph
+            message, an email. It fills in what it can see and sends nothing until you press Add.
+          </p>
+          <ol className="list-decimal pl-5 text-rt-muted space-y-1 marker:text-rt-faint text-[13px]">
+            <li>
+              Download{" "}
+              <a className="underline" href="https://github.com/shifulaboratories/Recruited/releases/latest/download/recruited-extension.zip">
+                the extension
+              </a>{" "}
+              and unzip it. In Chrome, open chrome://extensions, turn on Developer mode, press Load unpacked and pick the folder.
+            </li>
+            <li>Make a link below and paste it into the extension. It acts as you, with your role.</li>
+          </ol>
+          <ExtensionLink make={extensionLinkAction} has={!!extension} />
+          {extension && (
+            <p className="text-[12.5px] text-rt-faint">
+              The extension has a link
+              {extension.lastUsedAt ? (
+                <>
+                  , last used <LocalTime iso={extension.lastUsedAt.toISOString()} />
+                </>
+              ) : (
+                ", not used yet"
+              )}
+              .
+            </p>
+          )}
         </section>
         <section className="card rise p-5 space-y-3">
           <h2 className="h-section">Workflows</h2>
@@ -327,6 +364,14 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                   Careers page address: {origin}/careers/<b>{user.careersSlug || "your-company"}</b>. It lists every open job with a live careers listing.
                 </span>
                 <input className="field" name="careersSlug" placeholder="acme" defaultValue={user.careersSlug ?? ""} />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-rt-muted">How applicants&apos; pages look: the apply page, the careers page and every link you send them</span>
+                <select className="field" name="publicTheme" defaultValue={user.publicTheme}>
+                  <option value="dark">Dark, like this app</option>
+                  <option value="light">Light</option>
+                  <option value="system">Follow the applicant&apos;s device</option>
+                </select>
               </label>
               {instanceOwner && (
                 <label className="block space-y-1">
@@ -662,15 +707,49 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   }
 
   async function AccountTab() {
-    const [sessions, twoFactor, pending, briefMail, mail] = await Promise.all([
+    const [sessions, twoFactor, pending, briefMail, mail, alerts] = await Promise.all([
       listSessions(person.id, await currentSessionHash()),
       twoFactorStatus(person.id),
       pendingTwoFactor(person.id),
       getBriefEmail(person.id),
       getMailbox(userId),
+      pushStatus(person.id),
     ]);
     return (
       <div className="space-y-6">
+          {!seat.panelId && (
+          <section className="card p-5 space-y-3" aria-labelledby="alerts">
+            <div>
+              <h2 id="alerts" className="h-section">Alerts on your phone or computer</h2>
+              <p className="text-[12.5px] text-rt-faint">
+                A notification the moment someone lands in A tier, decided or proposed by Claude
+                {seat.jobIds ? ", for the jobs you're on" : ""}. Tap it to open them. Install Recruited first for the best of it: in Chrome or Edge, the
+                install button in the address bar; on an iPhone, Share, then Add to Home Screen.
+              </p>
+            </div>
+            <PushAlerts />
+            {alerts.devices.length > 0 && (
+              <ul className="divide-y divide-rt-border border-y border-rt-border text-[13px]">
+                {alerts.devices.map((d) => (
+                  <li key={d.id} className="flex flex-wrap items-center gap-2 py-2">
+                    <span className="font-medium">{d.label || "A device"}</span>
+                    <span className="text-rt-faint text-[12.5px] flex-1">
+                      since <LocalTime iso={d.createdAt.toISOString()} withTime={false} />
+                      {d.lastSentAt && (
+                        <>
+                          , last alert <LocalTime iso={d.lastSentAt.toISOString()} />
+                        </>
+                      )}
+                    </span>
+                    <form action={unsubscribePushAction.bind(null, d.endpoint)}>
+                      <button className="text-xs text-rt-muted hover:text-rt-foreground px-1">Turn off</button>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          )}
           <section className="card p-5 space-y-3" aria-labelledby="brief-email">
             <div>
               <h2 id="brief-email" className="h-section">The daily brief by email</h2>

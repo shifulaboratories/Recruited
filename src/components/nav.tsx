@@ -23,6 +23,7 @@ export function Nav({ counts, only }: { counts: Partial<Record<string, number>>;
             key={it.href}
             href={it.href}
             aria-current={on ? "page" : undefined}
+            data-tour={`nav-${it.href.slice(1)}`}
             className={`group flex items-center gap-2.5 h-8 px-2.5 rounded-lg text-[13px] font-medium transition-colors ${
               on ? "bg-rt-surface text-rt-foreground shadow-[var(--rt-shadow-card)]" : "text-rt-muted hover:text-rt-foreground hover:bg-rt-subtle"
             }`}

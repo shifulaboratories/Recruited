@@ -4,6 +4,7 @@ import { publicApplicantStatus, publicSurvey } from "@/lib/data/public";
 import { SURVEY, SURVEY_INTRO } from "@/lib/demographics";
 import { STATUS_COPY, type PublicStatus } from "@/lib/applicant-status";
 import { PoweredBy } from "@/components/brand";
+import { PublicGlow, PublicTheme } from "@/components/public-theme";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Your application", robots: { index: false } };
@@ -34,6 +35,8 @@ export default async function StatusPage({ params, searchParams }: { params: Pro
   const waiting = s.forms.length + s.toBook.length;
   return (
     <main className="max-w-[640px] mx-auto px-4 py-10 md:py-16 space-y-6">
+      <PublicTheme theme={s?.theme} />
+      <PublicGlow />
       <header className="rise space-y-2">
         <p className="eyebrow">
           {s.company ? `${s.company} · ` : ""}

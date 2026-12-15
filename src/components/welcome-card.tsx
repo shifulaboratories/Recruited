@@ -33,13 +33,13 @@ export function WelcomeCard({ role, connected, company }: { role: Exclude<TeamRo
           </span>
           {!connected && (
             <span className="block text-[12.5px] text-rt-muted">
-              Your connection URL acts as you, with your role, so Claude sees exactly what you do here. This ticks itself once Claude uses it.
+              Claude acts as you, with your role, so it sees exactly what you see here. This ticks itself once Claude uses it.
             </span>
           )}
         </span>
         {!connected && (
           <Link href="/settings?tab=claude" className="btn btn-primary text-xs">
-            Get your URL
+            Connect
           </Link>
         )}
       </div>

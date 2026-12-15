@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { publicOffer } from "@/lib/data/public";
 import { PoweredBy } from "@/components/brand";
+import { PublicGlow, PublicTheme } from "@/components/public-theme";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Your offer", robots: { index: false } };
@@ -28,6 +29,8 @@ export default async function OfferPage({ params, searchParams }: { params: Prom
   const error = e ? (MESSAGES[e] ?? "") : "";
   return (
     <main className="max-w-[640px] mx-auto px-4 py-10 md:py-16 space-y-6">
+      <PublicTheme theme={o?.theme} />
+      <PublicGlow />
       <header className="rise space-y-2">
         <p className="eyebrow">{o.company || "Your offer"}</p>
         <h1 className="text-[32px] md:text-[40px] font-semibold leading-[1.05]" style={{ letterSpacing: "var(--rt-tracking-display)" }}>

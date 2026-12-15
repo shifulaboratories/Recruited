@@ -59,7 +59,7 @@ export async function publicListing(listingSlug: string) {
     where: { slug: listingSlug },
     include: {
       job: { include: { forms: { where: { kind: "APPLICATION" } } } },
-      user: { select: { companyName: true, companyAbout: true, companyWebsite: true, retentionMonths: true, privacyEmail: true, mailbox: { select: { receiptOn: true, fromEmail: true } } } },
+      user: { select: { companyName: true, publicTheme: true, companyAbout: true, companyWebsite: true, retentionMonths: true, privacyEmail: true, mailbox: { select: { receiptOn: true, fromEmail: true } } } },
     },
   });
   if (!l || l.job.archivedAt) return null;
@@ -72,6 +72,8 @@ export async function publicListing(listingSlug: string) {
     indexable: open && l.board === "careers" && l.status === "LIVE",
     postedAt: l.postedAt ?? l.createdAt,
     company: l.user.companyName,
+    /** How the page looks: dark, light, or system. */
+    theme: l.user.publicTheme,
     companyAbout: l.user.companyAbout,
     companyWebsite: l.user.companyWebsite,
     /** Whether a receipt is emailed after applying, so the thank-you page doesn't say otherwise. */
@@ -116,7 +118,7 @@ export function careersPath(careersSlug: string) {
 export async function publicCareers(careersSlug: string) {
   const u = await db.user.findUnique({
     where: { careersSlug },
-    select: { id: true, companyName: true, companyAbout: true, companyWebsite: true },
+    select: { id: true, companyName: true, publicTheme: true, companyAbout: true, companyWebsite: true },
   });
   if (!u) return null;
   const jobs = await db.job.findMany({
@@ -126,6 +128,8 @@ export async function publicCareers(careersSlug: string) {
   });
   return {
     company: u.companyName,
+    /** How the page looks: dark, light, or system. */
+    theme: u.publicTheme,
     companyAbout: u.companyAbout,
     companyWebsite: u.companyWebsite,
     jobs: jobs.map((j) => ({
@@ -345,7 +349,7 @@ export async function publicApplicantStatus(token: string) {
     include: {
       candidate: { select: { name: true } },
       job: { select: { title: true, status: true, afterApply: true, forms: { where: { kind: "SCREENING" }, select: { id: true, name: true, slug: true } } } },
-      user: { select: { companyName: true, companyWebsite: true } },
+      user: { select: { companyName: true, publicTheme: true, companyWebsite: true } },
       submissions: { select: { formId: true } },
       messages: { where: { status: "SENT" }, select: { kind: true, sentAt: true } },
       interviews: { where: { status: "SCHEDULED", scheduledAt: null, bookToken: { not: null } }, select: { title: true, bookToken: true, slots: true } },
@@ -360,6 +364,8 @@ export async function publicApplicantStatus(token: string) {
   const open = status !== "closed";
   return {
     company: app.user.companyName,
+    /** How the page looks: dark, light, or system. */
+    theme: app.user.publicTheme,
     companyWebsite: app.user.companyWebsite,
     jobTitle: app.job.title,
     firstName: app.candidate.name.trim().split(/\s+/)[0] || "",
@@ -434,7 +440,7 @@ export async function surveyLink(applicationId: string) {
 }
 
 export async function publicScreening(formSlug: string, token: string) {
-  const f = await db.form.findUnique({ where: { slug: formSlug }, include: { job: true, user: { select: { companyName: true, companyWebsite: true } } } });
+  const f = await db.form.findUnique({ where: { slug: formSlug }, include: { job: true, user: { select: { companyName: true, publicTheme: true, companyWebsite: true } } } });
   if (!f || f.kind !== "SCREENING" || f.job.archivedAt) return null;
   const app = await db.application.findFirst({
     where: { screenToken: token, jobId: f.jobId, archivedAt: null },
@@ -443,6 +449,8 @@ export async function publicScreening(formSlug: string, token: string) {
   if (!app) return null;
   return {
     company: f.user.companyName,
+    /** How the page looks: dark, light, or system. */
+    theme: f.user.publicTheme,
     jobTitle: f.job.title,
     formName: f.name,
     afterApply: f.job.afterApply,
@@ -504,7 +512,7 @@ export async function publicReference(token: string) {
     where: { token },
     include: {
       application: { select: { archivedAt: true, candidate: { select: { name: true } }, job: { select: { title: true, archivedAt: true } } } },
-      user: { select: { companyName: true } },
+      user: { select: { companyName: true, publicTheme: true } },
     },
   });
   if (!r || r.application.archivedAt || r.application.job.archivedAt) return null;
@@ -513,6 +521,8 @@ export async function publicReference(token: string) {
     candidate: r.application.candidate.name,
     job: r.application.job.title,
     company: r.user.companyName,
+    /** How the page looks: dark, light, or system. */
+    theme: r.user.publicTheme,
     done: !!r.submittedAt,
     questions: REFERENCE_QUESTIONS.map((q) => ({ id: q.id, label: q.label, required: q.id !== "growth" })),
   };
@@ -539,7 +549,7 @@ export async function publicBooking(token: string) {
     where: { bookToken: token },
     include: {
       application: { select: { archivedAt: true, candidate: { select: { name: true } }, job: { select: { title: true, archivedAt: true } } } },
-      user: { select: { companyName: true } },
+      user: { select: { companyName: true, publicTheme: true } },
     },
   });
   if (!i || i.application.archivedAt || i.application.job.archivedAt || i.status !== "SCHEDULED") return null;
@@ -548,6 +558,8 @@ export async function publicBooking(token: string) {
     firstName: i.application.candidate.name.split(/\s+/)[0],
     job: i.application.job.title,
     company: i.user.companyName,
+    /** How the page looks: dark, light, or system. */
+    theme: i.user.publicTheme,
     title: i.title,
     format: i.format,
     durationMin: i.durationMin,
@@ -722,7 +734,7 @@ export async function publicOffer(token: string) {
           archivedAt: true,
           job: { select: { archivedAt: true } },
           candidate: { select: { name: true } },
-          user: { select: { companyName: true } },
+          user: { select: { companyName: true, publicTheme: true } },
           offers: { orderBy: { version: "desc" }, take: 1, select: { id: true } },
         },
       },
@@ -733,6 +745,8 @@ export async function publicOffer(token: string) {
   const visible = o.status !== "DRAFT";
   return {
     company: o.application.user.companyName,
+    /** How the page looks: dark, light, or system. */
+    theme: o.application.user.publicTheme,
     firstName: o.application.candidate.name.trim().split(/\s+/)[0] || "",
     state: replaced ? ("replaced" as const) : !visible ? ("not_ready" as const) : (o.status.toLowerCase() as "extended" | "accepted" | "declined" | "withdrawn"),
     terms:

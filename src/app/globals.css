@@ -184,6 +184,7 @@ details > summary::-webkit-details-marker { display: none; }
 @keyframes rt-rise { from { opacity: 0; transform: translateY(6px); } }
 @keyframes rt-grow { from { transform: scaleX(0); } }
 .rise { animation: rt-rise 0.5s var(--rt-enter) both; animation-delay: calc(var(--i, 0) * 45ms); }
+svg .draw { transform-box: fill-box; }
 .draw { transform-origin: left center; animation: rt-grow 0.8s var(--rt-enter) both; animation-delay: calc(var(--i, 0) * 60ms + 150ms); }
 /* Loading: still grey blocks in the shape of the page that's coming. They
    appear after 250ms, so a fast page never flashes them, and they never pulse. */
@@ -193,8 +194,43 @@ details > summary::-webkit-details-marker { display: none; }
   .skel { border-radius: var(--rt-radius-sm); background: color-mix(in oklch, var(--rt-subtle) 75%, var(--rt-border)); }
 }
 .skel-wait { animation: rt-wait 0.3s ease-out 0.25s both; }
+/* The landing page's motion, brought into the app (site/styles.css): a slow
+   aurora behind the few screens that open something (setup, the wizard, the top
+   of Jobs), a blur-in for page titles, a shine on the one word that matters,
+   and a soft pulse on things that are live. Calm, and all of it off for
+   reduced motion. */
+.aurora { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 30%, transparent); -webkit-mask-image: linear-gradient(to bottom, #000 30%, transparent); }
+.aurora i { position: absolute; border-radius: 50%; filter: blur(80px); opacity: 0.32; animation: rt-drift 18s ease-in-out infinite alternate; }
+.aurora i:nth-child(1) { width: 620px; height: 360px; left: 50%; top: -200px; margin-left: -520px; background: oklch(0.6 0.15 240 / 0.6); }
+.aurora i:nth-child(2) { width: 480px; height: 320px; left: 50%; top: -160px; margin-left: 40px; background: oklch(0.55 0.17 295 / 0.5); animation-duration: 22s; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .aurora i { opacity: 0.5; } }
+:root[data-theme="dark"] .aurora i { opacity: 0.5; }
+@keyframes rt-drift { to { transform: translate3d(50px, 30px, 0) scale(1.1); } }
+/* A card's own small aurora: a glow in its corner. */
+.glow { position: absolute; inset: -40% -10% auto auto; width: 70%; height: 140%; pointer-events: none;
+  background: radial-gradient(closest-side, color-mix(in oklch, var(--rt-primary) 22%, transparent), transparent); }
+.shine {
+  background: linear-gradient(100deg, var(--rt-foreground) 0%, var(--rt-primary) 42%, var(--rt-ai) 62%, var(--rt-foreground) 100%);
+  background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: rt-shine 9s ease-in-out infinite alternate;
+}
+@keyframes rt-shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@keyframes rt-blur-in { from { opacity: 0; filter: blur(6px); transform: translateY(8px); } }
+.h-page { animation: rt-blur-in 0.7s var(--rt-enter) both; }
+@keyframes rt-ring { from { box-shadow: 0 0 0 0 color-mix(in oklch, var(--tone, var(--rt-success)) 55%, transparent); } to { box-shadow: 0 0 0 7px transparent; } }
+.live-dot { animation: rt-ring 2.4s ease-out infinite; }
+/* Every screen arrives the same way when you move between them (app/(app)/template.tsx). */
+@keyframes rt-arrive { from { opacity: 0; transform: translateY(4px); } }
+.arrive { animation: rt-arrive 0.35s var(--rt-enter) both; }
+/* A card that follows the pointer with a faint light, as the landing page's do. */
+.spot { position: relative; isolation: isolate; }
+.spot::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1; opacity: 0; transition: opacity 0.3s;
+  background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), color-mix(in oklch, var(--rt-primary) 9%, transparent), transparent 70%); }
+.spot:hover::before { opacity: 1; }
+
 @media (prefers-reduced-motion: reduce) {
-  .rise, .draw { animation: none; }
+  .rise, .draw, .h-page, .arrive, .live-dot, .shine, .aurora i { animation: none; }
   .card-link:hover, .btn:active { transform: none; }
 }
 

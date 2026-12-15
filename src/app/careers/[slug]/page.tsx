@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { publicCareers } from "@/lib/data/public";
 import { formatPay } from "@/lib/data/jobs";
 import { PoweredBy } from "@/components/brand";
+import { PublicTheme } from "@/components/public-theme";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,7 @@ export default async function CareersPage({ params }: { params: Promise<{ slug: 
   const site = c.companyWebsite?.replace(/^https?:\/\//, "").replace(/\/$/, "");
   return (
     <div className="min-h-screen">
+      <PublicTheme theme={c.theme} />
       <div
         aria-hidden="true"
         className="absolute inset-x-0 top-0 h-[420px] -z-10"

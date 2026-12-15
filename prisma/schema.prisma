@@ -32,6 +32,8 @@ model User {
   /// A few sentences about the company, shown on every public job page.
   companyAbout         String    @default("")
   companyWebsite       String    @default("")
+  /// How applicants' pages look: "dark" (the brand's own look), "light", or "system" (follow the applicant's device).
+  publicTheme          String    @default("dark")
   /// The public careers page's address, /careers/<careersSlug>. Null until set.
   careersSlug          String?   @unique
   /// Months an applicant's data is kept after their role closes, then deleted.
@@ -108,6 +110,8 @@ model User {
   toolCalls          ToolCall[]
   challenges         LoginChallenge[]
   signInLinks        SignInLink[]
+  pushSubscriptions PushSubscription[] @relation("PushPerson")
+  pushInWorkspace   PushSubscription[] @relation("PushWorkspace")
 }
 
 /// What a teammate may do. The owner is the account the workspace belongs to.
@@ -1056,6 +1060,29 @@ model DemographicAnswer {
   application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 
   @@index([userId, jobId])
+}
+
+/// A browser or installed app that asked for alerts on this device. The person's
+/// own (personId); workspaceId is the workspace whose A-tier applicants it hears
+/// about, filtered by what that person's seat reaches when one is sent. Only the
+/// push service's address and the browser's keys are kept; a subscription the
+/// push service says is gone is deleted.
+model PushSubscription {
+  id          String   @id @default(cuid())
+  personId    String
+  person      User     @relation("PushPerson", fields: [personId], references: [id], onDelete: Cascade)
+  workspaceId String
+  workspace   User     @relation("PushWorkspace", fields: [workspaceId], references: [id], onDelete: Cascade)
+  endpoint    String   @unique
+  p256dh      String
+  auth        String
+  /// What the device calls itself, from its user agent, so Settings can list it.
+  label       String   @default("")
+  createdAt   DateTime @default(now())
+  lastSentAt  DateTime?
+
+  @@index([workspaceId])
+  @@index([personId])
 }
 
 /// One check-in on a hire, 30, 60 or 90 days after they started: how it is going, as the hiring

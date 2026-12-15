@@ -9,3 +9,4 @@ tsconfig.tsbuildinfo
 .claude
 docker-compose.yml
 docker
+extension

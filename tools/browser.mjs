@@ -148,13 +148,39 @@ try {
     ok((await page.inputValue("input[name=email]")) === email, "a wrong code wiped the form");
     await page.fill("input[name=code]", code.toUpperCase());
     await page.click("button:has-text('Create my account')");
-    await page.waitForURL("**/jobs");
+    await page.waitForURL("**/start");
     owner = await db.user.findUnique({ where: { email } });
     ok(owner?.role === "OWNER" && owner.companyName === "Browser Co", "setup didn't make the owner with their company");
     await page.goto(`${BASE}/setup`);
     ok(page.url().endsWith("/login") || page.url().endsWith("/jobs"), "/setup still opens after setup");
   });
   if (!owner) throw new Error("setup failed; nothing else can run");
+
+  await check("the setup wizard ends on a live apply link, with pay and hours on the page and nothing to be set", async () => {
+    await page.goto(`${BASE}/start`);
+    await page.getByText("What's your company called?").waitFor();
+    await page.click("button:has-text('Next')");
+    await page.click("button[role=radio]:has-text('Bookkeeper')");
+    await page.fill("input[value='Bookkeeper']", "Part-time bookkeeper");
+    await page.click("button:has-text('Next')");
+    await page.fill("input[aria-label='Pay from']", "700");
+    await page.fill("input[aria-label='Pay to']", "900");
+    await page.fill("input[placeholder^='e.g. 40 a week']", "20 a week");
+    await page.click("button:has-text('Next')");
+    await page.uncheck("label:has-text('Upwork') input");
+    await page.click("button:has-text('Go live')");
+    await page.getByText("is taking applications").waitFor();
+    const link = await page.locator("code").first().textContent();
+    ok(/\/apply\/[\w-]+$/.test(link ?? ""), `the wizard showed ${link}`);
+    const job = await db.job.findFirst({ where: { userId: owner.id, title: "Part-time bookkeeper" }, include: { listings: true } });
+    ok(job?.status === "OPEN" && job.salaryMin === 700, "the wizard's job isn't open with its pay");
+    ok(job.listings.some((l) => l.board === "careers" && l.status === "LIVE") && !job.listings.some((l) => l.board === "upwork"), `listings: ${job.listings.map((l) => `${l.board}:${l.status}`)}`);
+    ok(!job.description.includes("To be set") && job.description.includes("Hours: 20 a week."), "the description still says to be set");
+    await page.goto(link);
+    await page.getByText("Part-time bookkeeper").first().waitFor();
+    await db.job.delete({ where: { id: job.id } });
+    await page.goto(`${BASE}/jobs`);
+  });
 
   // A job with an apply form and a live listing, made the way Claude makes them.
   const job = await jobsData.createJob(owner.id, { title: "Support specialist", description: "Answer customers.", status: "OPEN" });
@@ -321,7 +347,7 @@ try {
     await p.fill("input[name=password]", password);
     await p.click("button:has-text('Sign in')");
     await p.waitForURL("**/jobs");
-    await p.click("summary:has-text('New role')");
+    await p.click("summary:has-text('Write one from scratch')");
     await p.fill("input[name=title]", "Bookkeeper");
     await p.selectOption("select[name=employmentType]", "part_time");
     await p.fill("input[name=location]", "Philippines");
@@ -357,7 +383,7 @@ try {
     ok(await p.getByText(/600/).first().isVisible(), "the apply page doesn't show the pay");
 
     await p.goto(`${BASE}/jobs`);
-    await p.click("summary:has-text('New role')");
+    await p.click("summary:has-text('Write one from scratch')");
     await p.selectOption("select[name=starter]", "support");
     await p.click("button:has-text('Create job')");
     await p.waitForURL(/\/jobs\/[^/]+$/);
@@ -809,6 +835,44 @@ try {
     await pg.click("button:has-text('Disconnect')");
     await pg.waitForFunction(() => !document.body.innerText.includes("Probe Claude"));
     ok((await rpc(r1.access_token, "ping")).status === 401, "Disconnect left the token working");
+    await ctx.close();
+  });
+
+  await check("the app installs (manifest, service worker, icons), and the extension's link from Settings adds an applicant over MCP", async () => {
+    const man = await (await fetch(`${BASE}/manifest.webmanifest`)).json();
+    ok(man.start_url === "/jobs" && man.display === "standalone" && man.icons.length >= 2, "the manifest is incomplete");
+    const sw = await fetch(`${BASE}/sw.js`);
+    ok(sw.ok && /javascript/.test(sw.headers.get("content-type") ?? "") && (await sw.text()).includes("showNotification"), "/sw.js isn't the service worker");
+    const icon = await fetch(`${BASE}/pwa/icon/192`);
+    ok(icon.ok && icon.headers.get("content-type") === "image/png", "the 192px icon isn't a PNG");
+    const ctx = await browser.newContext();
+    const pg = await ctx.newPage();
+    await pg.goto(`${BASE}/login`);
+    await pg.fill("input[name=email]", email);
+    await pg.fill("input[name=password]", password);
+    await pg.click("button:has-text('Sign in')");
+    await pg.waitForURL("**/jobs");
+    await pg.goto(`${BASE}/settings?tab=account`);
+    await pg.getByRole("heading", { name: "Alerts on your phone or computer" }).waitFor();
+    await pg.goto(`${BASE}/settings?tab=claude`);
+    await pg.click("button:has-text('Make a link for the extension')");
+    const link = (await pg.locator("code", { hasText: /\/api\/mcp\/rct_[A-Za-z0-9_-]{16,}/ }).last().textContent()).trim();
+    const call = async (name, args) => {
+      const r = await fetch(link, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
+      const body = await r.json();
+      ok(body.result, `${name} answered ${r.status}: ${JSON.stringify(body).slice(0, 300)} at ${link}`);
+      return body.result;
+    };
+    const jobs = (await call("list_jobs", { status: "OPEN" })).structuredContent.items;
+    ok(jobs.length > 0, "no open job for the extension to add to");
+    const added = await call("add_applicant", { job_id: jobs[0].id, name: "Ext Ana", email: "ext-ana@example.com", source: "LinkedIn" });
+    ok(!added.isError && added.structuredContent.applicationId, `add_applicant through the extension's link failed: ${added.content?.[0]?.text}`);
+    // A second link replaces the first.
+    await pg.reload();
+    pg.once("dialog", (d) => d.accept());
+    await pg.click("button:has-text('Make a new link for the extension')");
+    await pg.locator("code", { hasText: /\/api\/mcp\/rct_[A-Za-z0-9_-]{16,}/ }).last().waitFor();
+    ok((await fetch(link, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) })).status === 401, "the old extension link still works");
     await ctx.close();
   });
 

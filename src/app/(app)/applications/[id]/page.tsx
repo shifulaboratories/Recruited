@@ -51,6 +51,7 @@ import { KIND_LABEL, MAILTO_SAFE_LENGTH, MESSAGE_KINDS, mailtoLink } from "@/lib
 import { ArrivalBar, OriginBadge, ProvenanceBar, QualifiedChip, StyleBadge, TierChip, tierTone } from "@/components/provenance";
 import { Avatar, Icon, SectionHead } from "@/components/ui";
 import { RecordedVideo } from "@/components/video-answer";
+import { Story } from "@/components/story";
 import { getMailbox } from "@/lib/data/mailbox";
 import { listTemplates } from "@/lib/data/templates";
 import { applicantTimeline, type TimelineEvent } from "@/lib/data/timeline";
@@ -212,6 +213,25 @@ export default async function ApplicationPage({ params, searchParams }: { params
           <BlindToggle on={blind} />
         </div>
       </header>
+
+      <Story
+        input={{
+          board,
+          appliedAt: a.appliedAt,
+          referredBy: a.referredBy,
+          provenance: a.provenance,
+          answers: a.submissions.reduce((n, x) => n + x.answers.length, 0),
+          durationMs: a.submissions[0]?.durationMs ?? null,
+          qualified: a.qualified,
+          tier: a.effectiveTier,
+          tierIsProposal: a.tierIsProposal,
+          stage: a.stage,
+          step: a.step,
+          withdrawn: !!a.withdrawnAt,
+          interviews: io.interviews.map((i) => ({ scheduledAt: i.scheduledAt, status: i.status, title: i.title })),
+          offer: latestOffer ? { status: latestOffer.status } : null,
+        }}
+      />
 
       <DecisionBar
         applicationId={a.id}
@@ -448,6 +468,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
             ))}
         </section>
       )}
+      <span id="answers" className="block scroll-mt-16" aria-hidden="true" />
       {a.submissions.length === 0 && <p className="card p-5 text-rt-muted">No forms filled in yet.</p>}
 
       {a.submissions.map((s) => {

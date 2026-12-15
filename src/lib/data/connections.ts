@@ -50,7 +50,7 @@ export async function createConnection(userId: string, name = "Claude") {
  * set only when it was made just now; otherwise the URL can't be shown again.
  */
 export async function primaryConnection(userId: string): Promise<{ id: string; hint: string; lastUsedAt: Date | null; token?: string }> {
-  return (await db.connection.findFirst({ where: { userId, clientId: null }, orderBy: { createdAt: "asc" } })) ?? createConnection(userId);
+  return (await db.connection.findFirst({ where: { userId, clientId: null, name: { not: EXTENSION_CONNECTION } }, orderBy: { createdAt: "asc" } })) ?? createConnection(userId);
 }
 
 /** Replace a connection's URL and return the new token, once. The old one stops working at once. */
@@ -79,4 +79,17 @@ export async function userByConnectionToken(token: string, opts: { inPath?: bool
 /** Whether this person's Claude has ever used one of their connections: the app's way of knowing it's connected. */
 export async function isConnected(personId: string) {
   return (await db.connection.count({ where: { userId: personId, lastUsedAt: { not: null } } })) > 0;
+}
+
+/** The name the browser extension's connection goes by, so Settings can find and replace it. */
+export const EXTENSION_CONNECTION = "Browser extension";
+
+/**
+ * A link for the browser extension: a connection of this person's own, acting with
+ * their role, named so it can be told apart from Claude's. Making one removes the
+ * last, so each person has at most one and an old copy stops working.
+ */
+export async function extensionConnection(userId: string) {
+  await db.connection.deleteMany({ where: { userId, name: EXTENSION_CONNECTION, clientId: null } });
+  return createConnection(userId, EXTENSION_CONNECTION);
 }
