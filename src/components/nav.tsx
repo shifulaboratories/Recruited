@@ -11,6 +11,35 @@ const ITEMS: { href: string; label: string; icon: IconName }[] = [
   { href: "/settings", label: "Settings", icon: "gear" },
 ];
 
+/**
+ * On a phone the places sit in a bar along the bottom, under the thumb, with
+ * their names; the top bar then only carries the logo and three icons. The bar
+ * clears the home indicator, and --rt-tabbar (globals.css) tells everything
+ * that floats at the bottom how far up to sit.
+ */
+export function TabBar({ only }: { only: string[] }) {
+  const path = usePathname();
+  return (
+    <nav className="tabbar md:hidden no-print" aria-label="Main">
+      {ITEMS.filter((it) => only.includes(it.href)).map((it) => {
+        const on = path === it.href || path.startsWith(it.href + "/");
+        return (
+          <Link
+            key={it.href}
+            href={it.href}
+            aria-current={on ? "page" : undefined}
+            data-tour={`nav-${it.href.slice(1)}`}
+            className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${on ? "text-rt-primary" : "text-rt-muted"}`}
+          >
+            <Icon name={it.icon} size={20} />
+            {it.label === "Your interviews" ? "Interviews" : it.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
 /** The app's places, the ones this role gets. The current one is lit; that's the only state here. */
 export function Nav({ counts, only }: { counts: Partial<Record<string, number>>; only: string[] }) {
   const path = usePathname();

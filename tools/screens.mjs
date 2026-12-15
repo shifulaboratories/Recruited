@@ -1,7 +1,8 @@
 /**
  * Screenshot comparisons for the four app screens: Jobs, a job's board,
  * Applicants and one applicant, on the sample workspace, against the PNGs in
- * tools/screens/. A change that moves a screen by accident fails here; one
+ * tools/screens/, and two of them again on a phone (375px, touch), where the
+ * places move to a bar along the bottom. A change that moves a screen by accident fails here; one
  * that moves it on purpose updates the PNGs in the same commit.
  *
  *   npm run build
@@ -84,21 +85,29 @@ try {
 
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1, colorScheme: "light", reducedMotion: "reduce", timezoneId: "UTC", locale: "en-US" });
-  const page = await context.newPage();
-  await page.goto(`${BASE}/login`);
-  await page.fill("input[name=email]", email);
-  await page.fill("input[name=password]", password);
-  await page.click("button:has-text('Sign in')");
-  await page.waitForURL("**/jobs");
+  const desk = await context.newPage();
+  await desk.goto(`${BASE}/login`);
+  await desk.fill("input[name=email]", email);
+  await desk.fill("input[name=password]", password);
+  await desk.click("button:has-text('Sign in')");
+  await desk.waitForURL("**/jobs");
+
+  // The phone shares the desktop's sign-in cookie. Touch without isMobile: with it,
+  // a full-page screenshot drops the emulation and lays the page out at 980px.
+  const phone = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 1, hasTouch: true, colorScheme: "light", reducedMotion: "reduce", timezoneId: "UTC", locale: "en-US" });
+  await phone.addCookies(await context.cookies());
+  const phonePage = await phone.newPage();
 
   const screens = [
     ["jobs", "/jobs"],
     ["job-board", `/jobs/${job.id}`],
     ["applicants", "/applications"],
     ["applicant", `/applications/${app.id}`],
+    ["phone-job-board", `/jobs/${job.id}`, phonePage],
+    ["phone-applicant", `/applications/${app.id}`, phonePage],
   ];
   fs.mkdirSync(OUT, { recursive: true });
-  for (const [name, url] of screens) {
+  for (const [name, url, page = desk] of screens) {
     try {
       await page.goto(`${BASE}${url}`);
       await page.waitForLoadState("networkidle");
@@ -107,7 +116,12 @@ try {
           code, pre, kbd, .font-mono, .chip-mono { font-family: "Liberation Mono", monospace !important; }`,
       });
       await page.evaluate(() => document.fonts.ready);
-      const shot = await page.screenshot({ fullPage: true, mask: [page.locator("time"), page.locator(`text=${DATED}`)], maskColor: "#888888", animations: "disabled" });
+      // A full-page capture swaps the device metrics and with them the touch
+      // emulation, so a phone is captured as one viewport the page's height.
+      const phoneShot = page !== desk;
+      if (phoneShot) await page.setViewportSize({ width: 375, height: await page.evaluate(() => document.documentElement.scrollHeight) });
+      const shot = await page.screenshot({ fullPage: !phoneShot, mask: [page.locator("time"), page.locator(`text=${DATED}`)], maskColor: "#888888", animations: "disabled" });
+      if (phoneShot) await page.setViewportSize({ width: 375, height: 812 });
       const file = path.join(DIR, `${name}.png`);
       if (UPDATE || !fs.existsSync(file)) {
         fs.writeFileSync(file, shot);

@@ -1442,6 +1442,24 @@ Profiled every app screen against the sample workspace cloned to 30,000 applican
   ten-second timeout. It now also clears on a new pathname or query, which changes in
   the same commit as the page. Same on main before this; seen only with timing on a
   big workspace.
+## 2026-12-15 — Phones: a bottom tab bar, touch sizes by media query, an offline page with no cache
+
+- On screens under 768px the places move from the top bar to a fixed bar along the bottom
+  (`TabBar` in nav.tsx). Its height is `--rt-tabbar` in globals.css (0 on wider screens);
+  Help, the Undo toast and main's bottom padding read it. No counts on the tabs: a badge
+  reads as "unread", and these are totals. The top bar stops being sticky on phones so the
+  decision bar on an applicant can stick to the top alone.
+- Touch sizing is `@media (pointer: coarse)`, not screen width: a narrow desktop window
+  keeps the dense controls, a tablet gets the big ones. Buttons 40px (not 44: the tier
+  switch and the decision bar stay to two rows), fields 16px so iOS Safari doesn't zoom.
+- The service worker gains one fetch rule: a navigation that fails gets an offline page
+  written inside sw.js. Still no caching, as the original comment says. It registers for
+  everyone only in the installed app (display-mode standalone); in a browser tab the
+  browser's own offline page is fine and the worker stays opt-in through push alerts.
+- tools/screens.mjs adds two phone screens (job board, applicant). Playwright's full-page
+  capture swaps device metrics and drops touch emulation (with isMobile it even lays the
+  page out at 980px), so phones are captured by sizing the viewport to the page instead.
+
 
 ## 2026-12-15 — Accessibility: WCAG 2.2 AA on every screen, both themes
 

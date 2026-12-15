@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { THEME_SCRIPT } from "@/components/theme";
 
@@ -7,6 +7,18 @@ export const metadata: Metadata = {
   description: "Hire from a conversation. Know who wrote the answers.",
   appleWebApp: { capable: true, title: "Recruited", statusBarStyle: "default" },
   icons: { apple: "/pwa/icon/180" },
+};
+
+// viewport-fit=cover lets the phone tab bar reach the bottom edge and pad
+// itself past the home indicator; the browser bar takes the page's own colour.
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f3f4f6" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e0f12" },
+  ],
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

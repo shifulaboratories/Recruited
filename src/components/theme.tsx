@@ -49,7 +49,7 @@ export function ThemeToggle() {
   }, []);
   const next = now === "dark" ? "light" : "dark";
   return (
-    <button type="button" className="icon-btn" onClick={() => setTheme(next)} title={`Switch to ${next}`} aria-label={`Switch to the ${next} theme`}>
+    <button type="button" className="icon-btn tap" onClick={() => setTheme(next)} title={`Switch to ${next}`} aria-label={`Switch to the ${next} theme`}>
       <Icon name={now === "dark" ? "sun" : "moon"} size={14} />
     </button>
   );

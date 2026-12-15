@@ -87,35 +87,38 @@ export function story(s: StoryInput): Chapter[] {
 export function Story({ input }: { input: StoryInput }) {
   const chapters = story(input);
   return (
-    <section aria-label="Their story so far" tabIndex={0} className="card rise px-5 py-4 overflow-x-auto" style={{ ["--i" as string]: 1 }}>
-      <ol className="grid grid-cols-5 gap-3 min-w-[640px]">
+    <section aria-label="Their story so far" tabIndex={0} className="card rise px-5 py-4 sm:overflow-x-auto" style={{ ["--i" as string]: 1 }}>
+      {/* On a phone the chapters stack, dot beside words, so nothing is cut off at the edge. */}
+      <ol className="grid gap-2.5 sm:grid-cols-5 sm:gap-3 sm:min-w-[640px]">
         {chapters.map((c, i) => {
           const tone = c.tone ?? (c.state === "ahead" ? "var(--rt-border)" : "var(--rt-primary)");
           const Body = (
             <>
-              <span className="flex items-center gap-2">
+              <span className="flex items-center gap-2 pt-[3px] sm:pt-0">
                 <span
                   className={`w-2.5 h-2.5 rounded-full shrink-0 ${c.state === "now" ? "live-dot" : ""}`}
                   style={{ ["--tone" as string]: tone, background: c.state === "ahead" ? "transparent" : tone, boxShadow: c.state === "ahead" ? `inset 0 0 0 1.5px ${tone}` : undefined }}
                   aria-hidden="true"
                 />
                 {i < chapters.length - 1 && (
-                  <span className="flex-1 h-px bg-rt-border relative overflow-hidden" aria-hidden="true">
+                  <span className="hidden sm:block flex-1 h-px bg-rt-border relative overflow-hidden" aria-hidden="true">
                     {c.state === "done" && <span className="draw absolute inset-0" style={{ background: tone, ["--i" as string]: i }} />}
                   </span>
                 )}
               </span>
-              <span className={`block mt-2 text-[12px] font-medium ${c.state === "ahead" ? "text-rt-faint" : ""}`}>
-                {c.title}
-                {c.state === "now" && <span className="sr-only"> (now)</span>}
+              <span className="block min-w-0 sm:mt-2">
+                <span className={`block text-[12px] font-medium group-hover:underline ${c.state === "ahead" ? "text-rt-faint" : ""}`}>
+                  {c.title}
+                  {c.state === "now" && <span className="sr-only"> (now)</span>}
+                </span>
+                <span className={`block text-[12px] leading-snug ${c.state === "ahead" ? "text-rt-faint" : "text-rt-muted"}`}>{c.line}</span>
               </span>
-              <span className={`block text-[12px] leading-snug ${c.state === "ahead" ? "text-rt-faint" : "text-rt-muted"}`}>{c.line}</span>
             </>
           );
           return (
-            <li key={c.title} className="min-w-0">
+            <li key={c.title} className={`min-w-0 ${c.href ? "" : "flex gap-3 sm:block"}`}>
               {c.href ? (
-                <a href={c.href} className="block hover:[&>span:nth-child(2)]:underline">
+                <a href={c.href} className="group flex gap-3 sm:block">
                   {Body}
                 </a>
               ) : (

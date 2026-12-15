@@ -123,7 +123,7 @@ export function QuickSwitcher({ places, settings, canCreate }: { places: { href:
   if (!open) return null;
   let lastGroup = "";
   return (
-    <div className="fixed inset-0 z-[60] flex items-start justify-center px-4 pt-[12vh]" onMouseDown={(e) => e.target === e.currentTarget && close()} style={{ background: "color-mix(in oklch, var(--rt-foreground) 18%, transparent)" }}>
+    <div className="fixed inset-0 z-[60] flex items-start justify-center px-3 sm:px-4 pt-[max(12px,env(safe-area-inset-top))] sm:pt-[12vh]" onMouseDown={(e) => e.target === e.currentTarget && close()} style={{ background: "color-mix(in oklch, var(--rt-foreground) 18%, transparent)" }}>
       <div role="dialog" aria-modal="true" aria-label="Quick switcher" className="card w-full max-w-[560px] overflow-hidden shadow-[var(--rt-shadow-raised)]">
         <div className="flex items-center gap-2.5 px-4 border-b border-rt-border">
           <Icon name="search" size={15} className="text-rt-faint" />
@@ -134,7 +134,7 @@ export function QuickSwitcher({ places, settings, canCreate }: { places: { href:
             aria-controls={`${id}-list`}
             aria-activedescendant={items[current] ? `${id}-${items[current].key}` : undefined}
             aria-label="Find a job, an applicant or a page"
-            className="flex-1 h-12 bg-transparent outline-none focus-visible:outline-none text-[14px] placeholder:text-rt-faint"
+            className="flex-1 min-w-0 h-12 bg-transparent outline-none focus-visible:outline-none text-[14px] pointer-coarse:text-[16px] placeholder:text-rt-faint"
             placeholder="Find a job, an applicant or a page"
             value={q}
             onChange={(e) => {
@@ -157,7 +157,11 @@ export function QuickSwitcher({ places, settings, canCreate }: { places: { href:
               }
             }}
           />
-          <kbd className="font-mono text-[10.5px] text-rt-faint border border-rt-border rounded px-1.5 py-0.5">esc</kbd>
+          {/* A key on a keyboard, a button under a finger: there is no Esc on a phone. */}
+          <button type="button" onClick={close} aria-label="Close" className="font-mono text-[10.5px] text-rt-faint border border-rt-border rounded px-1.5 py-0.5 pointer-coarse:font-sans pointer-coarse:text-[13px] pointer-coarse:border-0 pointer-coarse:px-2 pointer-coarse:py-2">
+            <span className="pointer-coarse:hidden">esc</span>
+            <span className="hidden pointer-coarse:inline">Cancel</span>
+          </button>
         </div>
         <ul id={`${id}-list`} role="listbox" aria-label="Results" className="max-h-[min(420px,60vh)] overflow-y-auto py-1.5">
           {items.length === 0 && <li className="px-4 py-6 text-center text-[13px] text-rt-muted">Nothing matches &ldquo;{q}&rdquo;.</li>}
@@ -173,17 +177,17 @@ export function QuickSwitcher({ places, settings, canCreate }: { places: { href:
                   aria-selected={i === current}
                   onMouseMove={() => i !== current && setActive(i)}
                   onClick={() => it.run()}
-                  className={`mx-1.5 flex items-center gap-2.5 rounded-lg px-2.5 h-9 cursor-pointer text-[13px] ${i === current ? "bg-rt-subtle text-rt-foreground" : "text-rt-muted"}`}
+                  className={`mx-1.5 flex items-center gap-2.5 rounded-lg px-2.5 h-9 pointer-coarse:h-11 cursor-pointer text-[13px] ${i === current ? "bg-rt-subtle text-rt-foreground" : "text-rt-muted"}`}
                 >
                   <Icon name={it.icon} size={14} className={i === current ? "text-rt-primary" : "text-rt-faint"} />
-                  <span className="truncate font-medium text-rt-foreground">{it.label}</span>
-                  {it.hint && <span className="truncate text-[12px] text-rt-faint">{it.hint}</span>}
+                  <span className="truncate shrink-0 max-w-[65%] font-medium text-rt-foreground">{it.label}</span>
+                  {it.hint && <span className="truncate min-w-0 text-[12px] text-rt-faint">{it.hint}</span>}
                 </div>
               </li>
             );
           })}
         </ul>
-        <div className="flex items-center gap-3 px-4 h-9 border-t border-rt-border text-[11.5px] text-rt-faint">
+        <div className="flex items-center gap-3 px-4 h-9 border-t border-rt-border text-[11.5px] text-rt-faint pointer-coarse:hidden">
           <span>↑ ↓ to move</span>
           <span>Enter to open</span>
           <span className="ml-auto">⌘K or Ctrl+K anywhere</span>
@@ -197,8 +201,8 @@ export function QuickSwitcher({ places, settings, canCreate }: { places: { href:
 /** The phone header's version: an icon, since there's no keyboard to show a shortcut for. */
 export function QuickSwitcherIcon() {
   return (
-    <button type="button" onClick={openQuickSwitcher} className="icon-btn md:hidden" aria-label="Find anything" title="Find">
-      <Icon name="search" size={15} />
+    <button type="button" onClick={openQuickSwitcher} className="icon-btn tap md:hidden" aria-label="Find anything" title="Find">
+      <Icon name="search" size={17} />
     </button>
   );
 }
