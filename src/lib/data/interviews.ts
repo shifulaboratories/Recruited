@@ -153,6 +153,26 @@ export function bookingPath(token: string) {
 }
 
 /**
+ * The times to offer, checked: at most twelve, each a real time still ahead,
+ * earliest first without repeats. Exported so a caller that makes or changes
+ * the interview first can check them before it writes anything.
+ */
+export function offerSlots(times: string[]) {
+  if (times.length > 12) throw new UserError("Offer at most twelve times.");
+  const now = Date.now();
+  const parsed = times.map((t) => {
+    const d = when(t, "offer_times");
+    if (!d) throw new UserError("One of the offer_times is empty. Give each as ISO 8601, e.g. 2026-11-20T14:00:00+08:00.");
+    return d.getTime();
+  });
+  const slots = Array.from(new Set(parsed))
+    .sort((a, b) => a - b)
+    .map((t) => new Date(t));
+  if (slots.some((d) => d.getTime() < now)) throw new UserError("One of those times has already passed.");
+  return slots;
+}
+
+/**
  * Offer the applicant times to pick from instead of fixing one: they open a
  * booking link (/book/<token>), see the times in their own time zone, and the
  * one they pick becomes scheduledAt. Offering again replaces the times and
@@ -163,12 +183,7 @@ export async function offerTimes(userId: string, interviewId: string, times: str
   if (!times.length) {
     return db.interview.update({ where: { id: i.id }, data: { slots: [], bookToken: null } });
   }
-  if (times.length > 12) throw new UserError("Offer at most twelve times.");
-  const now = Date.now();
-  const slots = Array.from(new Set(times.map((t) => when(t, "offer_times")!.getTime())))
-    .sort((a, b) => a - b)
-    .map((t) => new Date(t));
-  if (slots.some((d) => d.getTime() < now)) throw new UserError("One of those times has already passed.");
+  const slots = offerSlots(times);
   return db.interview.update({
     where: { id: i.id },
     data: { slots, bookToken: i.bookToken ?? secret("bk"), scheduledAt: null, status: "SCHEDULED" },
@@ -336,6 +351,8 @@ export async function recordOffer(userId: string, applicationId: string, input: 
   const job = await db.job.findFirst({ where: { id: a.jobId, userId }, select: { title: true, salaryCurrency: true, salaryPeriod: true, salaryMin: true, salaryMax: true } });
   const prev = await db.offer.findFirst({ where: { userId, applicationId: a.id }, orderBy: { version: "desc" } });
   if (input.payAmount != null && (!Number.isInteger(input.payAmount) || input.payAmount <= 0)) throw new UserError("pay is a whole positive number.");
+  if (input.payCurrency !== undefined && !/^[A-Za-z]{3}$/.test(input.payCurrency.trim())) throw new UserError("pay_currency is a three-letter code, like USD, EUR or PHP.");
+  if (respondByPassed(when(input.respondBy, "respond_by") ?? null)) throw new UserError("respond_by has already passed. Give a date still ahead, or leave it out.");
   const status = oneOf(input.status, OFFER_STATUSES, "status") as OfferStatus | undefined;
   const pick = <K extends keyof NonNullable<typeof prev>>(k: K, given: unknown, fallback: unknown) =>
     given !== undefined ? given : prev ? prev[k] : fallback;
@@ -370,10 +387,17 @@ export async function recordOffer(userId: string, applicationId: string, input: 
   return { ...offer, pay: formatOfferPay(offer), changedFromPrevious: changed, warnings: warning ? [warning] : [], pendingApproval };
 }
 
+/** A respond-by date counts through its whole day, wherever the applicant is. */
+function respondByPassed(respondBy: Date | null) {
+  return !!respondBy && respondBy.getTime() + 86400_000 < Date.now();
+}
+
 export async function setOfferStatus(userId: string, offerId: string, status: string, actor: Actor = SYSTEM_ACTOR) {
   const o = await db.offer.findFirst({ where: { id: offerId, userId, application: LIVE } });
   if (!o) notFound("offer");
   const s = oneOf(status, OFFER_STATUSES, "status") as OfferStatus;
+  if (s === "EXTENDED" && o.status !== "EXTENDED" && respondByPassed(o.respondBy))
+    throw new UserError("This version's respond-by date has passed, so the applicant would get an offer that's already expired. Record a new version with a later respond_by.");
   if (s === "EXTENDED" && o.status !== "EXTENDED") {
     const pendingApproval = await gate(userId, actor, { kind: "OFFER", offerId: o.id });
     if (pendingApproval) return { ...o, pendingApproval };

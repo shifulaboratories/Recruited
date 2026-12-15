@@ -10,15 +10,17 @@ import { STARTERS, starterByKey } from "@/lib/starters";
  * A, its application form, and draft listings for the careers page and the
  * starter's usual boards. What the person gave (title, pay, place) wins over
  * the starter's. Nothing goes live, and the description says pay and hours are
- * to be set until someone sets them.
+ * to be set until someone sets them; pay given here is written in, so the
+ * description never says "to be set" beside a range the page shows.
  */
 export async function createFromStarter(userId: string, key: string, input: JobInput = {}) {
   const s = starterByKey(key);
   if (!s) throw new UserError(`starter is one of ${STARTERS.map((x) => x.key).join(", ")}.`);
+  const pay = input.salaryMin != null || input.salaryMax != null;
   const job = await createJob(userId, {
     employmentType: s.employmentType,
     workplace: s.workplace,
-    description: s.description,
+    description: pay ? s.description.replace(TO_BE_SET, `\n## Pay and hours\n\nPay: ${payLine(input)}.\n\nHours: to be set.`) : s.description,
     rubric: s.rubric,
     ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined && v !== "")),
     title: input.title?.trim() || s.title,
@@ -57,7 +59,7 @@ export async function launchRole(
     pay ? `Pay: ${payLine(input)}.` : "",
     hours ? `Hours: ${hours.replace(/\.$/, "")}.` : "",
   ].filter(Boolean);
-  const description = s.description.replace(/\n## Pay and hours\n\nTo be set\.\s*$/, lines.length ? `\n## Pay and hours\n\n${lines.join("\n\n")}` : "");
+  const description = s.description.replace(TO_BE_SET, lines.length ? `\n## Pay and hours\n\n${lines.join("\n\n")}` : "");
   const boards = (input.boards ?? s.boards).filter((b, i, all) => b !== "careers" && all.indexOf(b) === i);
   const job: JobInput = {
     title: input.title,
@@ -85,8 +87,12 @@ export async function launchRole(
   return { job: { id: made.job.id, title: made.job.title }, listings };
 }
 
+/** The starters' closing section, until pay or hours are known. */
+const TO_BE_SET = /\n## Pay and hours\n\nTo be set\.\s*$/;
+
 function payLine(j: JobInput) {
   const n = (v: number) => v.toLocaleString("en-US");
   const range = j.salaryMin != null && j.salaryMax != null ? `${n(j.salaryMin)} to ${n(j.salaryMax)}` : n((j.salaryMin ?? j.salaryMax)!);
-  return `${(j.salaryCurrency ?? "USD").toUpperCase()} ${range} per ${j.salaryPeriod ?? "month"}`;
+  // The same default period as createJob, so the sentence and the job's own pay agree.
+  return `${(j.salaryCurrency ?? "USD").trim().toUpperCase()} ${range} per ${j.salaryPeriod ?? "year"}`;
 }

@@ -1,6 +1,7 @@
 import { OAuthError, registerClient } from "@/lib/data/oauth";
 import { corsHeaders } from "@/lib/mcp/handler";
 import { json } from "@/lib/mcp/oauth-meta";
+import { parseJson } from "@/lib/json";
 import { readCapped } from "@/lib/body";
 import { overLimit } from "@/lib/data/ratelimit";
 
@@ -13,7 +14,7 @@ export async function POST(request: Request) {
     return json({ error: "invalid_client_metadata", error_description: "Too many registrations from this address in the last hour. Try again later." }, 429);
   let meta: Record<string, unknown>;
   try {
-    meta = JSON.parse((await readCapped(request, 32_000)) ?? "");
+    meta = parseJson((await readCapped(request, 32_000)) ?? "") as Record<string, unknown>;
   } catch {
     return json({ error: "invalid_client_metadata", error_description: "Send the client's metadata as JSON." }, 400);
   }

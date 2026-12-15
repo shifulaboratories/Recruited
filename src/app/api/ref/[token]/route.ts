@@ -1,4 +1,5 @@
 import { FormErrors, submitReference } from "@/lib/data/public";
+import { parseJson } from "@/lib/json";
 import { UserError } from "@/lib/data/errors";
 import { overLimit, TOO_MANY } from "@/lib/data/ratelimit";
 import { recordError } from "@/lib/data/system";
@@ -14,7 +15,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   if (text === null || text.length > 20_000) return Response.json({ error: TOO_LARGE }, { status: 413 });
   let raw: { answers?: Record<string, unknown> };
   try {
-    raw = JSON.parse(text);
+    raw = parseJson(text) as { answers?: Record<string, unknown> };
   } catch {
     return Response.json({ error: "The form didn't arrive in one piece. Try again." }, { status: 400 });
   }

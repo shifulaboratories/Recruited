@@ -363,7 +363,10 @@ export const TOOLS: McpTool[] = [
           status: made.job.status,
           questions: made.questions,
           listings: made.listings,
-          next: "Ask for pay, hours and which questions are must-haves; then update_job and update_form, and update_listing to put a listing live.",
+          next:
+            input.salaryMin == null && input.salaryMax == null
+              ? "Ask for pay, hours and which questions are must-haves; then update_job and update_form, and update_listing to put a listing live."
+              : "Pay is set. Ask for hours and which questions are must-haves; then update_form, and update_listing to put a listing live.",
         };
       }
       const j = await jobs.createJob(ctx.userId, { ...input, title: need(args, "title") }, actorOf(ctx));
@@ -1049,6 +1052,8 @@ export const TOOLS: McpTool[] = [
       if (offer !== undefined) {
         if (!Array.isArray(offer) || offer.some((t) => typeof t !== "string")) throw new UserError("offer_times is a list of ISO 8601 times.");
         if (input.scheduledAt && offer.length) throw new UserError("Give either scheduled_at or offer_times, not both.");
+        // Checked before anything is written, so a bad time doesn't leave a new round behind with no time on it.
+        if (offer.length) interviews.offerSlots(offer as string[]);
       }
       const id = s(args, "interview_id");
       if (id && input.status === "NO_SHOW" && Array.isArray(offer) && offer.length) {

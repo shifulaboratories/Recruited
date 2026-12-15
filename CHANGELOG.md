@@ -7,6 +7,16 @@ says so.
 
 ## Unreleased
 
+- Fixes from a walk through the whole app: an apply form answer with a NUL character
+  in it (text copied out of a PDF can carry one) no longer fails with a server error;
+  a link typed without https:// is kept as a link; the company name can't be saved
+  blank; pay can't be negative and its currency is a three-letter code; offering an
+  interview a bad time no longer leaves an empty round behind; a role started from a
+  starter with pay says the pay instead of "to be set"; `import_applicants` names each
+  skipped row by its real line in the file; the job page's buttons wrap on a phone; a
+  withdrawn applicant's screening links close; `close_out_job` drafts no rejection for
+  someone who withdrew; and an offer's currency must be a three-letter code and its
+  respond-by date still ahead when it's extended.
 - Accessibility to WCAG 2.2 AA across the app and every public page, in light and dark.
   Primary buttons in dark now use dark text (they were 2.6:1), faint text is a shade
   lighter in dark, icon buttons are 24px targets, links in sentences are underlined, and

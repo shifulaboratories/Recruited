@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { referrerFor } from "@/lib/data/team";
 import { UserError } from "@/lib/data/errors";
 import { screeningPath, stageChanges, upsertCandidate } from "@/lib/data/applications";
-import { failedKnockouts, FILE_TYPES, formPoints, readQuestions, validateAnswer, WRITTEN_TYPES, type FormQuestion } from "@/lib/forms";
+import { failedKnockouts, FILE_TYPES, formPoints, normalizeAnswer, readQuestions, validateAnswer, WRITTEN_TYPES, type FormQuestion } from "@/lib/forms";
 import { countSent } from "@/lib/data/funnel";
 import { classifyOrigin, readTelemetry, styleSignals } from "@/lib/provenance";
 import { secret } from "@/lib/ids";
@@ -202,6 +202,7 @@ function buildAnswers(questions: FormQuestion[], p: PublicPayload) {
   // A file question's answer is the attached file's name.
   const answers = { ...p.answers };
   for (const q of questions) if (FILE_TYPES.includes(q.type)) answers[q.id] = files[q.id]?.filename ?? "";
+  for (const q of questions) if (typeof answers[q.id] === "string") answers[q.id] = normalizeAnswer(q, answers[q.id]);
   for (const q of questions) {
     if (errors[q.id]) continue;
     const e = validateAnswer(q, answers[q.id] ?? "");
@@ -443,7 +444,8 @@ export async function publicScreening(formSlug: string, token: string) {
   const f = await db.form.findUnique({ where: { slug: formSlug }, include: { job: true, user: { select: { companyName: true, publicTheme: true, companyWebsite: true } } } });
   if (!f || f.kind !== "SCREENING" || f.job.archivedAt) return null;
   const app = await db.application.findFirst({
-    where: { screenToken: token, jobId: f.jobId, archivedAt: null },
+    // Someone who withdrew is done with this job: their screening links close with it.
+    where: { screenToken: token, jobId: f.jobId, archivedAt: null, withdrawnAt: null },
     include: { candidate: { select: { name: true } }, submissions: { where: { formId: f.id }, select: { id: true } } },
   });
   if (!app) return null;
@@ -463,7 +465,7 @@ export async function publicScreening(formSlug: string, token: string) {
 export async function submitScreening(formSlug: string, token: string, p: PublicPayload) {
   const f = await db.form.findUnique({ where: { slug: formSlug }, include: { job: true } });
   if (!f || f.kind !== "SCREENING" || f.job.archivedAt) throw new UserError("This form doesn't exist.");
-  const app = await db.application.findFirst({ where: { screenToken: token, jobId: f.jobId, archivedAt: null } });
+  const app = await db.application.findFirst({ where: { screenToken: token, jobId: f.jobId, archivedAt: null, withdrawnAt: null } });
   if (!app) throw new UserError("This link isn't valid any more.");
   const done = await db.submission.findFirst({ where: { formId: f.id, applicationId: app.id }, select: { requestId: true } });
   // The same send again (a double tap, a retry after a lost response) is a success, not an error.
@@ -771,7 +773,7 @@ export async function answerOffer(token: string, input: { accept: boolean; name?
   if (o.application.offers[0]?.id !== o.id) throw new UserError("This offer was replaced by a newer one. Use the link in the most recent email.");
   if (o.status === "ACCEPTED" || o.status === "DECLINED") return { status: o.status };
   if (o.status !== "EXTENDED") throw new UserError("This offer can't be answered here. Reply to the team's email.");
-  const name = (input.name ?? "").trim().replace(/\s+/g, " ").slice(0, 200);
+  const name = (input.name ?? "").replaceAll("\u0000", "").trim().replace(/\s+/g, " ").slice(0, 200);
   if (input.accept && name.length < 2) throw new UserError("Type your full name to accept.");
   const status = input.accept ? "ACCEPTED" : "DECLINED";
   const won = await db.offer.updateMany({ where: { id: o.id, status: "EXTENDED" }, data: { status, statusAt: new Date(), answeredBy: "applicant", acceptedName: input.accept ? name : "" } });

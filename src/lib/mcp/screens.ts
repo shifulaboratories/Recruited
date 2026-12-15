@@ -62,7 +62,12 @@ function applicantsQuery(args: Json) {
   return `/applications${s ? `?${s}` : ""}`;
 }
 
-export function withScreens(name: string, args: Json, result: unknown, base: string): unknown {
+/**
+ * `interviewer` says whether the person asking is an interviewer: only they have
+ * the Interviews page (everyone else is sent on to Jobs), so for anyone else an
+ * interview's link is its applicant's page, where the interview is shown.
+ */
+export function withScreens(name: string, args: Json, result: unknown, base: string, interviewer = false): unknown {
   const job = (id: unknown) => (typeof id === "string" && id ? `${base}/jobs/${id}` : undefined);
   const app = (id: unknown) => (typeof id === "string" && id ? `${base}/applications/${id}` : undefined);
   const isObj = (o: unknown): o is Json => !!o && typeof o === "object" && !Array.isArray(o);
@@ -82,8 +87,10 @@ export function withScreens(name: string, args: Json, result: unknown, base: str
         ? job(r.id)
         : APPLICATION_RESULT.has(name)
           ? app(r.id)
-          : SCREEN_OF[name]
-            ? `${base}${SCREEN_OF[name]}`
+          : SCREEN_OF[name] === "/interviews" && !interviewer
+            ? (app(r.applicationId) ?? app(args.application_id) ?? `${base}/jobs`)
+            : SCREEN_OF[name]
+              ? `${base}${SCREEN_OF[name]}`
             : (app(args.application_id) ?? app(r.applicationId) ?? job(args.job_id) ?? job(r.jobId));
   return tag(r, top);
 }
