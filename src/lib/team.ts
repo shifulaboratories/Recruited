@@ -82,6 +82,8 @@ export const OWNER_TOOLS: readonly string[] = [
   "load_sample_workspace",
   "wipe_sample_workspace",
   "export_workspace",
+  "delete_workspace",
+  "set_google_sign_in",
   "import_workspace",
   "set_offsite_backup",
 ];

@@ -3,7 +3,7 @@
 import type { JobStatus, ListingStatus, Stage, Tier } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { baseUrl, challengeToken, clearChallengeCookie, createSession, currentSessionHash, destroySession, requireSeat, requireUser, setChallengeCookie } from "@/lib/auth";
+import { afterSignInPath, baseUrl, challengeToken, clearChallengeCookie, completeSignIn, createSession, currentSessionHash, destroySession, requireSeat, requireUser, setChallengeCookie } from "@/lib/auth";
 import * as twoFactor from "@/lib/data/two-factor";
 import { cookies, headers } from "next/headers";
 import { BLIND_COOKIE } from "@/lib/blind";
@@ -11,6 +11,7 @@ import * as jobs from "@/lib/data/jobs";
 import * as listings from "@/lib/data/listings";
 import * as applications from "@/lib/data/applications";
 import * as connections from "@/lib/data/connections";
+import * as oauth from "@/lib/data/oauth";
 import * as messages from "@/lib/data/messages";
 import * as mailbox from "@/lib/data/mailbox";
 import * as offsite from "@/lib/data/offsite";
@@ -34,6 +35,8 @@ import * as views from "@/lib/data/views";
 import * as briefMail from "@/lib/data/brief-mail";
 import * as notifyData from "@/lib/data/notify";
 import * as replies from "@/lib/data/replies";
+import * as signIn from "@/lib/data/sign-in";
+import { systemMail } from "@/lib/data/system-mail";
 import { updateAccount, userByLogin } from "@/lib/data/users";
 import { loginFailed, loginLocked, overLimit, TOO_MANY_LOGINS } from "@/lib/data/ratelimit";
 import { UserError } from "@/lib/data/errors";
@@ -88,7 +91,7 @@ export async function login(_: ActionState, form: FormData): Promise<ActionState
     redirect("/login/code");
   }
   await createSession(user.id);
-  redirect("/jobs");
+  redirect(await afterSignInPath());
 }
 
 /** The second step of signing in: a code from the authenticator app, or a recovery code. */
@@ -104,7 +107,7 @@ export async function loginCodeAction(_: ActionState, form: FormData): Promise<A
   await clearChallengeCookie();
   await createSession(signedIn.personId);
   // After a recovery code, Account says how many are left.
-  redirect(signedIn.usedRecoveryCode ? "/settings?tab=account&recovered=1" : "/jobs");
+  redirect(signedIn.usedRecoveryCode ? "/settings?tab=account&recovered=1" : await afterSignInPath());
 }
 
 export type TwoFactorState = { error?: string; codes?: string[] } | undefined;
@@ -193,9 +196,10 @@ export async function setupAction(_: ActionState, form: FormData): Promise<Actio
 }
 
 /**
- * "Forgot your password?" This server sends no mail, so the link goes to the
- * server log, where whoever runs the instance reads it. The answer is the
- * same whether or not the address has an account.
+ * "Forgot your password?" The link goes by email from the instance's mailbox
+ * when the owner connected one, and to the server log when not, where whoever
+ * runs the instance reads it. The answer is the same whether or not the
+ * address has an account.
  */
 export async function forgotPassword(_: ActionState, form: FormData): Promise<ActionState> {
   const h = await headers();
@@ -203,11 +207,55 @@ export async function forgotPassword(_: ActionState, form: FormData): Promise<Ac
   const email = String(form.get("email") ?? "").slice(0, 320);
   if (!(await overLimit(request, "reset", "forgot"))) {
     const r = email.trim() ? await users.resetLinkForEmail(email) : null;
-    if (r) console.log(`\n  Password reset for ${r.email}, valid for ${r.minutes} minutes:\n    ${await baseUrl()}${users.resetPath(r.token)}\n`);
+    if (r)
+      await systemMail({
+        to: r.email,
+        subject: "Reset your Recruited password",
+        text: `Open this to set a new password. It works once, for ${r.minutes} minutes:\n\n${await baseUrl()}${users.resetPath(r.token)}\n\nIf you didn't ask for it, ignore this email.`,
+      }).catch((e) => console.error("[forgot] mail failed", e));
   }
   return {
-    ok: "If that address has an account, a reset link is now in the server's log. Or ask Claude: it can give you one while it's connected.",
+    ok: "If that address has an account, a reset link is on its way: by email when this instance has a mailbox connected, otherwise in the server's log. Claude can also give you one while it's connected.",
   };
+}
+
+/** Email a one-time sign-in link. Same answer whether or not the address has an account. */
+export async function emailSignInLink(_: ActionState, form: FormData): Promise<ActionState> {
+  const request = new Request("http://local/login/link", { headers: await headers() });
+  const email = String(form.get("email") ?? "").slice(0, 320);
+  if (email.trim() && !(await overLimit(request, "reset", "sign-in-link")))
+    await signIn.sendSignInLink(email, await baseUrl()).catch((e) => console.error("[sign-in link] mail failed", e));
+  return { ok: "If that address has an account, a sign-in link is on its way. It works once, for 20 minutes." };
+}
+
+/** Spend an emailed link. A button, not the GET, does it, so a mail scanner opening the link doesn't use it up. */
+export async function redeemSignInLinkAction(_: ActionState, form: FormData): Promise<ActionState> {
+  let user: Awaited<ReturnType<typeof signIn.redeemSignInLink>> | null = null;
+  const r = await attempt(async () => {
+    user = await signIn.redeemSignInLink(String(form.get("token") ?? ""));
+  });
+  if (r?.error || !user) return r;
+  return completeSignIn(user);
+}
+
+export async function setGoogleSignInAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const { person } = await seated({ owner: true });
+  const off = form.get("off") === "1";
+  return attempt(async () => {
+    await signIn.setGoogleSignIn(person.id, off ? { clientId: "", clientSecret: "" } : { clientId: String(form.get("clientId") ?? ""), clientSecret: String(form.get("clientSecret") ?? "") }, await baseUrl());
+    revalidatePath("/settings");
+  }, off ? "Google sign-in is off." : "Google sign-in is on. The sign-in page shows the button now.");
+}
+
+export async function deleteWorkspaceAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ owner: true });
+  let empty = false;
+  const r = await attempt(async () => {
+    empty = (await users.deleteWorkspace(userId, { confirm: String(form.get("confirm") ?? "") })).instanceEmpty === true;
+  });
+  if (r?.error) return r;
+  await destroySession();
+  redirect(empty ? "/setup" : "/login");
 }
 
 export async function resetPassword(_: ActionState, form: FormData): Promise<ActionState> {
@@ -1156,4 +1204,29 @@ export async function snoozeAction(applicationId: string, days: number) {
   await applications.snoozeMany(userId, [applicationId], until);
   revalidatePath(`/applications/${applicationId}`);
   revalidatePath("/jobs");
+}
+
+// ---------------------------------------------------------------------------
+// Connecting Claude by signing in (OAuth). The request is checked again here,
+// from the form, because the Allow screen is only a page.
+// ---------------------------------------------------------------------------
+
+export async function oauthAllowAction(form: FormData) {
+  const person = await requireUser();
+  const req = await oauth.checkAuthorize(new URLSearchParams(String(form.get("request") ?? "")));
+  const code = await oauth.createCode(person.id, req);
+  redirect(oauth.redirectBack(req, { code }));
+}
+
+export async function oauthDenyAction(form: FormData) {
+  await requireUser();
+  const req = await oauth.checkAuthorize(new URLSearchParams(String(form.get("request") ?? "")));
+  redirect(oauth.redirectBack(req, { error: "access_denied", error_description: "The person chose not to connect." }));
+}
+
+/** Sign out one signed-in client (Claude on a device, say). It has to connect again. */
+export async function disconnectConnectionAction(connectionId: string) {
+  const person = await requireUser();
+  await connections.deleteConnection(person.id, connectionId);
+  revalidatePath("/settings");
 }

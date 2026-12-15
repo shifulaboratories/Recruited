@@ -12,6 +12,25 @@ says so.
   Railway's Serverless, can stop this one. Off by default. See the hosting guide.
 - Usage and cost on the Health tab and in `instance_health`: the app's memory, the
   database's size, files per workspace, and a monthly estimate at Railway's rates.
+- The "Hiring with recruited.tools" line at the foot of apply, careers and every other
+  public page is now a link to recruited.tools. It carries the kind of page it came
+  from, never a slug, token or anything about the applicant.
+- Sign in without a password: an emailed one-time link, once the owner's mailbox is
+  connected, and Continue with Google, once the instance's owner adds a Google OAuth
+  client under Settings, Advanced (`set_google_sign_in`). Both sign in existing
+  accounts only. Password reset links now go by email too when a mailbox is connected.
+- Delete a whole workspace, teammates' accounts included, from Settings, Advanced, or
+  with `delete_workspace` after a dry run. It asks for the company name typed back.
+- Connect Claude in one click: Settings, Claude has an Add to Claude button, and
+  Claude signs in with OAuth (you press Allow) instead of holding a URL with a key
+  in it. Signed-in connections are listed there with Disconnect. The connection
+  URL still works for other clients and for instances Claude can't reach.
+- Five workflow buttons (morning brief, post a role, review applicants, prepare
+  for a call, message applicants) open a Claude chat with the ask typed.
+- Tool answers about a job, an applicant or an interview carry `screen`, the page
+  to open, so Claude can link you straight there.
+- Instructions for a Claude Project for hiring, with a copy button, in Settings,
+  Claude and in the manual.
 
 ## 0.3.0 — 14 December 2026
 

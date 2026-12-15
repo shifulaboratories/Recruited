@@ -3,7 +3,7 @@ import { whereLine } from "@/lib/place";
 import { notFound } from "next/navigation";
 import { publicCareers } from "@/lib/data/public";
 import { formatPay } from "@/lib/data/jobs";
-import { Lockup } from "@/components/brand";
+import { PoweredBy } from "@/components/brand";
 
 export const dynamic = "force-dynamic";
 
@@ -79,9 +79,7 @@ export default async function CareersPage({ params }: { params: Promise<{ slug: 
           </ul>
         </section>
 
-        <footer className="text-xs text-rt-faint flex items-center justify-center gap-2 pt-4">
-          <span>Hiring with</span> <Lockup size={12} />
-        </footer>
+        <PoweredBy from="careers" className="pt-4" />
       </main>
     </div>
   );

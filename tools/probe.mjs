@@ -81,6 +81,7 @@ const repliesData = await load("data/replies.ts");
 const activityData = await load("data/activity.ts");
 const messagesData = await load("data/messages.ts");
 const twoFactorData = await load("data/two-factor.ts");
+const signInData = await load("data/sign-in.ts");
 const totp = await load("totp.ts");
 const authLib = await load("auth.ts");
 
@@ -1795,6 +1796,68 @@ try {
     ok(JSON.stringify(strip(second.company)) === JSON.stringify(strip(first.company)), "the company settings changed");
   });
 
+  await check("Google and emailed links sign in existing accounts only, and only the instance owner sets Google up", async () => {
+    await refuses(call("set_google_sign_in", b, { client_id: "x.apps.googleusercontent.com", client_secret: "GOCSPX-probe-secret-1" }), /owner/);
+    await db.user.update({ where: { id: a.id }, data: { role: "OWNER" } });
+    const off = await call("set_google_sign_in", a, {});
+    ok(off.on === false && off.redirectUri === `${BASE}/api/auth/google/callback`, `status is ${JSON.stringify(off)}`);
+    await refuses(call("set_google_sign_in", a, { client_id: "not-a-client", client_secret: "GOCSPX-probe-secret-1" }), /client ID/);
+    const clientId = "123-probe.apps.googleusercontent.com";
+    const on = await call("set_google_sign_in", a, { client_id: clientId, client_secret: "GOCSPX-probe-secret-1" });
+    ok(on.on === true && !JSON.stringify(on).includes("GOCSPX"), "it didn't turn on, or the secret came back");
+    const idToken = (claims) =>
+      `x.${Buffer.from(JSON.stringify({ iss: "https://accounts.google.com", aud: clientId, exp: Math.floor(Date.now() / 1000) + 300, email_verified: true, ...claims })).toString("base64url")}.sig`;
+    const google = (claims) => async (_url, init) => {
+      ok(String(init.body).includes("client_secret=GOCSPX-probe-secret-1"), "the code went to Google without the secret");
+      return new Response(JSON.stringify({ id_token: idToken(claims) }), { status: 200 });
+    };
+    const got = await signInData.accountFromGoogle("code", BASE, google({ email: a.email.toUpperCase() }));
+    ok(got.user?.id === a.id, `a matching verified address didn't sign in: ${JSON.stringify(got)}`);
+    ok((await signInData.accountFromGoogle("code", BASE, google({ email: `nobody-${stamp}@probe.invalid` }))).failure === "no-account", "an unknown address got in");
+    ok((await signInData.accountFromGoogle("code", BASE, google({ email: a.email, email_verified: false }))).failure === "unverified", "an unverified address got in");
+    ok((await signInData.accountFromGoogle("code", BASE, google({ email: a.email, aud: "someone-else" }))).failure === "rejected", "another app's token got in");
+    ok((await signInData.accountFromGoogle("code", BASE, async () => new Response("no", { status: 400 }))).failure === "rejected", "a refused code got in");
+    ok(!(await db.user.findUnique({ where: { email: `nobody-${stamp}@probe.invalid` } })), "Google made an account");
+    ok((await call("set_google_sign_in", a, { client_id: "", client_secret: "" })).on === false, "it didn't turn off");
+    ok((await signInData.accountFromGoogle("code", BASE, google({ email: a.email }))).failure === "off", "Google signs in while off");
+
+    // An emailed link goes from the owner's mailbox, works once, and says nothing for an unknown address.
+    const hadBox = (await db.mailbox.count({ where: { userId: a.id } })) > 0;
+    if (!hadBox)
+      await call("set_mailbox", a, { host: "127.0.0.1", port: smtp.port, security: "none", username: "a@probe.invalid", from_email: `hiring-${stamp}@probe.invalid`, password: "right-password" });
+    const before = smtp.received.length;
+    await signInData.sendSignInLink(`nobody-${stamp}@probe.invalid`, BASE);
+    ok(smtp.received.length === before, "an unknown address got mail");
+    await signInData.sendSignInLink(a.email.toUpperCase(), BASE);
+    ok(smtp.received.length === before + 1, "no sign-in mail went out");
+    const token = smtp.received.at(-1).data.match(/\/login\/link\/([\w-]+)/)?.[1];
+    ok(token, "the mail has no link");
+    ok((await signInData.signInLinkUsable(token))?.email === a.email, "the link isn't usable");
+    ok((await signInData.redeemSignInLink(token)).id === a.id, "the link signed in someone else");
+    await refuses(signInData.redeemSignInLink(token), /expired or was already used/);
+    ok(!(await signInData.signInLinkUsable(token)), "a spent link still shows as usable");
+    if (!hadBox) await call("set_mailbox", a, { disconnect: true });
+    await db.user.update({ where: { id: a.id }, data: { role: "MEMBER" } });
+  });
+
+  await check("deleting a workspace needs its name typed back and takes its teammates' accounts with it", async () => {
+    const c = await person("gone");
+    const mate = await db.user.create({ data: { email: `gone-mate-${stamp}@probe.invalid`, name: "Mate", passwordHash: "x" } });
+    made.push(mate.id);
+    await db.membership.create({ data: { workspaceId: c.id, userId: mate.id, role: "RECRUITER" } });
+    await call("create_job", c, { title: "Doomed role" });
+    const dry = await call("delete_workspace", c, { dry_run: true });
+    ok(dry.deleted === false && dry.wouldDelete.jobs === 1 && dry.wouldDelete.teammates === 1 && dry.confirmWith === c.companyName, `dry run said ${JSON.stringify(dry)}`);
+    ok(await db.user.findUnique({ where: { id: c.id } }), "the dry run deleted");
+    await refuses(call("delete_workspace", c, { confirm: "something else" }), /type its name exactly/);
+    ok((await rpcCall(mate, "delete_workspace", { dry_run: true })).error, "a recruiter can delete the workspace");
+    const done = await call("delete_workspace", c, { confirm: c.companyName.toUpperCase() });
+    ok(done.deleted === true && done.instanceEmpty === false, `it said ${JSON.stringify(done)}`);
+    ok(!(await db.user.findUnique({ where: { id: c.id } })) && !(await db.user.findUnique({ where: { id: mate.id } })), "an account survived");
+    ok((await db.job.count({ where: { userId: c.id } })) === 0, "a job survived");
+    ok(await db.user.findUnique({ where: { id: a.id } }), "another workspace went with it");
+  });
+
   await check("every tool has a case in this probe", async () => {
     const missing = TOOLS.map((t) => t.name).filter((n) => !called.has(n));
     ok(!missing.length, `no case for ${missing.join(", ")}`);
@@ -1994,6 +2057,7 @@ try {
   await db.errorEvent.deleteMany({ where: { where: { startsWith: "probe-" } } });
   await db.setting.deleteMany({ where: { key: { in: ["instance.publicUrl"] } } });
   await db.setting.deleteMany({ where: { key: { startsWith: "turnstile." } } });
+  await db.setting.deleteMany({ where: { key: { startsWith: "google." } } });
   await db.user.deleteMany({ where: { id: { in: made } } });
   await db.$disconnect();
   smtp.server.close();

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and help running it
+    url: https://github.com/shifulaboratories/Recruited/discussions
+    about: Setting it up, connecting Claude, or how to do something. Ask in Discussions.
+  - name: Report a security problem privately
+    url: https://github.com/shifulaboratories/Recruited/security/advisories/new
+    about: Never in a public issue.
+  - name: Have our team set it up for you
+    url: https://recruited.tools/enterprise/
+    about: Set up, built around your process, or run privately inside your company.

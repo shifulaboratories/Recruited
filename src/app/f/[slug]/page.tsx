@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { publicScreening } from "@/lib/data/public";
 import { PublicForm } from "@/components/public-form";
-import { Lockup } from "@/components/brand";
+import { PoweredBy } from "@/components/brand";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Screening", robots: { index: false } };
@@ -40,9 +40,7 @@ export default async function ScreeningPage({ params, searchParams }: { params: 
           />
         )}
       </section>
-      <footer className="text-xs text-rt-faint flex items-center justify-center gap-2">
-        <span>Hiring with</span> <Lockup size={12} />
-      </footer>
+      <PoweredBy from="screening" />
     </main>
   );
 }

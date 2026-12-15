@@ -1,0 +1,4 @@
+{
+  "_comment": "Cloudflare Web Analytics: cookieless, no personal data, free. Paste the site token from the Cloudflare dashboard (Analytics & Logs, Web Analytics, recruited.tools). Empty means no beacon is added.",
+  "cloudflareToken": ""
+}

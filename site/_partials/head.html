@@ -1,0 +1,15 @@
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<script>
+  /* Dark is the default. A visitor who picked light keeps it; nobody else is
+     switched by their system setting, because the page is designed dark first. */
+  (function () {
+    var d = document.documentElement;
+    d.className += " js";
+    try { var t = localStorage.getItem("rt-theme"); if (t === "light") d.setAttribute("data-theme", "light"); } catch (e) {}
+  })();
+</script>
+<!-- @analytics -->

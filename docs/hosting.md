@@ -139,6 +139,8 @@ Set `PORT` if the host expects a port other than 3000.
 
 ## Backups
 
+To delete a workspace and everything in it, the owner uses Settings, Advanced, Delete this workspace, typing the company name to confirm (Claude can do it with `delete_workspace`, after a dry run). It takes the teammates' accounts with it. On an instance left with nobody, the first-run setup screen comes back with a new code in the server log. Download a backup first if you might want any of it.
+
 Everything Recruited keeps, uploaded files and video answers included, is in the one
 Postgres database, so backing up the database backs up everything.
 

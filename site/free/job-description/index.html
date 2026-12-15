@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Free job description starter — Recruited</title>
+<meta name="description" content="Start a job description from a role: an operations VA, customer support, a bookkeeper, a software engineer or sales. Add pay, hours and must-haves; get the description, screening questions and a rubric.">
+<link rel="canonical" href="https://recruited.tools/free/job-description/">
+<meta name="theme-color" content="#0b0c0f">
+<meta property="og:title" content="Free job description starter — Recruited">
+<meta property="og:description" content="Start a job description from a role: an operations VA, customer support, a bookkeeper, a software engineer or sales. Add pay, hours and must-haves; get the description, screening questions and a rubric.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://recruited.tools/free/job-description/">
+<meta property="og:site_name" content="Recruited">
+<meta property="og:image" content="https://recruited.tools/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<!-- @head -->
+</head>
+<body>
+<!-- @icons -->
+<div class="grain" aria-hidden="true"></div>
+<div class="progress" aria-hidden="true"></div>
+<!-- @nav -->
+
+<main>
+<section class="page-hero">
+  <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="wrap">
+    <a class="crumb" href="/free/">Free tools <span aria-hidden="true">/</span> Job description</a>
+    <h1 class="display" data-words>Start a job description in a minute.</h1>
+    <p class="lede" data-reveal style="--i:2">Pick the role and fill in what only you know: pay, hours, where they work and what they must already have. It never makes those up, so the description says exactly what you decided.</p>
+  </div>
+</section>
+<section class="band band-page rule-top">
+  <div class="wrap">
+    <div class="tool">
+      <form class="fields" data-jd autocomplete="off">
+        <div class="field full"><label for="jd-starter">Role</label><select id="jd-starter" name="starter"></select></div>
+        <div class="field"><label for="jd-title">Job title</label><input id="jd-title" name="title"></div>
+        <div class="field"><label for="jd-company">Company</label><input id="jd-company" name="company" placeholder="Acme Studio"></div>
+        <div class="field full"><label for="jd-about">About the company <span class="opt">(optional)</span></label><textarea id="jd-about" name="about" style="min-height:76px" placeholder="What you do and who you serve, in two or three sentences"></textarea></div>
+        <div class="field"><label for="jd-type">Type</label><select id="jd-type" name="type"><option value="full_time">Full time</option><option value="part_time">Part time</option><option value="contract">Contract</option><option value="internship">Internship</option></select></div>
+        <div class="field"><label for="jd-workplace">Where</label><select id="jd-workplace" name="workplace"><option value="remote">Remote</option><option value="hybrid">Hybrid</option><option value="onsite">On site</option></select></div>
+        <div class="field full"><label for="jd-location">Location or time zone <span class="opt">(optional)</span></label><input id="jd-location" name="location" placeholder="Philippines, or overlaps 9 to 5 US Eastern"></div>
+        <div class="field"><label for="jd-min">Pay from</label><input id="jd-min" name="payMin" inputmode="numeric" placeholder="30000"></div>
+        <div class="field"><label for="jd-max">Pay to</label><input id="jd-max" name="payMax" inputmode="numeric" placeholder="40000"></div>
+        <div class="field"><label for="jd-cur">Currency</label><select id="jd-cur" name="currency"><option>PHP</option><option>USD</option><option>EUR</option><option>GBP</option><option>AUD</option><option>CAD</option><option>SGD</option></select></div>
+        <div class="field"><label for="jd-per">Per</label><select id="jd-per" name="period"><option value="a month">Month</option><option value="an hour">Hour</option><option value="a year">Year</option></select></div>
+        <div class="field full"><label for="jd-hours">Hours <span class="opt">(optional)</span></label><input id="jd-hours" name="hours" placeholder="40 a week, 9 to 6 Manila time"></div>
+        <div class="field full"><label for="jd-musts">Must-haves, one a line <span class="opt">(optional)</span></label><textarea id="jd-musts" name="musts" style="min-height:76px" placeholder="Two years running a shared inbox"></textarea><span class="hint">Only what you'd turn someone away without. Everything else is a nice-to-have.</span></div>
+      </form>
+      <div class="out-pane" data-pane>
+        <div class="out-head"><div class="out-tabs" role="tablist" aria-label="Format"></div><button class="btn btn-ghost btn-copy" type="button" data-copy><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-copy"/></svg> Copy</button></div>
+        <div class="out-body" aria-live="polite"></div>
+        <div class="out-meta"></div>
+      </div>
+    </div>
+
+    <div class="ways" data-extra hidden>
+      <div class="way">
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-form"/></svg>
+        <h3>Questions to ask on the form</h3>
+        <p>Short, specific and answerable in a few minutes. Mark a question must-have only if a wrong answer ends it.</p>
+        <ol data-questions style="margin:0;padding-left:20px;color:var(--muted);display:grid;gap:8px"></ol>
+      </div>
+      <div class="way">
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-rank"/></svg>
+        <h3>What makes an A applicant</h3>
+        <p data-rubric></p>
+        <p style="font-size:14px">Write this down before anyone applies, so everyone is judged against the same bar.</p>
+      </div>
+    </div>
+    <div class="cta-strip" data-reveal>
+      <div>
+        <h3>Recruited does this for every role, from one conversation.</h3>
+        <p>Tell Claude who you need, and Recruited writes the job, a listing for every board and the screening form, then ranks everyone who applies and shows how each answer reached the form.</p>
+      </div>
+      <div class="hero-ctas">
+        <a class="btn btn-primary" href="/#how">See how it works <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-right"/></svg></a>
+        <a class="btn btn-ghost" href="https://github.com/shifulaboratories/Recruited" rel="noopener"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><use href="#i-gh"/></svg> Open source</a>
+        <a class="btn btn-ghost" href="mailto:william@bywilliaml.com?subject=Recruited">Talk to us</a>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<!-- @foot -->
+<script src="/motion.js" defer></script>
+<script src="/pages.js" defer></script>
+<script src="/free/recruited-lib.js" defer></script>
+<script src="/free/tools.js" defer></script>
+</body>
+</html>

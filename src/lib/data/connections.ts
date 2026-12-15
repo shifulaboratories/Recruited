@@ -18,6 +18,21 @@ export async function listConnections(userId: string) {
   return db.connection.findMany({ where: { userId }, orderBy: { createdAt: "asc" } });
 }
 
+/** The connections a client made by signing in (OAuth), newest first, for Settings to list and remove. */
+export async function listSignedInConnections(userId: string) {
+  return db.connection.findMany({
+    where: { userId, clientId: { not: null } },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, name: true, createdAt: true, lastUsedAt: true, refreshExpiresAt: true },
+  });
+}
+
+/** Remove one of this person's connections. Its client is signed out at once and must connect again. */
+export async function deleteConnection(userId: string, connectionId: string) {
+  const done = await db.connection.deleteMany({ where: { id: connectionId, userId } });
+  if (!done.count) notFound("connection");
+}
+
 function newToken() {
   const token = secret("rct");
   return { token, data: { tokenHash: hashToken(token), hint: token.slice(-4) } };
@@ -35,22 +50,28 @@ export async function createConnection(userId: string, name = "Claude") {
  * set only when it was made just now; otherwise the URL can't be shown again.
  */
 export async function primaryConnection(userId: string): Promise<{ id: string; hint: string; lastUsedAt: Date | null; token?: string }> {
-  return (await db.connection.findFirst({ where: { userId }, orderBy: { createdAt: "asc" } })) ?? createConnection(userId);
+  return (await db.connection.findFirst({ where: { userId, clientId: null }, orderBy: { createdAt: "asc" } })) ?? createConnection(userId);
 }
 
 /** Replace a connection's URL and return the new token, once. The old one stops working at once. */
 export async function rotateConnection(userId: string, connectionId: string) {
-  const c = await db.connection.findFirst({ where: { id: connectionId, userId } });
+  // Only a URL can be remade; a signed-in connection is removed and made again by connecting.
+  const c = await db.connection.findFirst({ where: { id: connectionId, userId, clientId: null } });
   if (!c) notFound("connection");
   const { token, data } = newToken();
   const updated = await db.connection.update({ where: { id: c.id }, data });
   return { ...updated, token };
 }
 
-/** Resolve a connection token to its user. Instance-level: the token is the credential. */
-export async function userByConnectionToken(token: string) {
+/**
+ * Resolve a connection token to its user. Instance-level: the token is the
+ * credential. A signed-in (OAuth) access token works only until it expires and
+ * only as a bearer header, never in a URL path, so `inPath` refuses one.
+ */
+export async function userByConnectionToken(token: string, opts: { inPath?: boolean } = {}) {
   const c = await db.connection.findUnique({ where: { tokenHash: hashToken(token) }, include: { user: true } });
   if (!c) return null;
+  if (c.clientId && (opts.inPath || !c.expiresAt || c.expiresAt.getTime() < Date.now())) return null;
   db.connection.update({ where: { id: c.id }, data: { lastUsedAt: new Date() } }).catch(() => {});
   return { user: c.user, connection: c };
 }
