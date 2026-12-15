@@ -1,4 +1,4 @@
-import { Lockup } from "@/components/brand";
+import { PoweredBy } from "@/components/brand";
 
 export const metadata = {
   title: "What this form records",
@@ -79,9 +79,7 @@ export default function HowFormsWork() {
         </p>
       </section>
 
-      <footer className="text-xs text-rt-faint flex items-center justify-center gap-2 pt-4">
-        <span>Hiring with</span> <Lockup size={12} />
-      </footer>
+      <PoweredBy from="how-forms-work" className="pt-4" />
     </main>
   );
 }

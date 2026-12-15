@@ -1,0 +1,25 @@
+name: An idea
+description: Something Recruited should do, or do differently.
+labels: [idea]
+body:
+  - type: markdown
+    attributes:
+      value: Ideas that start from a real hire are the easiest to act on. Bigger questions fit better in Discussions.
+  - type: textarea
+    id: hire
+    attributes:
+      label: The hire you were making
+      description: The role, the team, and the moment this came up.
+    validations:
+      required: true
+  - type: textarea
+    id: want
+    attributes:
+      label: What you wanted to happen
+      description: In your words. What you'd say to Claude, or what you'd click.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What you do today instead

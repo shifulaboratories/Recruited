@@ -11,3 +11,5 @@ mkdir -p _site/media/app
 cp .github/readme/*.webp _site/media/app/
 # The manual, rendered from docs/ into _site/docs/, and the privacy policy at /privacy/.
 node tools/build-docs.mjs
+# The shared head, icons, nav and footer, and the analytics beacon.
+node tools/site-includes.mjs _site

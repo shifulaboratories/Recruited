@@ -7,6 +7,9 @@ says so.
 
 ## Unreleased
 
+- The "Hiring with recruited.tools" line at the foot of apply, careers and every other
+  public page is now a link to recruited.tools. It carries the kind of page it came
+  from, never a slug, token or anything about the applicant.
 - Sign in without a password: an emailed one-time link, once the owner's mailbox is
   connected, and Continue with Google, once the instance's owner adds a Google OAuth
   client under Settings, Advanced (`set_google_sign_in`). Both sign in existing

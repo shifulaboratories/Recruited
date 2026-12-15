@@ -1155,6 +1155,29 @@ screens come from .github/readme/*.webp, copied in by tools/build-site.sh so the
 Copy stays inside what the app does: it writes listings you paste (it doesn't post to boards),
 drafts messages you send, and the funnel numbers are labelled illustrative.
 
+## 2026-12-14 — No self-serve tier: open source or enterprise, and the site says so
+
+William, 14 Dec: no free tier, no paid self-serve plan, no booking link, no design partners.
+There are two ways in: run the open-source copy yourself, or email william@bywilliaml.com
+and our team sets it up, builds it around the team's process and runs it (three packages:
+set up for you, built around your process, private deployment; no public prices, "quoted
+on a call", a written quote before work starts). Every "Start free" idea from the 14 Dec list
+became "Open source on GitHub" or "Talk to us". The site now has /enterprise/ (packages, an
+open source vs. run-by-us table, an intake form that only composes an email in the visitor's
+own mail app, so the static site keeps no data), /security/ (facts the code backs, plus a
+plain "no SOC 2 or ISO 27001 today"), and /free/ with two tools.
+
+The free tools run the app's own rules in the browser: tools/gen-site-lib.mjs strips the
+types from src/lib/markdown.ts, boards.ts and starters.ts into site/free/recruited-lib.js,
+committed because the Pages workflow installs nothing; `npm run check` fails when it's
+stale. The site's nav, footer, icons and head are one copy each in site/_partials/, filled
+in by tools/site-includes.mjs at publish time (plain Node, no dependencies), which also adds
+the Cloudflare Web Analytics beacon when site/analytics.json has a token. Pages now use
+root-absolute paths (/styles.css), so preview _site/ from its root, not site/.
+
+The public pages' "Hiring with" line is a link (PoweredBy in components/brand.tsx) with
+?from=<page kind> only. No per-workspace referral code: with no self-serve sign-up there's
+nothing to credit.
 ## 2026-12-15 — One-click Connect Claude: the instance is its own OAuth server
 
 Claude's connector flow wants OAuth: a `401` on the MCP address pointing at protected

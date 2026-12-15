@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { publicApplicantStatus, publicSurvey } from "@/lib/data/public";
 import { SURVEY, SURVEY_INTRO } from "@/lib/demographics";
 import { STATUS_COPY, type PublicStatus } from "@/lib/applicant-status";
-import { Lockup } from "@/components/brand";
+import { PoweredBy } from "@/components/brand";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Your application", robots: { index: false } };
@@ -129,9 +129,7 @@ export default async function StatusPage({ params, searchParams }: { params: Pro
       )}
 
       <p className="text-xs text-rt-faint text-center">This page is only for you. Anyone with its address can see it, so keep the link to yourself.</p>
-      <footer className="text-xs text-rt-faint flex items-center justify-center gap-2">
-        <span>Hiring with</span> <Lockup size={12} />
-      </footer>
+      <PoweredBy from="status" />
     </main>
   );
 }

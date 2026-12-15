@@ -25,3 +25,24 @@ export function Lockup({ size = 15 }: { size?: number }) {
     </span>
   );
 }
+
+/**
+ * The line at the foot of every public page: "Hiring with recruited.tools",
+ * linking to the landing page. `from` names the page kind (apply, careers…),
+ * never a slug or token, so the link carries nothing about the applicant or
+ * the workspace. The site reads it to count which pages bring people in.
+ */
+export function PoweredBy({ from, label = "Hiring with", className = "" }: { from: string; label?: string; className?: string }) {
+  return (
+    <footer className={`text-xs text-rt-faint flex items-center justify-center gap-2 ${className}`.trim()}>
+      <a
+        href={`https://recruited.tools/?from=${encodeURIComponent(from)}`}
+        target="_blank"
+        rel="noopener"
+        className="inline-flex items-center gap-2 hover:text-rt-muted transition-colors"
+      >
+        <span>{label}</span> <Lockup size={12} />
+      </a>
+    </footer>
+  );
+}
