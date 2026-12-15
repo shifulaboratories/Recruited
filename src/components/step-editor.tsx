@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { setJobStepsAction, type ActionState } from "@/server/actions";
 import { DEFAULT_STEP_LABEL, MAX_LABEL, MAX_STEPS, STAGE_ORDER, type Step } from "@/lib/steps";
 import { STAGE_LABEL } from "@/components/provenance";
+import { Said } from "@/components/forms";
 
 type Row = { key: string; id?: string; label: string; stage: string };
 
@@ -85,8 +86,7 @@ export function StepEditor({ jobId, steps, custom }: { jobId: string; steps: Ste
             Go back to the usual six
           </button>
         )}
-        {state?.error && <span className="text-[12.5px] text-rt-destructive">{state.error}</span>}
-        {state?.ok && !pending && <span className="text-[12.5px] text-rt-muted">{state.ok}</span>}
+        <Said error={state?.error} ok={pending ? null : state?.ok} className="text-[12.5px]" />
       </div>
     </div>
   );

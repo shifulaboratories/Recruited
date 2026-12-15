@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { deleteViewAction, saveViewAction, type ActionState } from "@/server/actions";
 import { STAGE_LABEL } from "@/components/provenance";
 import type { Filters } from "@/lib/data/views";
+import { Said } from "@/components/forms";
 
 const LAST = "rt-applicants-last";
 const STAGES = ["NEW", "SCREEN", "INTERVIEW", "OFFER", "HIRED", "REJECTED"];
@@ -159,7 +160,7 @@ export function SavedViews({ views, query }: { views: { id: string; name: string
           </button>
         </form>
       )}
-      {state?.error && <span className="text-rt-destructive">{state.error}</span>}
+      <Said error={state?.error} />
     </div>
   );
 }

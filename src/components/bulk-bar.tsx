@@ -14,6 +14,7 @@ import {
   type BulkDraftState,
 } from "@/server/actions";
 import { useUndo } from "@/components/undo";
+import { Said } from "@/components/forms";
 import { BULK_KINDS, BULK_LIMIT, KIND_LABEL } from "@/lib/messages";
 import { STAGE_LABEL } from "@/components/provenance";
 
@@ -213,7 +214,7 @@ export function BulkBar({ canMessage, canSend, templates = [], canArchive = fals
           >
             Save {count} draft{count === 1 ? "" : "s"}
           </button>
-          {drafts?.error && <p className="text-[12.5px] text-rt-destructive">{drafts.error}</p>}
+          <Said error={drafts?.error} className="block text-[12.5px]" />
         </div>
       )}
       {drafts?.drafted && (
@@ -236,7 +237,7 @@ export function BulkBar({ canMessage, canSend, templates = [], canArchive = fals
             <button type="button" className="btn btn-quiet text-xs" onClick={() => (setDrafts(undefined), setSent(undefined))}>
               Done
             </button>
-            {sent?.error && <span className="text-rt-destructive">{sent.error}</span>}
+            <Said error={sent?.error} />
             {sent?.ok && <span className="text-rt-muted">{sent.ok}</span>}
           </div>
           {!canSend && <p className="text-[11.5px] text-rt-faint">Connect a mailbox in Settings to send them from here, or open each in your email from the applicant&apos;s page.</p>}

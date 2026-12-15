@@ -28,15 +28,16 @@ export function Collapsible({ id, title, aside, children }: { id: string; title:
         } catch {}
       }}
     >
-      <summary className="flex flex-wrap items-baseline gap-x-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+      <summary className="flex flex-wrap items-baseline gap-x-3 cursor-pointer w-fit list-none [&::-webkit-details-marker]:hidden">
         <span className="inline-flex items-center gap-1.5">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true" className="text-rt-faint transition-transform group-open/fold:rotate-90">
             <path d="m9 18 6-6-6-6" />
           </svg>
           {title}
         </span>
-        {aside}
       </summary>
+      {/* Beside the summary, not in it: a link inside the toggle would be a control inside a control. */}
+      {aside && <div className="-mt-2">{aside}</div>}
       {children}
     </details>
   );

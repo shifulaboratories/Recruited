@@ -153,3 +153,7 @@ For US roles you can offer applicants a short demographics survey (the EEO categ
 
 Answers are kept apart from the application. No screen, list or tool shows what one applicant answered, and they're left out of workspace backups. The owner sees only counts: `demographics_report` gives, for each answer, how many people answered, how many reached an interview and how many were hired, and any group smaller than five shows as "fewer than 5". An applicant who asks for their data gets their own answers back, and deleting their data deletes their answers too.
 
+
+## Accessibility
+
+The app and every page applicants see aim for WCAG 2.2 AA, in light and in dark. Everything works from the keyboard: Tab shows a ring on whatever has focus, the first Tab on an app screen offers Skip to content, a board card moves with its Move to… menu instead of a drag, and Help and the tour keep focus inside them until you close them. Fields on the apply page are named for screen readers, a failed send says what's wrong and moves to the first field that needs fixing, and saves and errors anywhere in the app are announced. Pages fit a 320px-wide screen without scrolling sideways, and if your system asks for reduced motion, nothing animates. The browser tests check all of this on every screen before a release, so if you find a gap, it's a bug: open an issue.
