@@ -1265,7 +1265,7 @@ Ten items from the 14 December list, built as one change. The calls worth rememb
   of the workspace backup (Texting is skipped in COVERAGE, like the mailbox password). WhatsApp's
   24-hour rule (error 63016) is explained on the draft rather than worked around with templates.
 - **No-shows are folded into schedule_interview** (status NO_SHOW plus offer_times) rather than
-  a new tool, which keeps the count at 67.
+  a sixth new tool.
 - **The pay-range list is a reminder, not legal advice,** checked December 2026. State codes match
   case-sensitively so "Acme Co." and "Hi there" don't read as Colorado and Hawaii.
 
