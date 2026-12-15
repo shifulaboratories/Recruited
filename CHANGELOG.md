@@ -13,7 +13,19 @@ says so.
   blank; pay can't be negative and its currency is a three-letter code; offering an
   interview a bad time no longer leaves an empty round behind; a role started from a
   starter with pay says the pay instead of "to be set"; `import_applicants` names each
-  skipped row by its real line in the file; and the job page's buttons wrap on a phone.
+  skipped row by its real line in the file; the job page's buttons wrap on a phone; a
+  withdrawn applicant's screening links close; `close_out_job` drafts no rejection for
+  someone who withdrew; and an offer's currency must be a three-letter code and its
+  respond-by date still ahead when it's extended.
+- Recruited on a phone. Jobs, Applicants and Settings move to a bar along the bottom,
+  every control is at least 40 pixels tall on a touch screen, and fields use 16-pixel
+  text so an iPhone doesn't zoom in when you tap one. A job's buttons wrap instead of
+  pushing the page sideways, an applicant's story stacks instead of being cut off, Find
+  opens at the top with a Cancel button, and Help opens as a sheet. A strip says when
+  you're offline; installed, a screen that can't load shows an offline page instead of
+  the browser's own. The Chrome extension follows the browser's light or dark setting,
+  opens with Alt+Shift+R, adds with Ctrl+Enter, offers every email on the page without
+  picking one, and can't add anyone until the roles have loaded.
 - Claude's tools are harder to call wrong. A misnamed argument (applicationId for
   application_id) is read or answered with the name it meant, a value in the wrong case
   is accepted, and a value a tool doesn't take is answered with the ones it does. Before,

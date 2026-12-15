@@ -3,7 +3,7 @@ import { requireSeat } from "@/lib/auth";
 import { logout } from "@/server/actions";
 import { navCounts } from "@/lib/data/jobs";
 import { Lockup } from "@/components/brand";
-import { Nav } from "@/components/nav";
+import { Nav, TabBar } from "@/components/nav";
 import { Icon } from "@/components/ui";
 import { NavPending } from "@/components/nav-pending";
 import { WORKFLOWS, workflowLink } from "@/lib/workflows";
@@ -13,6 +13,7 @@ import { seesEverything } from "@/lib/team";
 import { Suspense } from "react";
 import { Help, Tour } from "@/components/help";
 import { Spotlight } from "@/components/spotlight";
+import { Offline } from "@/components/offline";
 import { SETTINGS_TABS, visibleSettingsTabs } from "@/lib/settings-tabs";
 
 const PLACE_LABEL: Record<string, string> = { "/jobs": "Jobs", "/applications": "Applicants", "/interviews": "Your interviews", "/settings": "Settings" };
@@ -30,12 +31,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const settingsTabs = visibleSettingsTabs(seat.role, seat.role === "OWNER" && user.role === "OWNER");
   return (
     <div className="min-h-screen md:grid md:grid-cols-[232px_1fr]">
-      <aside className="sticky top-0 z-20 md:h-screen flex md:flex-col items-center md:items-stretch gap-3 md:gap-6 px-4 py-3 md:p-4 md:pt-5 bg-[color-mix(in_oklch,var(--rt-canvas)_85%,transparent)] backdrop-blur md:backdrop-blur-none border-b md:border-b-0 border-rt-border">
+      <aside className="relative md:sticky top-0 z-20 md:h-screen flex md:flex-col items-center md:items-stretch gap-3 md:gap-6 px-4 py-3 md:p-4 md:pt-5 bg-[color-mix(in_oklch,var(--rt-canvas)_85%,transparent)] backdrop-blur md:backdrop-blur-none border-b md:border-b-0 border-rt-border">
         <Link href={panel ? "/interviews" : "/jobs"} className="px-1.5">
           <Lockup />
         </Link>
         <QuickSwitcherButton />
-        <Nav counts={{ "/jobs": open, "/applications": applicants }} only={only} />
+        <div className="hidden md:block">
+          <Nav counts={{ "/jobs": open, "/applications": applicants }} only={only} />
+        </div>
         <div className="hidden md:block mt-auto space-y-4">
           {!panel && (
           <div className="card spot p-3.5 text-[12.5px] space-y-1.5" data-tour="claude">
@@ -63,11 +66,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </button>
           </form>
         </div>
-        <form action={logout} className="ml-auto md:hidden flex items-center gap-3">
+        <form action={logout} className="ml-auto md:hidden flex items-center gap-1 -mr-2">
           <QuickSwitcherIcon />
           <ThemeToggle />
-          <button className="text-rt-faint hover:text-rt-foreground" title="Sign out" aria-label="Sign out">
-            <Icon name="out" size={15} />
+          <button className="tap text-rt-faint hover:text-rt-foreground" title="Sign out" aria-label="Sign out">
+            <Icon name="out" size={17} />
           </button>
         </form>
       </aside>
@@ -77,7 +80,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         settings={settingsTabs.map((key) => ({ key, label: SETTINGS_LABEL[key] }))}
         canCreate={seesEverything(seat.role)}
       />
-      <main className="min-w-0 p-4 sm:p-6 md:p-10 md:pl-6">
+      <TabBar only={only} />
+      <main className="min-w-0 p-4 pb-[calc(var(--rt-tabbar)+24px)] sm:p-6 sm:pb-[calc(var(--rt-tabbar)+24px)] md:p-10 md:pl-6">
         <div className="mx-auto max-w-[1180px]">
           <NavPending>{children}</NavPending>
         </div>
@@ -87,6 +91,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Tour />
       </Suspense>
       <Spotlight />
+      <Offline />
     </div>
   );
 }

@@ -7,6 +7,7 @@ const $ = (id) => document.getElementById(id);
 const show = (id) => {
   for (const s of ["connect", "capture", "done"]) $(s).hidden = s !== id;
   $("forget").hidden = id === "connect";
+  $("where").hidden = id === "connect";
 };
 const error = (text) => {
   $("error").textContent = text || "";
@@ -72,7 +73,10 @@ const looksLikeName = (s) => s && s.length <= 60 && s.split(/\s+/).length <= 5 &
 async function capture(link) {
   show("capture");
   error("");
-  $("job").innerHTML = "<option>Loading roles…</option>";
+  // Nothing can be added until the roles have loaded and one is picked.
+  $("job").innerHTML = "<option value=''>Loading roles…</option>";
+  $("job").disabled = true;
+  $("add").disabled = true;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   let page = { title: tab?.title ?? "", url: tab?.url ?? "", host: "", selection: "", emails: [], phones: [], h1: "" };
   try {
@@ -83,7 +87,9 @@ async function capture(link) {
   }
   $("name").value = looksLikeName(page.h1) ? page.h1 : "";
   $("email").value = page.emails.length === 1 ? page.emails[0] : "";
-  if (page.emails.length > 1) $("email").placeholder = `Several on the page, e.g. ${page.emails.slice(0, 2).join(", ")}`;
+  // Several on the page: offered as suggestions in the box, never picked for you.
+  $("emails").replaceChildren(...page.emails.slice(0, 8).map((e) => new Option(e)));
+  if (page.emails.length > 1) $("email").placeholder = `${page.emails.length} on the page: pick one or type it`;
   $("phone").value = page.phones[0] ?? "";
   $("url").value = /^https?:/.test(page.url) ? page.url : "";
   $("source").value = page.host ? sourceFor(page.host) : "";
@@ -101,7 +107,10 @@ async function capture(link) {
       return;
     }
     for (const j of jobs) $("job").append(new Option(j.title, j.id, false, j.id === lastJob));
+    $("job").disabled = false;
     $("add").disabled = false;
+    // The first box worth typing in: the name if the page didn't give one, then the email.
+    ($("name").value ? ($("email").value ? $("add") : $("email")) : $("name")).focus();
   } catch (e) {
     error(e.message);
   }
@@ -111,6 +120,7 @@ async function main() {
   const { link } = await chrome.storage.local.get("link");
   const parsed = link ? parseLink(link) : null;
   if (!parsed) return show("connect");
+  $("where").textContent = new URL(parsed.origin).host;
   capture(parsed);
 
   $("add-form").onsubmit = async (ev) => {
@@ -155,5 +165,13 @@ $("forget").onclick = async () => {
   show("connect");
 };
 $("again").onclick = () => main();
+// Ctrl+Enter (Cmd+Enter on a Mac) adds from any box, the note included.
+if (/Mac/.test(navigator.platform)) $("mod").textContent = "⌘";
+$("add-form").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !$("add").disabled) {
+    e.preventDefault();
+    $("add-form").requestSubmit();
+  }
+});
 
 main();

@@ -14,5 +14,9 @@ image. To install it before it's in the Chrome Web Store: download this folder (
 `recruited-extension.zip` from a release), open `chrome://extensions`, turn on
 Developer mode, press **Load unpacked** and pick the folder.
 
+Open it with the toolbar button or Alt+Shift+R (change the key at
+`chrome://extensions/shortcuts`). Ctrl+Enter, or Cmd+Enter on a Mac, adds from any
+box. It follows the browser's light or dark setting.
+
 Permissions: `activeTab` and `scripting` read the tab you opened it on, only when
 you open it; `storage` keeps the link. It asks for no access to any site.

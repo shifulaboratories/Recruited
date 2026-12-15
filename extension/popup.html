@@ -8,7 +8,7 @@
   <body>
     <header>
       <img src="icons/32.png" alt="" width="20" height="20" />
-      <span>Recruited</span>
+      <span>Recruited <small id="where" hidden></small></span>
       <button id="forget" class="link" hidden>Disconnect</button>
     </header>
 
@@ -24,14 +24,15 @@
 
     <section id="capture" hidden>
       <form id="add-form">
-        <label>Role<select id="job" required></select></label>
+        <label>Role<select id="job" required disabled></select></label>
         <label>Name<input id="name" required autocomplete="off" /></label>
-        <label>Email<input id="email" type="email" required autocomplete="off" placeholder="Needed: it's how the same person is recognised" /></label>
+        <label>Email<input id="email" type="email" required autocomplete="off" list="emails" placeholder="Needed: it's how the same person is recognised" /><datalist id="emails"></datalist></label>
         <label>Phone<input id="phone" autocomplete="off" /></label>
         <label>Link<input id="url" type="url" autocomplete="off" /></label>
         <label>Where they came from<input id="source" autocomplete="off" /></label>
         <label>Note<textarea id="note" rows="3" placeholder="Select text on the page before opening this, and it lands here"></textarea></label>
-        <button class="primary" type="submit" id="add">Add to the role</button>
+        <button class="primary" type="submit" id="add" disabled>Add to the role</button>
+        <p class="hint"><kbd id="mod">Ctrl</kbd> <kbd>Enter</kbd> adds from any box.</p>
       </form>
       <p class="muted">Only what you see in these boxes is sent. Check the email: nothing here is guessed.</p>
     </section>

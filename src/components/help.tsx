@@ -125,9 +125,9 @@ export function Help() {
   }, [open]);
   if (!page) return null;
   return (
-    <div className="fixed right-4 bottom-4 z-40 no-print">
+    <div className="fixed right-4 bottom-[calc(var(--rt-tabbar)+16px)] z-40 no-print">
       {open && (
-        <div role="dialog" aria-labelledby="help-title" className="card rise absolute right-0 bottom-12 w-[min(340px,calc(100vw-32px))] p-4 space-y-3" style={{ boxShadow: "var(--rt-shadow-raised)" }}>
+        <div role="dialog" aria-labelledby="help-title" className="card rise fixed inset-x-3 bottom-[calc(var(--rt-tabbar)+72px)] max-h-[70vh] overflow-y-auto sm:absolute sm:inset-x-auto sm:right-0 sm:bottom-12 sm:w-[340px] sm:max-h-none p-4 space-y-3" style={{ boxShadow: "var(--rt-shadow-raised)" }}>
           <div className="space-y-1">
             <p className="eyebrow">This screen</p>
             <h2 id="help-title" className="h-section">{page.title}</h2>
@@ -181,6 +181,11 @@ export function Help() {
 }
 
 /** The tour: one stop at a time, a ring around the real element and a card beside it. */
+/** The stop's element that is on screen: a phone has its own copy of the navigation, in the bottom bar. */
+function shownTarget(at: string) {
+  return [...document.querySelectorAll(`[data-tour="${at}"]`)].find((el) => el.getClientRects().length > 0) ?? null;
+}
+
 export function Tour() {
   const params = useSearchParams();
   const router = useRouter();
@@ -197,12 +202,12 @@ export function Tour() {
   }, [router]);
 
   useEffect(() => {
-    if (on) setStops(TOUR.filter((s) => { const el = document.querySelector(`[data-tour="${s.at}"]`); return el && el.getClientRects().length > 0; }));
+    if (on) setStops(TOUR.filter((s) => !!shownTarget(s.at)));
   }, [on]);
 
   useLayoutEffect(() => {
     if (!on || !stops[i]) return;
-    const el = document.querySelector(`[data-tour="${stops[i].at}"]`);
+    const el = shownTarget(stops[i].at);
     if (!el) return;
     el.scrollIntoView({ block: "center", behavior: "smooth" });
     const measure = () => setBox(el.getBoundingClientRect());
