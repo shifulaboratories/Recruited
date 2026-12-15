@@ -16,7 +16,7 @@ Set the questions on a job's apply page, which every listing of the job shares. 
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `job_id` | string | yes | The job's id. |
+| `job_id` | string | yes | The job's id, from list_jobs. |
 | `questions` | array of object | yes | The questions, in order. Name and email are asked on every application form already; don't add them. Each: &#123; id: lowercase_with_underscores, label, type, required?, help?, options? (choice types), knockout?, maxWords? &#125;. knockout marks a must-have: &#123; accept: [answers that pass] &#125; for yes_no and single_choice, &#123; min, max &#125; for number. Missing a knockout marks the applicant as not meeting the must-haves; it never rejects them automatically. short_text and long_text answers are recorded for provenance (typed, pasted, likely AI), so ask open questions in those types. file takes one attachment up to 10 MB; accept is image, pdf or image_or_pdf (default). Use it for a work-setup photo, a speed-test or typing-test screenshot, a portfolio PDF; say in help exactly what the picture should show. task is a work sample: brief (markdown, the scenario and what to hand in, with every fact they need) and minutes (how long it should take, shown to them); the answer is written and recorded like long_text. video is a short answer on camera, recorded in the browser (or a file they attach), up to maxSeconds (15 to 300, default 90). Use it for a hello or a spoken-English check, and make it optional unless speaking is the job. points gives answers to yes_no, choice and number questions a score toward a starting rank: [&#123; answer, points &#125;] per option for yes_no and choice (multi_choice adds up), [&#123; min, max, points &#125;] bands for number. Only from the person's rubric; ask what each answer is worth rather than invent it. Points are a starting order, never a verdict. |
 | `questions[].id` | string | yes |  |
 | `questions[].label` | string | yes |  |
@@ -47,7 +47,7 @@ One form's questions, kind and name, and dropOff: how far people got through it 
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `form_id` | string | yes | The form's id. |
+| `form_id` | string | yes | The form's id, from get_job's forms. |
 
 ### `question_bank`
 
@@ -69,7 +69,7 @@ Replace a form's questions, and optionally its name. REPLACES every question: re
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `form_id` | string | yes | The form's id. |
+| `form_id` | string | yes | The form's id, from get_job's forms. |
 | `name` | string |  | New name. |
 | `questions` | array of object | yes | The questions, in order. Name and email are asked on every application form already; don't add them. Each: &#123; id: lowercase_with_underscores, label, type, required?, help?, options? (choice types), knockout?, maxWords? &#125;. knockout marks a must-have: &#123; accept: [answers that pass] &#125; for yes_no and single_choice, &#123; min, max &#125; for number. Missing a knockout marks the applicant as not meeting the must-haves; it never rejects them automatically. short_text and long_text answers are recorded for provenance (typed, pasted, likely AI), so ask open questions in those types. file takes one attachment up to 10 MB; accept is image, pdf or image_or_pdf (default). Use it for a work-setup photo, a speed-test or typing-test screenshot, a portfolio PDF; say in help exactly what the picture should show. task is a work sample: brief (markdown, the scenario and what to hand in, with every fact they need) and minutes (how long it should take, shown to them); the answer is written and recorded like long_text. video is a short answer on camera, recorded in the browser (or a file they attach), up to maxSeconds (15 to 300, default 90). Use it for a hello or a spoken-English check, and make it optional unless speaking is the job. points gives answers to yes_no, choice and number questions a score toward a starting rank: [&#123; answer, points &#125;] per option for yes_no and choice (multi_choice adds up), [&#123; min, max, points &#125;] bands for number. Only from the person's rubric; ask what each answer is worth rather than invent it. Points are a starting order, never a verdict. |
 | `questions[].id` | string | yes |  |
@@ -101,7 +101,7 @@ A second form for applicants you've shortlisted: work samples, scenario question
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `job_id` | string | yes | The job's id. |
+| `job_id` | string | yes | The job's id, from list_jobs. |
 | `name` | string |  | What the applicant sees as the form's title. |
 | `questions` | array of object | yes | The questions, in order. Name and email are asked on every application form already; don't add them. Each: &#123; id: lowercase_with_underscores, label, type, required?, help?, options? (choice types), knockout?, maxWords? &#125;. knockout marks a must-have: &#123; accept: [answers that pass] &#125; for yes_no and single_choice, &#123; min, max &#125; for number. Missing a knockout marks the applicant as not meeting the must-haves; it never rejects them automatically. short_text and long_text answers are recorded for provenance (typed, pasted, likely AI), so ask open questions in those types. file takes one attachment up to 10 MB; accept is image, pdf or image_or_pdf (default). Use it for a work-setup photo, a speed-test or typing-test screenshot, a portfolio PDF; say in help exactly what the picture should show. task is a work sample: brief (markdown, the scenario and what to hand in, with every fact they need) and minutes (how long it should take, shown to them); the answer is written and recorded like long_text. video is a short answer on camera, recorded in the browser (or a file they attach), up to maxSeconds (15 to 300, default 90). Use it for a hello or a spoken-English check, and make it optional unless speaking is the job. points gives answers to yes_no, choice and number questions a score toward a starting rank: [&#123; answer, points &#125;] per option for yes_no and choice (multi_choice adds up), [&#123; min, max, points &#125;] bands for number. Only from the person's rubric; ask what each answer is worth rather than invent it. Points are a starting order, never a verdict. |
 | `questions[].id` | string | yes |  |
@@ -133,6 +133,6 @@ The personal link one applicant uses to fill in a screening form. It identifies 
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `application_id` | string | yes | The application's id. |
-| `form_id` | string | yes | A SCREENING form of the same job. |
+| `application_id` | string | yes | The application's id, from list_applications. |
+| `form_id` | string | yes | A SCREENING form of the same job, from get_job's forms or create_screening_form. |
 | `move_to_screen` | boolean |  | Also move the application to SCREEN. |

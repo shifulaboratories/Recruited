@@ -7,6 +7,20 @@ says so.
 
 ## Unreleased
 
+- Claude's tools are harder to call wrong. A misnamed argument (applicationId for
+  application_id) is read or answered with the name it meant, a value in the wrong case
+  is accepted, and a value a tool doesn't take is answered with the ones it does. Before,
+  those showed as "failed on the server" and counted toward the Health tab's errors and
+  the error alert email.
+- `close_out_job`, `merge_applicants` and `import_workspace` now preview unless told
+  `dry_run: false`, like `draft_messages` and `delete_applicant_data` already did, and
+  `delete_workspace` deletes nothing without `confirm`. `close_out_job` takes `{sender}`
+  like the other message tools and refuses a placeholder it can't fill, which used to
+  reach applicants as braces.
+- More answers link to their screen: the Applicants list with the same filters, each
+  interview's applicant, and the Settings tab a setting lives on. `list_jobs` gives each
+  listing's id.
+
 - Sleep when idle: an owner setting (Settings, Health, or `update_company`) that pauses
   the background jobs after four quiet minutes, so a host that stops idle apps, such as
   Railway's Serverless, can stop this one. Off by default. See the hosting guide.
