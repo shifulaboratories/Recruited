@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { hashToken, secret } from "@/lib/ids";
+import { isLocalName, publicRequest } from "@/lib/public-net";
 
 /**
  * OAuth for the MCP server, so Claude connects with one click: the person
@@ -120,14 +121,15 @@ async function metadataDocument(url: string): Promise<OAuthClientInfo> {
   } catch {
     throw new OAuthError("invalid_client", "That client_id isn't a valid address.", 401);
   }
-  if (u.protocol !== "https:" || u.hash || u.username || LOOPBACK.has(u.hostname) || /^[\d.]+$/.test(u.hostname) || u.hostname.includes(":") || !u.hostname.includes("."))
+  if (u.protocol !== "https:" || u.hash || u.username || u.password || LOOPBACK.has(u.hostname) || /^[\d.]+$/.test(u.hostname) || u.hostname.includes(":") || !u.hostname.includes(".") || isLocalName(u.hostname))
     throw new OAuthError("invalid_client", "A client_id URL must be https on a named public host.", 401);
   let doc: Record<string, unknown>;
   try {
-    const r = await fetch(u, { headers: { accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(5000) });
-    const text = await r.text();
-    if (!r.ok || text.length > 32_000) throw new Error(String(r.status));
-    doc = JSON.parse(text);
+    // Anyone can name a client_id without signing in, so the fetch goes only to a public
+    // address, checked as the connection opens, and follows no redirect.
+    const r = await publicRequest(url, { headers: { accept: "application/json" }, timeoutMs: 5000, maxBytes: 32_000 });
+    if (r.status !== 200) throw new Error(String(r.status));
+    doc = JSON.parse(r.text);
   } catch {
     throw new OAuthError("invalid_client", "Couldn't read the client's metadata document.", 401);
   }

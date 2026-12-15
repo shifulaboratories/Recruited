@@ -1,4 +1,4 @@
-import { currentUser } from "@/lib/auth";
+import { currentFileUser } from "@/lib/auth";
 import { UserError } from "@/lib/data/errors";
 import { requireFull, seatFor } from "@/lib/data/team";
 import { toolCallsCsv } from "@/lib/data/activity";
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 /** Recent from Claude as a CSV: every change a connected assistant made that the workspace still keeps. Owners and recruiters. */
 export async function GET() {
-  const user = await currentUser();
+  const user = await currentFileUser();
   if (!user) return new Response("Sign in to download this.", { status: 401 });
   try {
     const seat = await seatFor(user);
