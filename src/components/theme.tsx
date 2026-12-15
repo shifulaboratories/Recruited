@@ -49,7 +49,7 @@ export function ThemeToggle() {
   }, []);
   const next = now === "dark" ? "light" : "dark";
   return (
-    <button type="button" className="text-rt-faint hover:text-rt-foreground" onClick={() => setTheme(next)} title={`Switch to ${next}`} aria-label={`Switch to the ${next} theme`}>
+    <button type="button" className="tap text-rt-faint hover:text-rt-foreground" onClick={() => setTheme(next)} title={`Switch to ${next}`} aria-label={`Switch to the ${next} theme`}>
       <Icon name={now === "dark" ? "sun" : "moon"} size={14} />
     </button>
   );

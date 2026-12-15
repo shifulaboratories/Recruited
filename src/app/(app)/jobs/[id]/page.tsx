@@ -79,7 +79,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
           sub={[job.evergreen ? "Always hiring" : "", job.team, job.location, job.workplace, formatPay(job)].filter(Boolean).join(" · ") || undefined}
           actions={
             !full ? undefined : (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <form action={duplicateJobAction.bind(null, job.id)}>
                   <button className="btn btn-quiet" title="A new draft role with this one's description, rubric, stages, form and listings. Nobody who applied comes with it.">
                     Duplicate
