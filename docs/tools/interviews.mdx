@@ -1,6 +1,6 @@
 ---
 title: "Interviews, references and offers"
-description: "7 tools. Rounds with times and who the applicant meets, a scorecard per interviewer, the follow-up questions worth asking, references on a link, and offers kept as versions.."
+description: "9 tools. Rounds with times and who the applicant meets, a scorecard per interviewer, the follow-up questions worth asking, references on a link, and offers kept as versions.."
 icon: "calendar"
 ---
 
@@ -12,7 +12,7 @@ Rounds with times and who the applicant meets, a scorecard per interviewer, the 
 
 **Schedule or update an interview.** Saves. The owner, recruiters and hiring managers can call it.
 
-Record an interview with an applicant: the screening call, the work sample review, the final. With application_id it adds the next round; with interview_id it changes only the fields you send, including status (DONE, CANCELLED, NO_SHOW). This keeps the record; it doesn't send an invite or touch anyone's calendar. To invite them, prep_message with kind INTERVIEW_INVITE, which reads what you saved here; sent from the mailbox, the invite carries a calendar file for the time. If you have the person's calendar connector, create the event there too, only when they ask. Never invent a time or an interviewer: ask. Give scheduled_at in ISO 8601 with the time zone offset the person means. It doesn't move the applicant's stage; use move_stage if the person wants them in INTERVIEW. To let the applicant choose instead, pass offer_times: the times the person said they're free. That returns a booking link where the applicant sees those times in their own time zone and picks one, which becomes scheduled_at and, while receipts are on, sends them a confirmation with the calendar invite; no calendar needed. Offering again replaces the times; an empty list withdraws them. The invite then carries the link (prep_message INTERVIEW_INVITE).
+Record an interview with an applicant: the screening call, the work sample review, the final. With application_id it adds the next round; with interview_id it changes only the fields you send, including status (DONE, CANCELLED, NO_SHOW). This keeps the record; it doesn't send an invite or touch anyone's calendar. To invite them, prep_message with kind INTERVIEW_INVITE, which reads what you saved here; sent from the mailbox, the invite carries a calendar file for the time. If you have the person's calendar connector, create the event there too, only when they ask. Never invent a time or an interviewer: ask. Give scheduled_at in ISO 8601 with the time zone offset the person means. It doesn't move the applicant's stage; use move_stage if the person wants them in INTERVIEW. When they didn't show: interview_id, status NO_SHOW and offer_times marks the no-show and opens the next round with the same details on a fresh booking link (bookingLink). It sends nothing; offer to draft a short note with the link (prep_message INTERVIEW_INVITE), which the person approves. To let the applicant choose instead, pass offer_times: the times the person said they're free. That returns a booking link where the applicant sees those times in their own time zone and picks one, which becomes scheduled_at and, while receipts are on, sends them a confirmation with the calendar invite; no calendar needed. Offering again replaces the times; an empty list withdraws them. The invite then carries the link (prep_message INTERVIEW_INVITE).
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -32,7 +32,7 @@ Record an interview with an applicant: the screening call, the work sample revie
 
 **List interviews.** Reads only. The owner, recruiters, hiring managers and interviewers can call it.
 
-Interviews across every open job, earliest first, with the applicant, the job, and how many scorecards say yes or no. Reach for it for 'what's on this week', 'who still needs a scorecard' (status DONE with no scorecards), or one job's interview loop. Times are stored in UTC; say them in the person's time zone.
+Interviews across every open job, earliest first, with the applicant, the job, and how many scorecards say yes or no (filed says how many of the panel have filed; verdicts stay hidden until all have). Reach for it for 'what's on this week', 'who still needs a scorecard' (status DONE with no scorecards), or one job's interview loop. Times are stored in UTC; say them in the person's time zone.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -56,18 +56,30 @@ A link one interviewer uses to fill in their own scorecard without a Recruited a
 
 **Record a scorecard.** Saves. The owner, recruiters, hiring managers and interviewers can call it.
 
-Save one interviewer's verdict on one interview: a recommendation (STRONG_YES, YES, NO, STRONG_NO), optional ratings per criterion from 1 (well below the bar) to 4 (above it), and a summary. Write it from what the interviewer told you, in their words, and attribute it to them; never fill in a rating they didn't give. Use the job's rubric (get_job) for the criteria when they rate against it. Adds; several interviewers each get their own scorecard. Marks a SCHEDULED interview DONE. It decides nothing: the person still decides the tier and the stage.
+Save one interviewer's verdict on one interview: a recommendation (STRONG_YES, YES, NO, STRONG_NO), optional ratings per criterion from 1 (well below the bar) to 4 (above it), and a summary. Write it from what the interviewer told you, in their words, and attribute it to them; never fill in a rating they didn't give. Use the job's rubric (get_job) for the criteria when they rate against it. On an interview with a panel, the connected person's own card counts as filed and nobody sees the verdicts until everyone has (blind debrief). Adds; several interviewers each get their own scorecard. Marks a SCHEDULED interview DONE. It decides nothing: the person still decides the tier and the stage.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `interview_id` | string | yes | The interview's id, from get_application or list_interviews. |
-| `interviewer` | string | yes | Whose verdict this is. |
+| `interviewer` | string |  | Whose verdict this is. Leave out when it's the connected person's own. |
 | `recommendation` | `STRONG_YES`, `YES`, `NO`, `STRONG_NO` | yes | Their overall call. |
 | `ratings` | array of object |  | Optional. One entry per criterion they rated. |
 | `ratings[].criterion` | string | yes | What was rated. |
 | `ratings[].score` | number | yes | 1 well below, 2 below, 3 meets, 4 above the bar. |
 | `ratings[].note` | string |  | Why, in their words. |
 | `summary` | string |  | What they said, briefly: evidence, not adjectives. |
+
+### `debrief`
+
+**Debrief an applicant's interviews.** Saves; the same call twice changes nothing more. The owner, recruiters and hiring managers can call it.
+
+The panel's verdicts on one applicant side by side, once everyone has filed: each round's recommendations and summaries, and a grid of every rated criterion by interviewer. On an interview with a panel (teammates on it, or scorecard links handed out), verdicts stay hidden from everyone until the whole panel has filed, so nobody's call leans on anyone else's; until then this returns who has filed and who it's waiting on. Reach for it for 'how did Ana's interviews go', 'are we ready to decide on her', or 'debrief'. Lead with where the panel agrees and where it splits, and read any strong no in full. With call (HIRE or NO_HIRE) and reason it records the team's decision, in their words, on the application; refused while anyone is still filing. Only when the person says what the call is. It moves nothing: the stage and the offer stay their next step.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `application_id` | string | yes | The application's id. |
+| `call` | `HIRE`, `NO_HIRE` |  | Record the team's call: HIRE or NO_HIRE. Only when the person makes it. |
+| `reason` | string |  | Why, in the team's words. Required with call. |
 
 ### `save_probes`
 
@@ -103,7 +115,7 @@ Ask one of an applicant's referees four short questions on a personal link: how 
 
 **Record an offer.** Saves. The owner and recruiters can call it.
 
-Write down an offer to an applicant. With application_id it saves a NEW VERSION: terms you leave out carry over from the version before (the first takes currency and period from the job), so a counter at a higher figure is just pay_amount. Every version is kept, which is the history of the negotiation. With offer_id and status it changes only that version's status: EXTENDED once it has gone to them, then ACCEPTED, DECLINED or WITHDRAWN. Only the terms the person gave you; never fill a gap with a plausible number. Returns pay formatted and which terms changed from the last version. It sends nothing: to write the offer email, prep_message with kind OFFER, which reads the latest version. It doesn't move the stage. Each version has link, the applicant's own page where they read the terms and accept (typing their name) or decline. The page shows the terms only once the version is EXTENDED, and only the latest version can be answered; their answer shows as the status, with answeredBy applicant.
+Write down an offer to an applicant. With application_id it saves a NEW VERSION: terms you leave out carry over from the version before (the first takes currency and period from the job), so a counter at a higher figure is just pay_amount. Every version is kept, which is the history of the negotiation. With offer_id and status it changes only that version's status: EXTENDED once it has gone to them, then ACCEPTED, DECLINED or WITHDRAWN. Only the terms the person gave you; never fill a gap with a plausible number. Returns pay formatted and which terms changed from the last version. It sends nothing: to write the offer email, prep_message with kind OFFER, which reads the latest version. It doesn't move the stage. warnings says when the pay is over (or under) the band set on the job; read it to the person before the offer goes out. When the owner has approvals on and you're connected as a teammate, EXTENDED waits for the owner's sign-off (pendingApproval). Each version has link, the applicant's own page where they read the terms and accept (typing their name) or decline. The page shows the terms only once the version is EXTENDED, and only the latest version can be answered; their answer shows as the status, with answeredBy applicant.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -118,3 +130,16 @@ Write down an offer to an applicant. With application_id it saves a NEW VERSION:
 | `terms` | string |  | Anything else agreed, markdown: probation, equipment, leave. |
 | `respond_by` | string |  | ISO date they're asked to answer by. |
 | `status` | `DRAFT`, `EXTENDED`, `ACCEPTED`, `DECLINED`, `WITHDRAWN` |  | DRAFT (default for a new version), EXTENDED, ACCEPTED, DECLINED, WITHDRAWN. |
+
+### `record_check_in`
+
+**Record a 30, 60 or 90-day check-in.** Saves; the same call twice changes nothing more. The owner, recruiters and hiring managers can call it.
+
+How a hire is going, 30, 60 or 90 days after they started (the accepted offer's start date, or when they were moved to HIRED): STAYING, AT_RISK or LEFT, and a note in the person's words. The daily brief lists check-ins that are due; get_application shows a hire's three. Recording one feeds listing_report's retention, which shows which boards bring people who stay. Only from what the person tells you; never guess how a hire is doing. Recording the same day again replaces it. Only for applicants who are HIRED.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `application_id` | string | yes | The hire's application id. |
+| `day` | number | yes | 30, 60 or 90. |
+| `outcome` | `STAYING`, `AT_RISK`, `LEFT` | yes | STAYING (going well), AT_RISK (a concern worth acting on) or LEFT. |
+| `note` | string |  | What the person said, briefly. |

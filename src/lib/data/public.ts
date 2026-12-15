@@ -2,7 +2,8 @@ import { db } from "@/lib/db";
 import { referrerFor } from "@/lib/data/team";
 import { UserError } from "@/lib/data/errors";
 import { screeningPath, stageChanges, upsertCandidate } from "@/lib/data/applications";
-import { failedKnockouts, FILE_TYPES, readQuestions, validateAnswer, WRITTEN_TYPES, type FormQuestion } from "@/lib/forms";
+import { failedKnockouts, FILE_TYPES, formPoints, readQuestions, validateAnswer, WRITTEN_TYPES, type FormQuestion } from "@/lib/forms";
+import { countSent } from "@/lib/data/funnel";
 import { classifyOrigin, readTelemetry, styleSignals } from "@/lib/provenance";
 import { secret } from "@/lib/ids";
 import { publicStatusOf, statusPath } from "@/lib/applicant-status";
@@ -12,7 +13,8 @@ import { cleanSurvey } from "@/lib/demographics";
 import { addScorecard, bookingCalendar } from "@/lib/data/interviews";
 import { notify, notifyMoves } from "@/lib/data/notify";
 import { checkReferenceAnswers, REFERENCE_QUESTIONS } from "@/lib/references";
-import { formatOfferPay } from "@/lib/scorecards";
+import { formatOfferPay, panelState } from "@/lib/scorecards";
+import { kitFor, readKits } from "@/lib/kits";
 import { accepts, acceptLabel, cleanFilename, isVideo, MAX_FILE_BYTES, MAX_TOTAL_BYTES, MAX_VIDEO_BYTES, sniffMime } from "@/lib/files";
 
 /**
@@ -44,6 +46,8 @@ export type PublicPayload = {
   timeZone?: string;
   /** A teammate's referral code from the apply link's ?ref=, if it had one. */
   ref?: string;
+  /** The apply form's talent-pool box. Undefined when the form didn't ask. */
+  poolConsent?: boolean;
 };
 
 /** A unique-constraint failure on requestId: a second tap of the same send got there at the same moment. */
@@ -218,7 +222,8 @@ function buildAnswers(questions: FormQuestion[], p: PublicPayload) {
     };
   });
   const answersById = Object.fromEntries(rows.map((r) => [r.questionId, r.value]));
-  return { errors, rows, failed: failedKnockouts(questions, answersById) };
+  const points = formPoints(questions, answersById);
+  return { errors, rows, failed: failedKnockouts(questions, answersById), points: points ? { points: points.points, pointsMax: points.max } : {} };
 }
 
 function answerCreate(r: ReturnType<typeof buildAnswers>["rows"][number], userId: string) {
@@ -234,6 +239,8 @@ export class FormErrors extends UserError {
 
 export async function submitApplication(listingSlug: string, p: PublicPayload) {
   const r = await saveApplication(listingSlug, p);
+  const formId = "formId" in r ? (r.formId as string | undefined) : undefined;
+  if (!r.repeat && formId) await countSent(r.userId, formId);
   // Tell the workspace's hooks after the application is saved; a repeat of a send that landed is not news.
   if (!r.repeat) notify(r.userId, { event: "applied", applicationIds: [r.applicationId] });
   return r;
@@ -281,7 +288,7 @@ async function saveApplication(listingSlug: string, p: PublicPayload) {
   try {
     return await db.$transaction(async (tx) => {
       const app = existing
-        ? await tx.application.update({ where: { id: existing.id }, data: { archivedAt: null, stage: "NEW", step: null, listingId: l.id, qualified: hasKnockouts ? built.failed.length === 0 : null, requestId, ...(referredById ? { referredById } : {}) } })
+        ? await tx.application.update({ where: { id: existing.id }, data: { archivedAt: null, stage: "NEW", step: null, listingId: l.id, qualified: hasKnockouts ? built.failed.length === 0 : null, requestId, poolConsent: p.poolConsent ?? null, ...(referredById ? { referredById } : {}) } })
         : await tx.application.create({
             data: {
               userId,
@@ -293,6 +300,7 @@ async function saveApplication(listingSlug: string, p: PublicPayload) {
               screenToken: secret("scr"),
               qualified: hasKnockouts ? built.failed.length === 0 : null,
               requestId,
+              poolConsent: p.poolConsent ?? null,
             },
           });
       if (form) {
@@ -305,11 +313,12 @@ async function saveApplication(listingSlug: string, p: PublicPayload) {
             durationMs: Math.max(0, Math.min(Math.round(p.durationMs || 0), 1e9)),
             recorded: !!p.recorded,
             failed: built.failed,
+            ...built.points,
             answers: { create: built.rows.map((r) => answerCreate(r, userId)) },
           },
         });
       }
-      return { applicationId: app.id, userId, repeat: false };
+      return { applicationId: app.id, userId, repeat: false, formId: form?.id };
     });
   } catch (e) {
     // Two tries of one send arriving together: the other one won, and it's the same application.
@@ -467,6 +476,7 @@ export async function submitScreening(formSlug: string, token: string, p: Public
           durationMs: Math.max(0, Math.min(Math.round(p.durationMs || 0), 1e9)),
           recorded: !!p.recorded,
           failed: built.failed,
+          ...built.points,
           requestId: p.requestId ?? null,
           answers: { create: built.rows.map((r) => answerCreate(r, f.userId)) },
         },
@@ -480,6 +490,7 @@ export async function submitScreening(formSlug: string, token: string, p: Public
     if (isRepeat(e)) return { ok: true, repeat: true };
     throw e;
   }
+  await countSent(f.userId, f.id);
   return { ok: true, repeat: false };
 }
 
@@ -581,7 +592,7 @@ async function liveScorecardLink(token: string) {
           title: true,
           round: true,
           scheduledAt: true,
-          application: { select: { candidate: { select: { name: true } }, job: { select: { title: true, rubric: true } }, user: { select: { companyName: true } } } },
+          application: { select: { candidate: { select: { name: true } }, job: { select: { title: true, rubric: true, kits: true } }, user: { select: { companyName: true } } } },
         },
       },
     },
@@ -599,6 +610,8 @@ export async function publicScorecard(token: string) {
     company: a.user.companyName,
     interview: { title: l.interview.title, round: l.interview.round, scheduledAt: l.interview.scheduledAt },
     rubric: a.job.rubric,
+    /** What to ask in this round and what to listen for, when the job has a kit for it. */
+    kit: kitFor(readKits(a.job.kits), l.interview.round),
     done: !!l.scorecardId,
   };
 }
@@ -645,10 +658,15 @@ export async function publicShared(shareSlug: string) {
           answers: { select: { questionId: true, label: true, value: true, origin: true, pastedShare: true, telemetry: true, styleScore: true, _count: { select: { uploads: true } } } },
         },
       },
-      interviews: { orderBy: { round: "asc" }, include: { scorecards: { select: { interviewer: true, recommendation: true, summary: true } } } },
+      interviews: {
+        orderBy: { round: "asc" },
+        include: { scorecards: { select: { interviewer: true, recommendation: true, summary: true, memberId: true } }, links: { select: { interviewer: true, scorecardId: true } } },
+      },
     },
   });
   if (!a || a.archivedAt || a.job.archivedAt) return null;
+  // Blind debrief: a panel still filing shows no verdicts here either.
+  const settled = (i: (typeof a.interviews)[number]) => panelState(i.memberIds, i.scorecards, i.links.map((l) => ({ interviewer: l.interviewer, used: !!l.scorecardId }))).complete;
   return {
     name: a.candidate.name,
     links: a.candidate.links,
@@ -675,7 +693,12 @@ export async function publicShared(shareSlug: string) {
         likelyAi: x.styleScore >= 0.5,
       })),
     })),
-    interviews: a.interviews.map((i) => ({ title: i.title, at: i.scheduledAt, status: i.status, scorecards: i.scorecards })),
+    interviews: a.interviews.map((i) => ({
+      title: i.title,
+      at: i.scheduledAt,
+      status: i.status,
+      scorecards: settled(i) ? i.scorecards.map(({ interviewer, recommendation, summary }) => ({ interviewer, recommendation, summary })) : [],
+    })),
   };
 }
 

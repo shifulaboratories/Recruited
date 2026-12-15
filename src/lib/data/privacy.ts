@@ -51,7 +51,7 @@ export async function exportApplicantData(userId: string, by: { applicationId?: 
               answers: { include: { uploads: { select: { filename: true, mimeType: true, size: true } } } },
             },
           },
-          messages: { select: { kind: true, status: true, subject: true, body: true, sentAt: true, createdAt: true } },
+          messages: { select: { kind: true, channel: true, status: true, subject: true, body: true, sentAt: true, createdAt: true } },
           notes: { select: { body: true, createdAt: true } },
           interviews: { include: { scorecards: { select: { interviewer: true, recommendation: true, ratings: true, summary: true, createdAt: true } } } },
           offers: true,
@@ -59,6 +59,7 @@ export async function exportApplicantData(userId: string, by: { applicationId?: 
           references: { select: { name: true, relation: true, answers: true, submittedAt: true } },
           // Their own voluntary survey answers: theirs to see, though nothing else shows them per person.
           demographics: { select: { gender: true, ethnicity: true, veteran: true, disability: true, createdAt: true } },
+          checkIns: { select: { day: true, outcome: true, note: true, doneAt: true } },
         },
       },
       user: { select: { companyName: true } },
@@ -75,6 +76,8 @@ export async function exportApplicantData(userId: string, by: { applicationId?: 
       stage: a.stage,
       tier: a.tier,
       archived: !!a.archivedAt,
+      openToOtherRoles: a.poolConsent,
+      teamDecision: a.debriefCall ? { call: a.debriefCall, reason: a.debriefReason, at: a.debriefAt } : null,
       forms: a.submissions.map((s) => ({
         form: s.form.name,
         sentAt: s.createdAt,
@@ -91,6 +94,7 @@ export async function exportApplicantData(userId: string, by: { applicationId?: 
       offers: a.offers.map(({ id: _i, userId: _u, applicationId: _a, ...o }) => o),
       references: a.references,
       voluntarySurvey: a.demographics,
+      checkIns: a.checkIns,
     })),
   };
 }

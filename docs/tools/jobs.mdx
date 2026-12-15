@@ -1,6 +1,6 @@
 ---
 title: "Jobs and listings"
-description: "12 tools. A job is the role; a listing is one post of it on one board, with its own apply link."
+description: "14 tools. A job is the role; a listing is one post of it on one board, with its own apply link."
 icon: "briefcase"
 ---
 
@@ -42,7 +42,7 @@ One role whole: the description, pay, every listing with its apply link, its app
 
 **Create a job.** Saves. The owner and recruiters can call it.
 
-Open a new role. Write a full markdown description from what the person told you; ask for anything you'd otherwise have to invent (pay, hours, must-haves). Starts as DRAFT. Next steps are usually set_application_form, then create_listing once per board. starter begins from a ready role instead (support: Customer support; ops_va: Operations VA; bookkeeper: Bookkeeper; engineer: Software engineer; sales: Sales): it also writes the description, what makes an A, a short application form with no must-haves marked, and draft listings for the careers page and the usual boards, in one step. Anything you pass wins over the starter's. A starter's description says pay and hours are to be set: ask the person for them and set them with update_job, and ask which questions are must-haves, before anything goes live. copy_from duplicates one of the workspace's own jobs instead, for a second opening of a role they've hired for: its fields, rubric, stages, forms and listings come across, the listings as drafts with new apply links, and no applicants. Fields you pass win; the title defaults to the original's with (copy).
+Open a new role. Write a full markdown description from what the person told you; ask for anything you'd otherwise have to invent (pay, hours, must-haves). Starts as DRAFT. Next steps are usually set_application_form, then create_listing once per board. starter begins from a ready role instead (support: Customer support; ops_va: Operations VA; bookkeeper: Bookkeeper; engineer: Software engineer; sales: Sales): it also writes the description, what makes an A, a short application form with no must-haves marked, and draft listings for the careers page and the usual boards, in one step. Anything you pass wins over the starter's. A starter's description says pay and hours are to be set: ask the person for them and set them with update_job, and ask which questions are must-haves, before anything goes live. copy_from duplicates one of the workspace's own jobs instead, for a second opening of a role they've hired for: its fields, rubric, stages, kits, forms and listings come across, the listings as drafts with new apply links, and no applicants. Fields you pass win; the title defaults to the original's with (copy). When the owner has approvals on and you're connected as a teammate, status OPEN waits for the owner's sign-off: the job is saved as a draft and pendingApproval says so; tell the person it's with the owner. payWarning, when present, says the job's location likely requires a pay range in postings and none is set: ask the person for the range.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -60,6 +60,13 @@ Open a new role. Write a full markdown description from what the person told you
 | `evergreen` | boolean |  | Always hiring (a support pool, a role you fill again and again): a hire doesn't fill it, and its hire handoff doesn't ask to close it or tell the others. Only when the person says so. |
 | `demographics_survey` | boolean |  | Offer applicants the voluntary demographics survey (US EEO categories) on their status page after they apply. For US roles, and only when the person asks; answers are only ever counted, in demographics_report. |
 | `after_apply` | string |  | What happens after someone applies, one step per line, up to six: 'We reply within three working days', 'A 30-minute written task', 'A call with the founder'. Shown on the thank-you screen. Only steps the person has told you; ask rather than invent a timeline. |
+| `interview_kits` | array of object |  | Interview kits: for each round, the questions every interviewer asks and what a strong answer has in it. Shown beside the scorecard in the app, on interviewers' scorecard links and in get_application, so the panel asks the same things. REPLACES the job's kits: read get_job's kits first and send them all back. Round 1 is the first conversation. Write from what the person says matters; derive questions from the rubric and must-haves, and ask before adding a bar they didn't set. |
+| `interview_kits[].round` | number | yes | Which round: 1, 2, 3. |
+| `interview_kits[].title` | string |  | What the round is: 'screening call', 'work sample review'. |
+| `interview_kits[].questions` | array of object | yes |  |
+| `interview_kits[].questions[].question` | string | yes |  |
+| `interview_kits[].questions[].listen_for` | string |  | What a strong answer has in it. |
+| `plan_line_id` | string |  | The hiring-plan line this job fills (hiring_plan). A job opened from a line the owner signed off doesn't ask for sign-off again. |
 | `status` | `DRAFT`, `OPEN`, `CLOSED` |  | DRAFT unless they say it's open. |
 | `starter` | `support`, `ops_va`, `bookkeeper`, `engineer`, `sales` |  | Begin from this starter. title becomes optional. |
 | `copy_from` | string |  | Duplicate this job (its id, from list_jobs). title becomes optional. Not with starter. |
@@ -68,7 +75,7 @@ Open a new role. Write a full markdown description from what the person told you
 
 **Update a job.** Saves; the same call twice changes nothing more. The owner and recruiters can call it.
 
-Change a role's fields. Only the fields you send change; description is replaced whole, so read it with get_job, edit, and send it back complete. status OPEN makes its listings' apply pages accept applications; CLOSED stops them. stages gives the job its own pipeline steps, like 'Phone screen' and 'Trial task', each inside one of the six fixed stages (NEW, SCREEN, INTERVIEW, OFFER, HIRED, REJECTED). It REPLACES the job's steps: read get_job's steps first and send every one back with its id, or applicants on a step you leave out drop to the first step of its stage. A stage you give no step keeps its usual name; an empty list goes back to the six. Applicants never change stage because of this.
+Change a role's fields. Only the fields you send change; description is replaced whole, so read it with get_job, edit, and send it back complete. status OPEN makes its listings' apply pages accept applications; CLOSED stops them. stages gives the job its own pipeline steps, like 'Phone screen' and 'Trial task', each inside one of the six fixed stages (NEW, SCREEN, INTERVIEW, OFFER, HIRED, REJECTED). It REPLACES the job's steps: read get_job's steps first and send every one back with its id, or applicants on a step you leave out drop to the first step of its stage. A stage you give no step keeps its usual name; an empty list goes back to the six. Applicants never change stage because of this. When the owner has approvals on and you're connected as a teammate, status OPEN waits for the owner's sign-off; the other changes save, and pendingApproval says so. payWarning, when present, says the job's location likely requires a pay range in postings and none is set.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -87,6 +94,13 @@ Change a role's fields. Only the fields you send change; description is replaced
 | `evergreen` | boolean |  | Always hiring (a support pool, a role you fill again and again): a hire doesn't fill it, and its hire handoff doesn't ask to close it or tell the others. Only when the person says so. |
 | `demographics_survey` | boolean |  | Offer applicants the voluntary demographics survey (US EEO categories) on their status page after they apply. For US roles, and only when the person asks; answers are only ever counted, in demographics_report. |
 | `after_apply` | string |  | What happens after someone applies, one step per line, up to six: 'We reply within three working days', 'A 30-minute written task', 'A call with the founder'. Shown on the thank-you screen. Only steps the person has told you; ask rather than invent a timeline. |
+| `interview_kits` | array of object |  | Interview kits: for each round, the questions every interviewer asks and what a strong answer has in it. Shown beside the scorecard in the app, on interviewers' scorecard links and in get_application, so the panel asks the same things. REPLACES the job's kits: read get_job's kits first and send them all back. Round 1 is the first conversation. Write from what the person says matters; derive questions from the rubric and must-haves, and ask before adding a bar they didn't set. |
+| `interview_kits[].round` | number | yes | Which round: 1, 2, 3. |
+| `interview_kits[].title` | string |  | What the round is: 'screening call', 'work sample review'. |
+| `interview_kits[].questions` | array of object | yes |  |
+| `interview_kits[].questions[].question` | string | yes |  |
+| `interview_kits[].questions[].listen_for` | string |  | What a strong answer has in it. |
+| `plan_line_id` | string |  | The hiring-plan line this job fills (hiring_plan). A job opened from a line the owner signed off doesn't ask for sign-off again. |
 | `status` | `DRAFT`, `OPEN`, `CLOSED` |  | DRAFT, OPEN or CLOSED. |
 | `stages` | array of object |  | The job's own steps, in order, at most 15. Replaces the list. |
 | `stages[].id` | string |  | Keep a step's id from get_job when renaming it, so its applicants stay on it. Leave out for a new step. |
@@ -138,7 +152,7 @@ Change a listing. Only what you send changes; body is replaced whole. Mark it LI
 
 **Compare listings.** Reads only. The owner and recruiters can call it.
 
-Every listing of one job side by side: applicants, how many met the must-haves, tiers (A, B, C, unranked), how many reached interview, hires, spend, and cost per applicant, per qualified applicant and per A-tier applicant. Reach for it for 'which board is working', 'did variant B beat A', 'where should I spend', or 'how many people has Ana referred' (referrals: applicants, A tier and hires per teammate whose referral link they used). Judge on A-tier and qualified applicants, not raw volume. Tier counts include assistant proposals the person hasn't decided on (tiers.proposalsOnly says how many); say so. Small numbers are small: say so before calling a winner. best names the leading listing, what it leads on, and whether there's enough to be confident. nextTest is the one change to make next, or null: wait (too early to call), pause (a listing on the leader's board costing twice as much per A-tier, or ten applicants and no A; pausing is update_listing, so ask first), or write_variant (copy `from` and change ONE thing: the title, the pay line, the opening or the must-haves; say which, then create_listing with the same board and no variant letter). Pass its why on in your own words; never invent pay or must-haves the job doesn't have.
+Every listing of one job side by side: applicants, how many met the must-haves, tiers (A, B, C, unranked), how many reached interview, hires, spend, and cost per applicant, per qualified applicant and per A-tier applicant. Reach for it for 'which board is working', 'did variant B beat A', 'where should I spend', or 'how many people has Ana referred' (referrals: applicants, A tier and hires per teammate whose referral link they used). Judge on A-tier and qualified applicants, not raw volume. Tier counts include assistant proposals the person hasn't decided on (tiers.proposalsOnly says how many); say so. Small numbers are small: say so before calling a winner. best names the leading listing, what it leads on, and whether there's enough to be confident. retention counts, per listing, the hires with a check-in, how many left and how many were still there at 90 days (record_check_in): the board that brings people who stay can beat the one with the most A tiers. nextTest is the one change to make next, or null: wait (too early to call), pause (a listing on the leader's board costing twice as much per A-tier, or ten applicants and no A; pausing is update_listing, so ask first), or write_variant (copy `from` and change ONE thing: the title, the pay line, the opening or the must-haves; say which, then create_listing with the same board and no variant letter). Pass its why on in your own words; never invent pay or must-haves the job doesn't have.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -179,3 +193,37 @@ When a role is filled or closed, make sure everyone still waiting hears back. Sa
 | `body` | string |  | Message template, plain text. |
 | `move_to_rejected` | boolean |  | Also move each of them to REJECTED. |
 | `close_job` | boolean |  | Also set the job to CLOSED and close its listings. |
+
+### `hiring_plan`
+
+**Read or change the hiring plan.** Saves; the same call twice changes nothing more. The owner and recruiters can call it.
+
+The roles the team means to hire this year, each with a quarter, target start, budget, headcount and where it stands: PLANNED, WAITING_FOR_APPROVAL, DECLINED, OPEN (its job is open), FILLED (hires reached the headcount) or DROPPED. Also returns requests waiting for the owner's sign-off. Reach for it for 'what are we hiring for next quarter', 'add a support lead for Q2', or before opening a role that was planned. With lines it adds or changes lines: a line with id changes only what you send; one without id is added. status DROPPED takes a line out of the plan; delete true removes it for good. To open a planned role, create_job with plan_line_id. Write the budget and dates the person gives; never invent them. While approvals are on, a teammate's new line waits for the owner.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `lines` | array of object |  | Lines to add or change, up to 50. |
+| `lines[].id` | string |  | A line's id, to change it. Leave out to add one. |
+| `lines[].title` | string |  | The role, as a job title. |
+| `lines[].team` | string |  |  |
+| `lines[].quarter` | string |  | When, as the person says it: '2027-Q1'. |
+| `lines[].target_start` | string |  | ISO date the hire should start. |
+| `lines[].budget` | number |  | The most the hire may cost per period, a whole number. |
+| `lines[].currency` | string |  | ISO code, e.g. USD, PHP. |
+| `lines[].period` | `hour`, `month`, `year` |  |  |
+| `lines[].headcount` | number |  | How many people, default 1. |
+| `lines[].notes` | string |  |  |
+| `lines[].status` | `PLANNED`, `DROPPED` |  |  |
+| `lines[].delete` | boolean |  | true with id removes the line for good. |
+
+### `decide_approval`
+
+**Approve or decline a request.** Saves; the same call twice changes nothing more. The owner can call it.
+
+The owner answers a teammate's request for sign-off: opening a job, extending an offer, or a hiring-plan line. A yes applies it (the job opens, the offer is marked extended, the line joins the plan); a no leaves it as it was. Either way the reason is kept. Only when the owner says which and why: read them the request first (hiring_plan or daily_brief lists what's waiting). Never decide on their behalf. Without approval_id it lists requests, pending first.
+
+| Argument | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `approval_id` | string |  | The request's id. |
+| `approve` | boolean |  | true to approve, false to decline. |
+| `reason` | string |  | The owner's reason, in their words. Kept either way. |

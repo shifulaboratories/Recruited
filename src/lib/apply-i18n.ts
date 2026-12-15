@@ -48,6 +48,8 @@ export type ApplyStrings = {
   draftRestored: string;
   draftSaved: string;
   notice: string;
+  /** The talent-pool box: may the company keep the application for other roles. */
+  poolConsent: (company: string) => string;
   whatItRecords: string;
   readNotice: string;
   fullName: string;
@@ -110,7 +112,8 @@ const en: ApplyStrings = {
   draftRestored: "Picked up where you left off. Saved on this device.",
   draftSaved: "Saved on this device.",
   notice:
-    "This form notes how each written answer is entered (typed, pasted, or filled in some other way) and shares that with the hiring team. It keeps counts and timings, not your keystrokes, and nothing is sent until you press the button. Until then your answers are saved in this browser only, so a refresh doesn't lose them. Using tools to help you write is your call; this just lets the team see how the answer got here.",
+    "This form notes how each written answer is entered (typed, pasted, or filled in some other way) and shares that with the hiring team. It keeps counts and timings, not your keystrokes, and nothing is sent until you press the button. Until then your answers are saved in this browser only, so a refresh doesn't lose them. Using tools to help you write is your call; this just lets the team see how the answer got here. It also counts, without knowing who you are, how far people get through the form.",
+  poolConsent: (c) => `You may keep my application and contact me about other roles at ${c || "this company"}.`,
   whatItRecords: "What it records",
   readNotice: "Read the whole notice",
   fullName: "Full name",
@@ -172,7 +175,8 @@ const es: ApplyStrings = {
   draftRestored: "Retomamos donde lo dejaste. Guardado en este dispositivo.",
   draftSaved: "Guardado en este dispositivo.",
   notice:
-    "Este formulario registra cómo se escribe cada respuesta (tecleada, pegada o completada de otra forma) y lo comparte con el equipo de contratación. Guarda conteos y tiempos, no tus pulsaciones, y no se envía nada hasta que presionas el botón. Mientras tanto, tus respuestas se guardan solo en este navegador, así que no se pierden si recargas la página. Usar herramientas para ayudarte a escribir es decisión tuya; esto solo le muestra al equipo cómo llegó la respuesta.",
+    "Este formulario registra cómo se escribe cada respuesta (tecleada, pegada o completada de otra forma) y lo comparte con el equipo de contratación. Guarda conteos y tiempos, no tus pulsaciones, y no se envía nada hasta que presionas el botón. Mientras tanto, tus respuestas se guardan solo en este navegador, así que no se pierden si recargas la página. Usar herramientas para ayudarte a escribir es decisión tuya; esto solo le muestra al equipo cómo llegó la respuesta. También cuenta, sin saber quién eres, hasta dónde llega la gente en el formulario.",
+  poolConsent: (c) => `Pueden guardar mi solicitud y contactarme por otros puestos en ${c || "esta empresa"}.`,
   whatItRecords: "Qué registra (en inglés)",
   readNotice: "Leer el aviso completo",
   fullName: "Nombre completo",
@@ -253,7 +257,8 @@ const fil: ApplyStrings = {
   draftRestored: "Itinuloy mula sa huling iniwan mo. Naka-save sa device na ito.",
   draftSaved: "Naka-save sa device na ito.",
   notice:
-    "Itinatala ng form na ito kung paano inilagay ang bawat nakasulat na sagot (tinype, pinaste, o sa ibang paraan) at ibinabahagi ito sa hiring team. Bilang at oras lang ang itinatago nito, hindi ang mga keystroke mo, at walang ipinapadala hangga't hindi mo pinipindot ang button. Hanggang doon, naka-save lang ang mga sagot mo sa browser na ito, kaya hindi mawawala kahit i-refresh mo. Ikaw ang bahala kung gagamit ka ng tools sa pagsusulat; ipinapakita lang nito sa team kung paano nabuo ang sagot.",
+    "Itinatala ng form na ito kung paano inilagay ang bawat nakasulat na sagot (tinype, pinaste, o sa ibang paraan) at ibinabahagi ito sa hiring team. Bilang at oras lang ang itinatago nito, hindi ang mga keystroke mo, at walang ipinapadala hangga't hindi mo pinipindot ang button. Hanggang doon, naka-save lang ang mga sagot mo sa browser na ito, kaya hindi mawawala kahit i-refresh mo. Ikaw ang bahala kung gagamit ka ng tools sa pagsusulat; ipinapakita lang nito sa team kung paano nabuo ang sagot. Binibilang din nito, nang hindi alam kung sino ka, kung hanggang saan umaabot ang mga tao sa form.",
+  poolConsent: (c) => `Puwedeng itago ang aplikasyon ko at kontakin ako para sa ibang posisyon sa ${c || "kompanyang ito"}.`,
   whatItRecords: "Ano ang itinatala (sa Ingles)",
   readNotice: "Basahin ang buong paalala",
   fullName: "Buong pangalan",

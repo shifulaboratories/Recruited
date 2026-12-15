@@ -70,3 +70,53 @@ export function offerChanges(prev: Record<string, unknown> | null, next: Record<
   const v = (x: unknown) => (x instanceof Date ? x.toISOString().slice(0, 10) : x ?? null);
   return OFFER_TERMS.filter((k) => v(prev[k]) !== v(next[k]));
 }
+
+// ---------------------------------------------------------------------------
+// Blind debrief: each interviewer files without seeing the others
+// ---------------------------------------------------------------------------
+
+export type PanelCard = { memberId: string | null; interviewer: string };
+export type PanelLink = { interviewer: string; used: boolean };
+
+/**
+ * Where one interview's panel stands. The panel is the teammates on it
+ * (memberIds) and everyone given a scorecard link. It's complete when every
+ * teammate has filed their own card and every link has been used. An
+ * interview with neither has no panel to wait for.
+ */
+export function panelState(memberIds: string[], cards: PanelCard[], links: PanelLink[], names: Record<string, string> = {}) {
+  const filedMembers = new Set(cards.map((c) => c.memberId).filter((x): x is string => !!x));
+  const waitingMembers = memberIds.filter((m) => !filedMembers.has(m));
+  const waitingLinks = links.filter((l) => !l.used).map((l) => l.interviewer);
+  const hasPanel = memberIds.length > 0 || links.length > 0;
+  const expected = memberIds.length + links.length;
+  const filed = memberIds.length - waitingMembers.length + links.filter((l) => l.used).length;
+  return {
+    hasPanel,
+    complete: !hasPanel || (waitingMembers.length === 0 && waitingLinks.length === 0),
+    filed,
+    expected,
+    waitingOn: [...waitingMembers.map((m) => names[m] ?? "a teammate"), ...waitingLinks],
+  };
+}
+
+/**
+ * Whether a viewer may read a card's verdict. On an interview with a panel,
+ * verdicts stay sealed until everyone has filed, so nobody's call leans on
+ * anyone else's; each person always sees their own.
+ */
+export function canSeeVerdict(state: { complete: boolean }, card: { memberId: string | null }, viewerId: string | undefined) {
+  return state.complete || (!!viewerId && card.memberId === viewerId);
+}
+
+export const DEBRIEF_CALLS = ["HIRE", "NO_HIRE"] as const;
+
+/** Every rated criterion across the cards, one row each, the panel's scores side by side. */
+export function ratingGrid(cards: { interviewer: string; ratings: ScorecardRating[] }[]) {
+  const criteria: string[] = [];
+  for (const c of cards) for (const r of c.ratings) if (!criteria.some((x) => x.toLowerCase() === r.criterion.toLowerCase())) criteria.push(r.criterion);
+  return criteria.map((criterion) => ({
+    criterion,
+    scores: cards.map((c) => ({ interviewer: c.interviewer, score: c.ratings.find((r) => r.criterion.toLowerCase() === criterion.toLowerCase())?.score ?? null })),
+  }));
+}
