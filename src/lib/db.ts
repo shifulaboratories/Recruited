@@ -1,6 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { noteQuery } from "@/lib/timing";
+import { noteActivity } from "@/lib/idle";
 
 /**
  * One client per process. Every query reports its duration: to the request's
@@ -32,6 +33,8 @@ function makeClient() {
     query: {
       async $allOperations({ args, query }) {
         const started = performance.now();
+        // Anything but the background loop counts as the instance being in use (src/lib/idle.ts).
+        noteActivity();
         try {
           return await query(args);
         } finally {

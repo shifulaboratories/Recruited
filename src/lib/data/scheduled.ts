@@ -5,6 +5,8 @@ import { retryReceipts, sendReminders, sendScheduled } from "@/lib/data/mailbox"
 import { runDueOffsiteBackups } from "@/lib/data/offsite";
 import { sendBriefs } from "@/lib/data/brief-mail";
 import { checkReplies } from "@/lib/data/replies";
+import { sleepWhenIdle } from "@/lib/data/settings";
+import { asLoop, loopShouldTick, rememberSleepWhenIdle } from "@/lib/idle";
 
 /**
  * The background loop. Each job records when it last ran in a Setting, and
@@ -60,15 +62,33 @@ async function claim(name: JobName, now: Date) {
 
 /** Run every job that's due. Never throws. Returns what ran and what each did. */
 export async function runDue(now = new Date()) {
-  const ran: Record<string, unknown> = {};
-  for (const name of Object.keys(JOBS) as JobName[]) {
-    try {
-      if (await claim(name, now)) ran[name] = await JOBS[name].run(now);
-    } catch (e) {
-      await recordError(`loop-${name}`, e);
+  return asLoop(async () => {
+    const ran: Record<string, unknown> = {};
+    for (const name of Object.keys(JOBS) as JobName[]) {
+      try {
+        if (await claim(name, now)) ran[name] = await JOBS[name].run(now);
+      } catch (e) {
+        await recordError(`loop-${name}`, e);
+      }
     }
+    return ran;
+  });
+}
+
+/**
+ * One tick of the timer in src/instrumentation.ts. With "sleep when idle" on
+ * and nothing happening, it does nothing at all, not even read the setting,
+ * so the host sees no traffic and can stop the instance (src/lib/idle.ts).
+ * Otherwise it re-reads the setting and runs what's due. Never throws.
+ */
+export async function tick(now = new Date()) {
+  if (!loopShouldTick(now.getTime())) return null;
+  try {
+    rememberSleepWhenIdle(await asLoop(() => sleepWhenIdle()));
+  } catch {
+    // The database is down; runDue records it.
   }
-  return ran;
+  return runDue(now);
 }
 
 /** When each job last ran, for the health tab. */

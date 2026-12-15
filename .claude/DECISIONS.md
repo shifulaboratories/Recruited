@@ -1272,6 +1272,28 @@ Ten items from the 14 December list, built as one change. The calls worth rememb
 
 The es and fil strings added to the apply page (the pool box, the counting sentence) have had
 no native review.
+
+## 2026-12-14 — Cost: sleep when idle and a usage view, not R2 uploads or a shared sender
+
+Measured before building: app.recruited.tools costs about $2.60 a month on Railway. The app
+holds about 200 MB around the clock (about $2), Postgres about $0.45 of memory plus $0.15 for
+its 1 GB volume, and CPU and traffic round to nothing. So the only lever worth pulling is the
+app's idle memory. Railway's Serverless stops a service after five to ten minutes without
+outbound packets, and the background loop queried the database every five minutes, so it could
+never sleep. `sleep when idle` (a Setting, owner only, off by default) makes the loop skip its
+tick once only the loop has touched the database for four minutes. Activity is any query not
+run inside the loop (src/lib/idle.ts, an AsyncLocalStorage on globalThis because Next loads
+instrumentation and routes as separate module copies). Waking counts as activity, so a woken
+instance runs whatever came due within a minute. Off by default because on an always-on host it
+only delays scheduled sends.
+
+Not built, on purpose. Uploads on R2: production holds no uploaded files, and at Railway's
+$0.15/GB a month the saving is cents until a workspace stores gigabytes. It would also add an
+object store to transfer, privacy deletion and cascades. Revisit when files pass a few GB. A
+shared Resend sender for hosted workspaces: William decided on 14 Dec that there is no
+self-serve hosted service (open source, or an enterprise build per client), so there are no
+hosted workspaces to send for. The cost view prices usage at Railway's rates and says it's an
+estimate; the app can't read a host's bill.
 ## 2026-12-15 — The setup wizard, help and the tour, the story strip, dark public pages
 
 William asked for the first ten minutes and the app's visuals to be plug-and-play for a

@@ -22,6 +22,8 @@ import { STARTERS } from "../src/lib/starters.ts";
 import { OWNER_TOOLS, SCOPED_TOOLS, toolAllowed, jobScope, MEMBER_ROLES } from "../src/lib/team.ts";
 import { sections, pending, cut } from "./release.mjs";
 import { readFileSync } from "node:fs";
+import { shouldTick, IDLE_AFTER_MS } from "../src/lib/idle.ts";
+import { monthlyEstimate } from "../src/lib/cost.ts";
 import { signV4, amzDate } from "../src/lib/s3.ts";
 import { interviewIcs, fold, escapeText, readableTime, nextMorning } from "../src/lib/ics.ts";
 import { parseProfile } from "../src/lib/profile-parse.ts";
@@ -645,6 +647,19 @@ test("web push: RFC 8291's own example encrypts byte for byte, and a message rou
   const auth = Buffer.alloc(16, 7);
   const sealed = encryptPayload({ p256dh: ua.getPublicKey().toString("base64url"), auth: auth.toString("base64url") }, '{"title":"A tier"}');
   assert.equal(decryptPayload({ privateKey: ua.getPrivateKey(), publicKey: ua.getPublicKey(), auth }, sealed), '{"title":"A tier"}');
+});
+
+test("the loop goes quiet only when sleep when idle is on and nothing happened", () => {
+  const now = 10 * IDLE_AFTER_MS;
+  assert.equal(shouldTick({ sleepWhenIdle: null, last: 0 }, now), true, "before the setting is read it must tick");
+  assert.equal(shouldTick({ sleepWhenIdle: false, last: 0 }, now), true);
+  assert.equal(shouldTick({ sleepWhenIdle: true, last: now - 1000 }, now), true, "a recent request keeps it running");
+  assert.equal(shouldTick({ sleepWhenIdle: true, last: now - IDLE_AFTER_MS }, now), false);
+});
+
+test("the monthly estimate prices memory and storage at Railway's rates", () => {
+  assert.deepEqual(monthlyEstimate({ memoryBytes: 200e6, storedBytes: 1e9 }), { memory: 2, storage: 0.15, total: 2.15 });
+  assert.equal(monthlyEstimate({ memoryBytes: 200e6, storedBytes: 0, awakeShare: 0.25 }).memory, 0.5);
 });
 
 test("pay transparency: a place whose law asks for a range is flagged without one, and nowhere else", () => {

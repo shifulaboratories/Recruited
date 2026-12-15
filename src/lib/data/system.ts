@@ -1,6 +1,8 @@
 import { db, SLOW_MS } from "@/lib/db";
 import { UserError } from "@/lib/data/errors";
-import { addressWarning, publicAddress, spamCheckStatus } from "@/lib/data/settings";
+import { addressWarning, publicAddress, sleepWhenIdle, spamCheckStatus } from "@/lib/data/settings";
+import { IDLE_AFTER_MS, lastActivity } from "@/lib/idle";
+import { monthlyEstimate, RAILWAY_RATES } from "@/lib/cost";
 
 /**
  * The instance's own health: whether the database answers, which migration it
@@ -40,7 +42,7 @@ export async function instanceHealth(userId: string) {
     SELECT migration_name, finished_at FROM "_prisma_migrations" ORDER BY started_at DESC LIMIT 1`;
   const week = new Date(Date.now() - 7 * 86400_000);
   const { lastRuns } = await import("@/lib/data/scheduled");
-  const [users, jobs, applications, errorsThisWeek, recentErrors, spam, address, loop, alerted, slowThisWeek, slowest] = await Promise.all([
+  const [users, jobs, applications, errorsThisWeek, recentErrors, spam, address, loop, alerted, slowThisWeek, slowest, use, sleeping] = await Promise.all([
     db.user.count(),
     db.job.count({ where: { archivedAt: null } }),
     db.application.count({ where: { archivedAt: null, job: { archivedAt: null } } }),
@@ -52,6 +54,8 @@ export async function instanceHealth(userId: string) {
     lastErrorAlert(),
     db.slowQuery.count({ where: { createdAt: { gte: week } } }),
     db.slowQuery.findMany({ where: { createdAt: { gte: week } }, orderBy: { ms: "desc" }, take: 10, select: { ms: true, query: true, createdAt: true } }),
+    usage(),
+    sleepWhenIdle(),
   ]);
   return {
     database: { ok: true, roundTripMs: dbMs, latestMigration: migrations[0]?.migration_name ?? null, migrationFinished: !!migrations[0]?.finished_at },
@@ -61,6 +65,53 @@ export async function instanceHealth(userId: string) {
     errors: { lastSevenDays: errorsThisWeek, recent: recentErrors, alertAt: `${ALERT_AT} in an hour, mailed to the owner at most once a day`, lastAlertSent: alerted },
     backgroundJobs: loop,
     slowQueries: { thresholdMs: SLOW_MS, lastSevenDays: slowThisWeek, slowest: slowest.map((q) => ({ ms: q.ms, query: q.query.slice(0, 240), at: q.createdAt })) },
+    usage: use,
+    sleepWhenIdle: { on: sleeping, idleAfterMinutes: IDLE_AFTER_MS / 60_000, lastActivity: lastActivity() },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// What the instance uses, and roughly what that costs. The app can't read the
+// host's bill, so it reports what it can measure (this process's memory, the
+// database's size, the files and mail each workspace accounts for) and prices
+// it at Railway's published rates, labelled as an estimate. The host's own
+// usage page is the authority. Per workspace it is sizes and counts only:
+// which company holds how many bytes, never what any of it says.
+// ---------------------------------------------------------------------------
+
+async function usage() {
+  const month = new Date(Date.now() - 30 * 86400_000);
+  // Sizes and counts include archived records on purpose: they still take up
+  // the bytes this reports, until the retention sweep or a person deletes them.
+  const [size, files, apps, sent] = await Promise.all([
+    db.$queryRaw<{ bytes: bigint }[]>`SELECT pg_database_size(current_database()) AS bytes`,
+    db.upload.groupBy({ by: ["userId"], _sum: { size: true }, _count: { _all: true } }),
+    db.application.groupBy({ by: ["userId"], _count: { _all: true } }),
+    db.message.groupBy({ by: ["userId"], where: { sentVia: "mailbox", sentAt: { gte: month } }, _count: { _all: true } }),
+  ]);
+  const ids = Array.from(new Set([...files, ...apps, ...sent].map((r) => r.userId)));
+  const names = await db.user.findMany({ where: { id: { in: ids } }, select: { id: true, companyName: true } });
+  const databaseBytes = Number(size[0]?.bytes ?? 0);
+  const memoryBytes = process.memoryUsage().rss;
+  const workspaces = ids
+    .map((id) => {
+      const f = files.find((r) => r.userId === id);
+      return {
+        company: names.find((n) => n.id === id)?.companyName || "(no company name)",
+        applications: apps.find((r) => r.userId === id)?._count._all ?? 0,
+        files: f?._count._all ?? 0,
+        fileBytes: f?._sum.size ?? 0,
+        mailSentLast30Days: sent.find((r) => r.userId === id)?._count._all ?? 0,
+      };
+    })
+    .sort((a, b) => b.fileBytes - a.fileBytes || b.applications - a.applications)
+    .slice(0, 20);
+  return {
+    appMemoryBytes: memoryBytes,
+    databaseBytes,
+    fileBytes: files.reduce((n, r) => n + (r._sum.size ?? 0), 0),
+    estimatedMonthlyUsd: { ...monthlyEstimate({ memoryBytes, storedBytes: databaseBytes }), rates: RAILWAY_RATES, note: "This app process awake all month plus the database's size on disk, at Railway's rates. The database server's own memory isn't visible from here, and sleeping when idle cuts the memory part by the share of time asleep." },
+    workspaces,
   };
 }
 
