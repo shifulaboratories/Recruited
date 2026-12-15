@@ -13,9 +13,10 @@ export async function register() {
     await provisionOwner();
     // The background loop: the retention sweep, receipt retries, the error alert and pruning, each
     // when it's due by its own last run, checked every five minutes from a minute
-    // after start. See src/lib/data/scheduled.ts.
-    const { runDue } = await import("@/lib/data/scheduled");
-    const tick = () => void runDue();
+    // after start. See src/lib/data/scheduled.ts. With "sleep when idle" on, a tick
+    // with nothing happening does nothing, so the host can stop the instance (src/lib/idle.ts).
+    const scheduled = await import("@/lib/data/scheduled");
+    const tick = () => void scheduled.tick();
     setTimeout(tick, 60_000).unref();
     setInterval(tick, 5 * 60_000).unref();
   }

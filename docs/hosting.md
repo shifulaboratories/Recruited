@@ -56,6 +56,30 @@ answers 200 once the database does and says whether every migration is applied. 
 builds with Nixpacks rather than the Dockerfile on purpose; see the comment at the top
 of `docker/Dockerfile`.
 
+### Sleeping when idle
+
+Most of a small instance's bill is the app holding about 200 MB of memory around the
+clock, which is roughly $2 a month at Railway's rates whether anyone uses it or not.
+Railway can stop a quiet service and start it again on the next request; it calls this
+Serverless. To use it:
+
+1. In Recruited, Settings, Health, turn on **Sleep when idle** (or ask Claude to). After
+   four minutes with no requests, the background jobs pause instead of checking the
+   database every five minutes, which is what would otherwise keep the app awake.
+2. In Railway, on the app's service, Settings, Deploy, turn on **Serverless**, then
+   redeploy. Railway applies it to the next deployment, not the running one.
+
+What changes: the first request after a sleep takes a few seconds while the app starts,
+and Railway notes that it can answer 502 once. Anything scheduled waits until the app is
+next awake: a message you scheduled to send later, interview reminders, the daily
+brief, the nightly offsite backup. They all run within a minute of waking. If you rely
+on them, have something request `/api/health` every hour (an uptime checker works), and
+the app wakes, runs what's due and goes back to sleep. Leave the database awake; it
+holds the data and costs well under a dollar a month at this size.
+
+Settings, Health, Usage and cost shows what the instance holds and an estimate of its
+monthly cost at Railway's rates. Railway's own usage page is the real figure.
+
 ## Docker
 
 You need `docker-compose.yml` from this repository, nothing else. Give the database

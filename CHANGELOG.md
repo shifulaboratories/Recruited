@@ -7,6 +7,12 @@ says so.
 
 ## Unreleased
 
+- Sleep when idle: an owner setting (Settings, Health, or `update_company`) that pauses
+  the background jobs after four quiet minutes, so a host that stops idle apps, such as
+  Railway's Serverless, can stop this one. Off by default. See the hosting guide.
+- Usage and cost on the Health tab and in `instance_health`: the app's memory, the
+  database's size, files per workspace, and a monthly estimate at Railway's rates.
+
 ## 0.3.0 — 14 December 2026
 
 - A voluntary demographics survey for US roles, offered after applying and kept apart

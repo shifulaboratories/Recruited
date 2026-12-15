@@ -1516,6 +1516,7 @@ export const TOOLS: McpTool[] = [
       "careers_slug sets the careers page's address, /careers/<slug>: a public page listing every open job that has a LIVE listing on the careers board, which is also the only kind of apply page search engines and Google for Jobs may index. Ask the person what they want it called; their company name in lowercase is the usual choice. Empty string takes the page down. " +
       "retention_months and privacy_email set what every apply form's privacy notice tells applicants: how long their data is kept after the role closes (default 12; 0 keeps it until someone deletes it) and where to write to see or delete it. Recruited enforces the period itself: once a day it deletes applications whose job closed longer ago than that, except hires, and the daily brief warns 30 days ahead. Ask the person for both rather than choosing; laws differ by country. " +
       "public_address is the address applicants reach this instance at, like https://hire.acme.com: every link Recruited hands out (apply, screening, status, booking, careers, receipts) starts with it. Set it when the person moves to their own domain or says links show the wrong address; only the instance's owner can. Empty string goes back to whatever address the request came in on. " +
+      "sleep_when_idle, owner only, is for a host that stops a quiet app and starts it on the next request (Serverless on Railway): true pauses the background jobs after four quiet minutes so the host can stop it, which cuts the bill; scheduled sends and interview reminders then go out only once something wakes the instance. Set it only when the person asks to save money or says they turned on sleeping at their host. " +
       "Returns the careers page's full URL once a slug is set, the privacy settings, and the public address with a warning if applicants can't use it.",
     inputSchema: object({
       company_name: str("The company's name."),
@@ -1525,6 +1526,7 @@ export const TOOLS: McpTool[] = [
       retention_months: num("Months to keep an applicant's data after their role closes, 0 to 120. 0 keeps it until deleted."),
       privacy_email: str("The address applicants write to about their data, shown on every apply form. Empty string falls back to the connected mailbox's address, if any."),
       public_address: str("Where applicants reach this instance, e.g. 'https://hire.acme.com'. Empty string clears it. Owner only."),
+      sleep_when_idle: bool("true lets a host that sleeps idle apps stop this one; false keeps the background jobs running every five minutes. Owner only."),
     }),
     annotations: SET,
     handler: async (args, ctx) => {
@@ -1538,6 +1540,7 @@ export const TOOLS: McpTool[] = [
       const addressGiven = s(args, "public_address");
       const address = addressGiven !== undefined ? await settings.setPublicAddress(ctx.person.id, addressGiven) : null;
       const current = address?.publicAddress ?? (await settings.publicAddress());
+      const sleep = typeof args.sleep_when_idle === "boolean" ? (await settings.setSleepWhenIdle(ctx.person.id, args.sleep_when_idle)).sleepWhenIdle : await settings.sleepWhenIdle();
       return {
         companyName: u.companyName,
         about: u.companyAbout,
@@ -1549,6 +1552,7 @@ export const TOOLS: McpTool[] = [
         privacyEmail: p.privacyEmail,
         publicAddress: current,
         publicAddressWarning: settings.addressWarning(current),
+        sleepWhenIdle: sleep,
       };
     },
   },
@@ -1581,6 +1585,7 @@ export const TOOLS: McpTool[] = [
       "the errors the server caught: how many in the last seven days and the newest twenty, each with where it happened, the message and when, and when the last error alert email went out (20 or more errors in an hour mails the owner, at most once a day), " +
       "and when each background job last ran, " +
       "and slow database queries: how many took 500 ms or more in the last seven days and the ten slowest, as SQL with placeholders (never the values). A few slow queries on a big workspace are normal; many on the same statement are worth reporting as an issue. " +
+      "Also `usage`: this app's memory, the database's size, applicants' files, the twenty biggest workspaces by files (company, counts and bytes only) and an estimated monthly cost at Railway's rates, which is an estimate to quote as one; the host's own usage page is the real figure. And whether sleep when idle is on. " +
       "Read-only. Explain an error in plain words and say what the person can do; don't guess at causes the message doesn't support.",
     inputSchema: object({}),
     annotations: READ,

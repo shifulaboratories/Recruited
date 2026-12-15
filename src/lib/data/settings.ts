@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { UserError } from "@/lib/data/errors";
+import { rememberSleepWhenIdle } from "@/lib/idle";
 
 /**
  * Instance settings. Instance-level, not content: a setting configures the
@@ -106,4 +107,27 @@ export async function setPublicAddress(userId: string, input: string) {
   }
   await db.setting.upsert({ where: { key: PUBLIC_URL }, create: { key: PUBLIC_URL, value: origin }, update: { value: origin } });
   return { publicAddress: origin, warning: addressWarning(origin) };
+}
+
+// ---------------------------------------------------------------------------
+// Sleep when idle: for a host that stops a quiet instance and starts it again
+// on the next request, which only works if the background loop goes quiet
+// too. Off by default, because on a host that never sleeps it changes nothing
+// for the better, and on one that does, scheduled sends and reminders wait
+// until something wakes the instance. See src/lib/idle.ts.
+// ---------------------------------------------------------------------------
+
+const SLEEP = "instance.sleepWhenIdle";
+
+export async function sleepWhenIdle(): Promise<boolean> {
+  return (await db.setting.findUnique({ where: { key: SLEEP } }))?.value === "on";
+}
+
+/** Turn it on or off. Owner only. Returns what's stored now. */
+export async function setSleepWhenIdle(userId: string, on: boolean) {
+  await requireOwner(userId);
+  if (on) await db.setting.upsert({ where: { key: SLEEP }, create: { key: SLEEP, value: "on" }, update: { value: "on" } });
+  else await db.setting.deleteMany({ where: { key: SLEEP } });
+  rememberSleepWhenIdle(on);
+  return { sleepWhenIdle: on };
 }
