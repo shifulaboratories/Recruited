@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { UserError } from "@/lib/data/errors";
 import { requireJob } from "@/lib/data/jobs";
 import { addApplicant } from "@/lib/data/applications";
-import { guessBoard, IMPORT_FIELDS, mapColumns, MAX_IMPORT_ROWS, parseCsv, rowsToApplicants, type ImportField } from "@/lib/csv";
+import { guessBoard, IMPORT_FIELDS, mapColumns, MAX_IMPORT_ROWS, parseCsvLines, rowsToApplicants, type ImportField } from "@/lib/csv";
 
 /**
  * Add everyone in a board's applicant export to one job at once. A dry run
@@ -28,7 +28,8 @@ export async function importApplicants(userId: string, input: ImportInput) {
     listing = await db.listing.findFirst({ where: { id: input.listingId, userId, jobId: job.id }, select: { id: true, board: true, variant: true } });
     if (!listing) throw new UserError("That listing isn't one of this job's.");
   }
-  const rows = parseCsv(input.csv);
+  const withLines = parseCsvLines(input.csv);
+  const rows = withLines.map((r) => r.cells);
   if (rows.length < 2) throw new UserError("The file needs a header row and at least one applicant.");
   if (rows.length - 1 > MAX_IMPORT_ROWS) throw new UserError(`That's ${rows.length - 1} rows; import at most ${MAX_IMPORT_ROWS} at a time.`);
   const headers = rows[0].map((h) => h.trim());
@@ -39,7 +40,7 @@ export async function importApplicants(userId: string, input: ImportInput) {
 
   const board = guessBoard(headers);
   const source = (input.source ?? "").trim() || (listing ? "" : board ? `${board} export` : "csv import");
-  const parsed = rowsToApplicants(rows, map);
+  const parsed = rowsToApplicants(rows, map, withLines.map((r) => r.line));
 
   const emails = parsed.filter((r) => !r.problem).map((r) => r.email);
   const existing = await db.application.findMany({

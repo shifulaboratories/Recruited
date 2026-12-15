@@ -1,4 +1,5 @@
 import { FormErrors, type PublicPayload } from "@/lib/data/public";
+import { parseJson } from "@/lib/json";
 import { UserError } from "@/lib/data/errors";
 import { MAX_TOTAL_BYTES } from "@/lib/files";
 import { clientAddress, overLimit, TOO_MANY, type Route } from "@/lib/data/ratelimit";
@@ -42,7 +43,7 @@ export async function handlePublicSubmit(request: Request, route: Route, target:
   if (text.length > 400_000) return Response.json({ error: "That's more than this form accepts." }, { status: 413 });
   let raw: Record<string, unknown>;
   try {
-    raw = JSON.parse(text);
+    raw = parseJson(text) as Record<string, unknown>;
   } catch {
     return Response.json({ error: "The form didn't arrive in one piece. Try again." }, { status: 400 });
   }

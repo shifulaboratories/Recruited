@@ -3,9 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { classifyOrigin, readTelemetry, styleSignals, styleLabel, timeOnAnswer, EMPTY_TELEMETRY } from "../src/lib/provenance.ts";
 import { renderListing, toPlain, toHtml, lintListing, boardByKey, BOARDS } from "../src/lib/boards.ts";
-import { QuestionsSchema, failedKnockouts, validateAnswer, readQuestions, answerPoints, formPoints } from "../src/lib/forms.ts";
+import { QuestionsSchema, failedKnockouts, validateAnswer, normalizeAnswer, readQuestions, answerPoints, formPoints } from "../src/lib/forms.ts";
+import { parseJson } from "../src/lib/json.ts";
 import { mailtoLink, KIND_GUIDANCE, MESSAGE_KINDS, renderReceipt, DEFAULT_RECEIPT_BODY, DEFAULT_RECEIPT_SUBJECT } from "../src/lib/messages.ts";
-import { parseCsv, mapColumns, guessBoard, rowsToApplicants } from "../src/lib/csv.ts";
+import { parseCsv, parseCsvLines, mapColumns, guessBoard, rowsToApplicants } from "../src/lib/csv.ts";
 import { panelView, offerChanges, readRatings, formatOfferPay, panelState, canSeeVerdict, ratingGrid } from "../src/lib/scorecards.ts";
 import { payTransparencyWarning, offerBandWarning } from "../src/lib/pay.ts";
 import { KitsSchema, parseKitText, kitText, kitFor } from "../src/lib/kits.ts";
@@ -139,6 +140,23 @@ test("forms: schema rules, knockouts and validation", () => {
   assert.equal(readQuestions([{ id: "x", label: "X", type: "nope" }, qs[2]]).length, 1);
 });
 
+test("forms: a link typed without https:// is kept as a link, and other text is left to validation", () => {
+  const url = { id: "site", label: "Site", type: "url", required: false, help: "", options: [], accept: "image_or_pdf", brief: "", maxSeconds: 90 };
+  assert.equal(normalizeAnswer(url, "linkedin.com/in/jane"), "https://linkedin.com/in/jane");
+  assert.equal(normalizeAnswer(url, " www.jane.dev "), "https://www.jane.dev");
+  assert.equal(normalizeAnswer(url, "https://jane.dev"), "https://jane.dev");
+  assert.equal(normalizeAnswer(url, "javascript:alert(1)"), "javascript:alert(1)");
+  assert.equal(normalizeAnswer(url, "my portfolio"), "my portfolio");
+  assert.equal(validateAnswer(url, normalizeAnswer(url, "linkedin.com/in/jane")), null);
+  assert.notEqual(validateAnswer(url, normalizeAnswer(url, "javascript:alert(1)")), null);
+  assert.equal(normalizeAnswer({ ...url, type: "short_text" }, "jane.dev"), "jane.dev");
+});
+
+test("json: a NUL in any string is dropped, because Postgres can't store one", () => {
+  const v = parseJson('{"a":"x\\u0000y","b":["\\u0000"],"c":{"d":"ok"},"n":1}');
+  assert.deepEqual(v, { a: "xy", b: [""], c: { d: "ok" }, n: 1 });
+});
+
 import { sniffMime, accepts, cleanFilename } from "../src/lib/files.ts";
 
 test("files: the type comes from the bytes, not the name", () => {
@@ -189,6 +207,16 @@ test("csv: LinkedIn-style headers map by alias, and the rest becomes a note", ()
   assert.equal(out[1].problem, "no email address");
   assert.match(out[2].problem, /isn't an email/);
   assert.equal(out[3].problem, "same email as an earlier row");
+});
+
+test("csv: a skipped row is reported on the line it sits on, past blank rows and quoted line breaks", () => {
+  const text = 'Name,Email,Note\r\nAna,ana@x.co,"two\nlines"\r\n\r\nCy,not-an-email,\r\nBo,bo@x.co,';
+  const lines = parseCsvLines(text);
+  assert.deepEqual(lines.map((r) => r.line), [1, 2, 5, 6]);
+  const rows = lines.map((r) => r.cells);
+  const out = rowsToApplicants(rows, mapColumns(rows[0]), lines.map((r) => r.line));
+  assert.deepEqual(out.map((r) => r.line), [2, 5, 6]);
+  assert.match(out[1].problem, /isn't an email/);
 });
 
 test("csv: a named column beats the guess", () => {

@@ -1,6 +1,7 @@
 import { OAuthError, registerClient } from "@/lib/data/oauth";
 import { corsHeaders } from "@/lib/mcp/handler";
 import { json } from "@/lib/mcp/oauth-meta";
+import { parseJson } from "@/lib/json";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   let meta: Record<string, unknown>;
   try {
-    meta = await request.json();
+    meta = parseJson(await request.text()) as Record<string, unknown>;
   } catch {
     return json({ error: "invalid_client_metadata", error_description: "Send the client's metadata as JSON." }, 400);
   }

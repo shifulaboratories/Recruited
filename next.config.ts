@@ -48,9 +48,12 @@ const nextConfig: NextConfig = {
   typescript: { ignoreBuildErrors: false },
   serverExternalPackages: ["@prisma/client", "imapflow", "mailparser"],
   poweredByHeader: false,
+  // `next dev` would otherwise append its own agent notes to AGENTS.md, which is a
+  // symlink to CLAUDE.md: every dev run left the working agreement edited.
+  agentRules: false,
   // A fully prefetched page (the next applicant, for J) is reused for 30 seconds,
   // not Next's default five minutes, so a teammate's change shows soon after.
-  experimental: { staleTimes: { static: 30 } },
+  experimental: { staleTimes: { static: 30 }, agentUpgrade: false },
   async headers() {
     return [
       { source: "/:path*", headers: [...common, { key: "Permissions-Policy", value: noDevices }] },

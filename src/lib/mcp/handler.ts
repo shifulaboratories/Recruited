@@ -1,4 +1,5 @@
 import type { User } from "@prisma/client";
+import { parseJson } from "@/lib/json";
 import pkg from "../../../package.json";
 import { UserError } from "@/lib/data/errors";
 import { FormErrors } from "@/lib/data/public";
@@ -99,7 +100,7 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
     });
     record(true);
     if (result && typeof result === "object" && MCP_CONTENT in result) return { content: (result as Record<string, unknown>)[MCP_CONTENT] };
-    const linked = withScreens(name, args ?? {}, result, ctx.baseUrl);
+    const linked = withScreens(name, args ?? {}, result, ctx.baseUrl, !!ctx.seat.panelId);
     return { content: [{ type: "text", text: JSON.stringify(linked, null, 2) }], structuredContent: Array.isArray(linked) ? { items: linked } : linked };
   } catch (e) {
     if (e instanceof FormErrors) return { content: [{ type: "text", text: `${e.message} ${JSON.stringify(e.fields)}` }], isError: true };
@@ -150,7 +151,7 @@ async function handleOne(req: RpcRequest, ctx: McpContext) {
 export async function handleMcpPost(request: Request, person: User, baseUrl: string) {
   let body: unknown;
   try {
-    body = await request.json();
+    body = parseJson(await request.text());
   } catch {
     return Response.json(fail(null, -32700, "Parse error"), { status: 400, headers: corsHeaders() });
   }

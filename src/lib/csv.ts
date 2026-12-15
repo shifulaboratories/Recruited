@@ -10,14 +10,25 @@
 
 /** RFC 4180, plus a leading BOM, CRLF or LF, and tab- or semicolon-separated files. */
 export function parseCsv(text: string): string[][] {
+  return parseCsvLines(text).map((r) => r.cells);
+}
+
+/**
+ * The same rows, each with the line of the file it starts on, counting from 1.
+ * Blank rows are dropped and a quoted field can span lines, so a row's index
+ * says nothing about where it is; the line is what a person can find it by.
+ */
+export function parseCsvLines(text: string): { cells: string[]; line: number }[] {
   const src = text.replace(/^﻿/, "");
   const firstLine = src.split(/\r?\n/, 1)[0] ?? "";
   const count = (ch: string) => firstLine.split(ch).length - 1;
   const sep = count("\t") > count(",") ? "\t" : count(";") > count(",") ? ";" : ",";
-  const rows: string[][] = [];
+  const rows: { cells: string[]; line: number }[] = [];
   let row: string[] = [];
   let field = "";
   let quoted = false;
+  let line = 1;
+  let start = 1;
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
     if (quoted) {
@@ -25,7 +36,10 @@ export function parseCsv(text: string): string[][] {
         field += '"';
         i++;
       } else if (c === '"') quoted = false;
-      else field += c;
+      else {
+        if (c === "\n" || (c === "\r" && src[i + 1] !== "\n")) line++;
+        field += c;
+      }
     } else if (c === '"' && field === "") quoted = true;
     else if (c === sep) {
       row.push(field);
@@ -33,16 +47,17 @@ export function parseCsv(text: string): string[][] {
     } else if (c === "\n" || c === "\r") {
       if (c === "\r" && src[i + 1] === "\n") i++;
       row.push(field);
-      rows.push(row);
+      rows.push({ cells: row, line: start });
       row = [];
       field = "";
+      start = ++line;
     } else field += c;
   }
   if (field !== "" || row.length) {
     row.push(field);
-    rows.push(row);
+    rows.push({ cells: row, line: start });
   }
-  return rows.filter((r) => r.some((f) => f.trim() !== ""));
+  return rows.filter((r) => r.cells.some((f) => f.trim() !== ""));
 }
 
 export const IMPORT_FIELDS = ["name", "first_name", "last_name", "email", "phone", "links"] as const;
@@ -106,7 +121,8 @@ export type ImportRow = {
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function rowsToApplicants(rows: string[][], map: ColumnMap): ImportRow[] {
+/** `lines` is where each row starts in the file (parseCsvLines); without it, rows are taken to be one line each. */
+export function rowsToApplicants(rows: string[][], map: ColumnMap, lines?: number[]): ImportRow[] {
   const [headers, ...body] = rows;
   if (!headers) return [];
   const idx = (h: string) => headers.indexOf(h);
@@ -114,7 +130,7 @@ export function rowsToApplicants(rows: string[][], map: ColumnMap): ImportRow[] 
   const mapped = new Set(Object.values(map).flat());
   const seen = new Set<string>();
   return body.map((r, i) => {
-    const line = i + 2;
+    const line = lines?.[i + 1] ?? i + 2;
     const name = get(r, "name")[0] || [get(r, "first_name")[0], get(r, "last_name")[0]].filter(Boolean).join(" ");
     const email = (get(r, "email")[0] ?? "").toLowerCase();
     const links = get(r, "links").flatMap((v) => v.split(/[\s,;]+/)).filter((v) => /^https?:\/\//i.test(v));

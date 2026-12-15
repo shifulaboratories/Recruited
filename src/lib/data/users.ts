@@ -105,8 +105,15 @@ export async function updateAccount(
     if (c && (await db.user.findFirst({ where: { careersSlug: c, NOT: { id: userId } } }))) throw new UserError("Another workspace on this instance uses that careers address.");
     data.careersSlug = c || null;
   }
-  if (input.name !== undefined) data.name = input.name.trim();
-  if (input.companyName !== undefined) data.companyName = input.companyName.trim();
+  if (input.name !== undefined) {
+    if (!input.name.trim()) throw new UserError("Your name can't be blank; teammates and applicants see it.");
+    data.name = input.name.trim();
+  }
+  if (input.companyName !== undefined) {
+    // Every apply page, careers page and email leads with it, so it can change but not go blank.
+    if (!input.companyName.trim()) throw new UserError("The company name can't be blank; every apply page leads with it.");
+    data.companyName = input.companyName.trim();
+  }
   if (input.companyAbout !== undefined) {
     if (input.companyAbout.length > 2000) throw new UserError("Keep the company description under 2000 characters.");
     data.companyAbout = input.companyAbout.trim();

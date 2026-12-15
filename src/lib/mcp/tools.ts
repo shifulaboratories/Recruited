@@ -361,7 +361,10 @@ export const TOOLS: McpTool[] = [
           status: made.job.status,
           questions: made.questions,
           listings: made.listings,
-          next: "Ask for pay, hours and which questions are must-haves; then update_job and update_form, and update_listing to put a listing live.",
+          next:
+            input.salaryMin == null && input.salaryMax == null
+              ? "Ask for pay, hours and which questions are must-haves; then update_job and update_form, and update_listing to put a listing live."
+              : "Pay is set. Ask for hours and which questions are must-haves; then update_form, and update_listing to put a listing live.",
         };
       }
       const j = await jobs.createJob(ctx.userId, { ...input, title: need(args, "title") }, actorOf(ctx));
@@ -1047,6 +1050,8 @@ export const TOOLS: McpTool[] = [
       if (offer !== undefined) {
         if (!Array.isArray(offer) || offer.some((t) => typeof t !== "string")) throw new UserError("offer_times is a list of ISO 8601 times.");
         if (input.scheduledAt && offer.length) throw new UserError("Give either scheduled_at or offer_times, not both.");
+        // Checked before anything is written, so a bad time doesn't leave a new round behind with no time on it.
+        if (offer.length) interviews.offerSlots(offer as string[]);
       }
       const id = s(args, "interview_id");
       if (id && input.status === "NO_SHOW" && Array.isArray(offer) && offer.length) {
@@ -2141,7 +2146,7 @@ const INTERVIEW_SCREEN = new Set(["schedule_interview", "list_interviews", "reco
  * (`applications`, `people`) each get their own. Added in one place, after the
  * handler, so a new tool gets links by taking job_id or application_id.
  */
-export function withScreens(name: string, args: Json, result: unknown, base: string): unknown {
+export function withScreens(name: string, args: Json, result: unknown, base: string, interviewer = false): unknown {
   const job = (id: unknown) => (typeof id === "string" ? `${base}/jobs/${id}` : undefined);
   const app = (id: unknown) => (typeof id === "string" ? `${base}/applications/${id}` : undefined);
   const tag = (o: unknown, url: string | undefined) =>
@@ -2156,7 +2161,10 @@ export function withScreens(name: string, args: Json, result: unknown, base: str
     : APPLICATION_SCREEN.has(name)
       ? app(r.id)
       : INTERVIEW_SCREEN.has(name)
-        ? `${base}/interviews`
+        ? // Only an interviewer has the Interviews page; everyone else sees an interview on its applicant's page.
+          interviewer
+          ? `${base}/interviews`
+          : (app(r.applicationId) ?? app(args.application_id) ?? job(args.job_id) ?? `${base}/jobs`)
         : app(args.application_id) ?? job(args.job_id) ?? job(r.jobId);
   return tag(r, top);
 }

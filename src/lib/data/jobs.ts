@@ -78,8 +78,12 @@ function check(input: JobInput) {
     throw new UserError(`employmentType is one of ${EMPLOYMENT_TYPES.join(", ")}.`);
   if (input.salaryPeriod && !(SALARY_PERIODS as readonly string[]).includes(input.salaryPeriod))
     throw new UserError(`salaryPeriod is one of ${SALARY_PERIODS.join(", ")}.`);
+  for (const pay of [input.salaryMin, input.salaryMax])
+    if (pay != null && (!Number.isFinite(pay) || pay < 0)) throw new UserError("Pay is a number of 0 or more. Leave it out if it isn't decided yet.");
   if (input.salaryMin != null && input.salaryMax != null && input.salaryMin > input.salaryMax)
-    throw new UserError("salaryMin is larger than salaryMax.");
+    throw new UserError("The bottom of the pay range is above the top. Swap them, or give one number.");
+  if (input.salaryCurrency !== undefined && !/^[A-Za-z]{3}$/.test(input.salaryCurrency.trim()))
+    throw new UserError("The currency is a three-letter code, like USD, EUR or PHP.");
   if (input.title !== undefined && !input.title.trim()) throw new UserError("A job needs a title.");
   if (input.afterApply && input.afterApply.split("\n").filter((l) => l.trim()).length > 6) throw new UserError("Keep what happens next to six steps or fewer, one per line.");
 }
@@ -98,7 +102,7 @@ export async function createJob(userId: string, input: JobInput & { title: strin
       employmentType: input.employmentType ?? "full_time",
       salaryMin: input.salaryMin ?? null,
       salaryMax: input.salaryMax ?? null,
-      salaryCurrency: (input.salaryCurrency ?? "USD").toUpperCase(),
+      salaryCurrency: (input.salaryCurrency ?? "USD").trim().toUpperCase(),
       salaryPeriod: input.salaryPeriod ?? "year",
       description: input.description ?? "",
       rubric: input.rubric ?? "",
@@ -132,7 +136,7 @@ export async function updateJob(userId: string, jobId: string, input: JobInput, 
   // The retention clock (privacy.ts) starts when a job closes, and stops if it reopens.
   if (input.status === "CLOSED" && job.status !== "CLOSED") data.closedAt = new Date();
   if (input.status && input.status !== "CLOSED") data.closedAt = null;
-  if (typeof data.salaryCurrency === "string") data.salaryCurrency = data.salaryCurrency.toUpperCase();
+  if (typeof data.salaryCurrency === "string") data.salaryCurrency = data.salaryCurrency.trim().toUpperCase();
   const updated = await db.job.update({ where: { id: jobId }, data });
   const pendingApproval = opening ? await openOrAsk(userId, jobId, actor) : null;
   return { ...updated, status: opening && !pendingApproval ? ("OPEN" as JobStatus) : updated.status, pendingApproval };
@@ -164,7 +168,7 @@ export async function duplicateJob(userId: string, jobId: string, input: JobInpu
         employmentType: input.employmentType ?? from.employmentType,
         salaryMin: input.salaryMin !== undefined ? input.salaryMin : from.salaryMin,
         salaryMax: input.salaryMax !== undefined ? input.salaryMax : from.salaryMax,
-        salaryCurrency: (input.salaryCurrency ?? from.salaryCurrency).toUpperCase(),
+        salaryCurrency: (input.salaryCurrency ?? from.salaryCurrency).trim().toUpperCase(),
         salaryPeriod: input.salaryPeriod ?? from.salaryPeriod,
         description: input.description ?? from.description,
         rubric: input.rubric ?? from.rubric,

@@ -140,6 +140,18 @@ export function failedKnockouts(questions: FormQuestion[], answers: Record<strin
   return failed;
 }
 
+/**
+ * An answer as it should be kept. A link typed without its scheme, like
+ * linkedin.com/in/jane, gets https:// in front: people type links that way,
+ * and turning one away for it costs an applicant for nothing. Anything that
+ * doesn't look like a web address is left alone for validateAnswer to judge.
+ */
+export function normalizeAnswer(q: FormQuestion, value: string): string {
+  const v = value.trim();
+  if (q.type === "url" && v && !/^[a-z][a-z0-9+.-]*:/i.test(v) && /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(v)) return `https://${v}`;
+  return value;
+}
+
 /** Check one answer against its question's type. Returns an error to show, or null. */
 export function validateAnswer(q: FormQuestion, value: string): string | null {
   const v = value.trim();

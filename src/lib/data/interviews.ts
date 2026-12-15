@@ -153,6 +153,26 @@ export function bookingPath(token: string) {
 }
 
 /**
+ * The times to offer, checked: at most twelve, each a real time still ahead,
+ * earliest first without repeats. Exported so a caller that makes or changes
+ * the interview first can check them before it writes anything.
+ */
+export function offerSlots(times: string[]) {
+  if (times.length > 12) throw new UserError("Offer at most twelve times.");
+  const now = Date.now();
+  const parsed = times.map((t) => {
+    const d = when(t, "offer_times");
+    if (!d) throw new UserError("One of the offer_times is empty. Give each as ISO 8601, e.g. 2026-11-20T14:00:00+08:00.");
+    return d.getTime();
+  });
+  const slots = Array.from(new Set(parsed))
+    .sort((a, b) => a - b)
+    .map((t) => new Date(t));
+  if (slots.some((d) => d.getTime() < now)) throw new UserError("One of those times has already passed.");
+  return slots;
+}
+
+/**
  * Offer the applicant times to pick from instead of fixing one: they open a
  * booking link (/book/<token>), see the times in their own time zone, and the
  * one they pick becomes scheduledAt. Offering again replaces the times and
@@ -163,12 +183,7 @@ export async function offerTimes(userId: string, interviewId: string, times: str
   if (!times.length) {
     return db.interview.update({ where: { id: i.id }, data: { slots: [], bookToken: null } });
   }
-  if (times.length > 12) throw new UserError("Offer at most twelve times.");
-  const now = Date.now();
-  const slots = Array.from(new Set(times.map((t) => when(t, "offer_times")!.getTime())))
-    .sort((a, b) => a - b)
-    .map((t) => new Date(t));
-  if (slots.some((d) => d.getTime() < now)) throw new UserError("One of those times has already passed.");
+  const slots = offerSlots(times);
   return db.interview.update({
     where: { id: i.id },
     data: { slots, bookToken: i.bookToken ?? secret("bk"), scheduledAt: null, status: "SCHEDULED" },
