@@ -15,6 +15,8 @@ says so.
 - The applicant, job and Applicants pages make their database reads side by side
   instead of one after another, and long lists no longer prefetch a page per row as
   you scroll.
+- J and K no longer leave the loading skeleton up for up to ten seconds over an
+  applicant who has already arrived.
 - Sleep when idle: an owner setting (Settings, Health, or `update_company`) that pauses
   the background jobs after four quiet minutes, so a host that stops idle apps, such as
   Railway's Serverless, can stop this one. Off by default. See the hosting guide.

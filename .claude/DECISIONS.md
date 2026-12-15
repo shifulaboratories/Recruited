@@ -1373,3 +1373,9 @@ Profiled every app screen against the sample workspace cloned to 30,000 applican
 - **Bundle.** Every app screen loads ~150 kB of gzipped JS, of which ~110 kB is React
   and Next; the app's own share is ~40 kB with no stray library, so nothing was cut.
   The 500-card board and 200-row list are 1.2 MB of HTML but 25-36 kB gzipped.
+- **J's skeleton.** NavPending cleared its skeleton when the layout's children changed,
+  but between two pages under one segment (applicant to applicant) the layout keeps the
+  same children element, so after J the skeleton covered the new applicant until its
+  ten-second timeout. It now also clears on a new pathname or query, which changes in
+  the same commit as the page. Same on main before this; seen only with timing on a
+  big workspace.
