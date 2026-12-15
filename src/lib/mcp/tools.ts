@@ -90,6 +90,8 @@ const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true,
 const ADD = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 const SET = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const REPLACE = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
+/** Changes things, and one of its options deletes something for good (a plan line, a template). */
+const SET_OR_DELETE = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
 /** Leaves the building: an email that can't be recalled. */
 const SEND = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
 
@@ -284,7 +286,7 @@ export const TOOLS: McpTool[] = [
     name: "list_jobs",
     title: "List jobs",
     description:
-      "Every role in this workspace with its status, listings and how many applicants sit in each stage. Start here when the person mentions a role by name, to get its id.",
+      "Every role in this workspace with its status, pay, its listings (each with the id update_listing and get_listing take) and how many applicants sit in each stage. Start here when the person mentions a role by name, to get its id.",
     inputSchema: object({ status: oneOf(JOB_STATUS, "Only jobs in this status.") }),
     annotations: READ,
     handler: async (args, ctx) =>
@@ -295,7 +297,7 @@ export const TOOLS: McpTool[] = [
         pay: jobs.formatPay(j),
         applicants: j.applicants,
         stages: j.stages,
-        listings: j.listings.map((l) => `${l.board} ${l.variant} (${l.status.toLowerCase()})`),
+        listings: j.listings.map((l) => ({ id: l.id, board: l.board, variant: l.variant, status: l.status })),
       })),
   },
   {
@@ -385,7 +387,7 @@ export const TOOLS: McpTool[] = [
       "payWarning, when present, says the job's location likely requires a pay range in postings and none is set.",
     inputSchema: object(
       {
-        job_id: str("The job's id."),
+        job_id: str("The job's id, from list_jobs."),
         ...JOB_FIELDS,
         status: oneOf(JOB_STATUS, "DRAFT, OPEN or CLOSED."),
         stages: {
@@ -449,7 +451,7 @@ export const TOOLS: McpTool[] = [
         },
       },
     }),
-    annotations: SET,
+    annotations: SET_OR_DELETE,
     handler: async (args, ctx) => {
       let saved: Json = {};
       if (args.lines !== undefined) {
@@ -489,7 +491,7 @@ export const TOOLS: McpTool[] = [
       "The owner answers a teammate's request for sign-off: opening a job, extending an offer, or a hiring-plan line. A yes applies it (the job opens, the offer is marked extended, the line joins the plan); a no leaves it as it was. Either way the reason is kept. " +
       "Only when the owner says which and why: read them the request first (hiring_plan or daily_brief lists what's waiting). Never decide on their behalf. Without approval_id it lists requests, pending first.",
     inputSchema: object({
-      approval_id: str("The request's id."),
+      approval_id: str("The request's id, from hiring_plan's waitingForApproval or this tool without arguments."),
       approve: bool("true to approve, false to decline."),
       reason: str("The owner's reason, in their words. Kept either way."),
     }),
@@ -511,7 +513,7 @@ export const TOOLS: McpTool[] = [
       "Returns warnings for anything the board would reject; fix them with update_listing before the person posts it. It doesn't post anything to the board: the person pastes it, then you mark it LIVE with update_listing.",
     inputSchema: object(
       {
-        job_id: str("The job's id."),
+        job_id: str("The job's id, from list_jobs."),
         board: oneOf(BOARD_KEYS, "Which board this listing is for."),
         title: str("The title for this board, within its limit."),
         body: str("Markdown. Pay, apply link and 'how to apply' are handled for you; follow the board guide on what else to leave out."),
@@ -541,7 +543,7 @@ export const TOOLS: McpTool[] = [
     description:
       "One listing with the exact text to paste into its board, the apply link, and any warnings. Use when the person asks for 'the Indeed version' again. " +
       "referralUrl is the apply link with the connected person's own referral code, for sharing with their network: applicants who use it are counted as theirs in listing_report's referrals.",
-    inputSchema: object({ listing_id: str("The listing's id.") }, ["listing_id"]),
+    inputSchema: object({ listing_id: str("The listing's id, from get_job's listings.") }, ["listing_id"]),
     annotations: READ,
     handler: async (args, ctx) => {
       const l = await listings.getListing(ctx.userId, need(args, "listing_id"), ctx.baseUrl);
@@ -573,7 +575,7 @@ export const TOOLS: McpTool[] = [
       "LIVE is refused until the company has a name, because the apply page leads with it: ask the person for it and call update_company first.",
     inputSchema: object(
       {
-        listing_id: str("The listing's id."),
+        listing_id: str("The listing's id, from get_job's listings."),
         title: str("New title."),
         body: str("New markdown body, complete."),
         status: oneOf(LISTING_STATUS, "DRAFT, LIVE, PAUSED or CLOSED."),
@@ -594,7 +596,7 @@ export const TOOLS: McpTool[] = [
         spendCents: spend === undefined ? undefined : Math.round(spend * 100),
         language: s(args, "language"),
       });
-      return { id: l.id, status: l.status, title: l.title, language: l.language, spend: l.spendCents / 100 };
+      return { id: l.id, jobId: l.jobId, status: l.status, title: l.title, language: l.language, spend: l.spendCents / 100 };
     },
   },
   {
@@ -607,7 +609,7 @@ export const TOOLS: McpTool[] = [
       "best names the leading listing, what it leads on, and whether there's enough to be confident. " +
       "retention counts, per listing, the hires with a check-in, how many left and how many were still there at 90 days (record_check_in): the board that brings people who stay can beat the one with the most A tiers. " +
       "nextTest is the one change to make next, or null: wait (too early to call), pause (a listing on the leader's board costing twice as much per A-tier, or ten applicants and no A; pausing is update_listing, so ask first), or write_variant (copy `from` and change ONE thing: the title, the pay line, the opening or the must-haves; say which, then create_listing with the same board and no variant letter). Pass its why on in your own words; never invent pay or must-haves the job doesn't have.",
-    inputSchema: object({ job_id: str("The job's id.") }, ["job_id"]),
+    inputSchema: object({ job_id: str("The job's id, from list_jobs.") }, ["job_id"]),
     annotations: READ,
     handler: async (args, ctx) => listings.listingReport(ctx.userId, need(args, "job_id")),
   },
@@ -639,7 +641,7 @@ export const TOOLS: McpTool[] = [
     description:
       "Set the questions on a job's apply page, which every listing of the job shares. REPLACES the whole form: to change one question, read it with get_job, edit, send all of them back. " +
       "Keep it short (3 to 6 questions): one or two must-haves as yes_no knockouts, one open long_text question that shows whether they read the post, and links. Save deeper questions for a screening form.",
-    inputSchema: object({ job_id: str("The job's id."), questions: QUESTION_SCHEMA }, ["job_id", "questions"]),
+    inputSchema: object({ job_id: str("The job's id, from list_jobs."), questions: QUESTION_SCHEMA }, ["job_id", "questions"]),
     annotations: REPLACE,
     handler: async (args, ctx) => {
       const f = await forms.setApplicationForm(ctx.userId, need(args, "job_id"), args.questions);
@@ -653,7 +655,7 @@ export const TOOLS: McpTool[] = [
       "A second form for applicants you've shortlisted: work samples, scenario questions, setup checks, a short video. Returns the form's id; get_screening_link makes the personal link for each applicant. " +
       "For a work sample, use one task question with a brief that holds every fact the applicant needs and a realistic minutes figure (30 to 90 is kind); ask the person for the scenario rather than inventing their business details. " +
       "Open questions should be long_text so you can see how each answer was written. If you ask about AI use, say on the form that using AI is fine and you only want to understand how they work.",
-    inputSchema: object({ job_id: str("The job's id."), name: str("What the applicant sees as the form's title."), questions: QUESTION_SCHEMA }, ["job_id", "questions"]),
+    inputSchema: object({ job_id: str("The job's id, from list_jobs."), name: str("What the applicant sees as the form's title."), questions: QUESTION_SCHEMA }, ["job_id", "questions"]),
     annotations: ADD,
     handler: async (args, ctx) => {
       const f = await forms.createScreeningForm(ctx.userId, need(args, "job_id"), s(args, "name") ?? "", args.questions);
@@ -664,7 +666,7 @@ export const TOOLS: McpTool[] = [
     name: "update_form",
     title: "Update a form",
     description: "Replace a form's questions, and optionally its name. REPLACES every question: read with get_form first and send them all back. Answers already given keep the wording they were asked under.",
-    inputSchema: object({ form_id: str("The form's id."), name: str("New name."), questions: QUESTION_SCHEMA }, ["form_id", "questions"]),
+    inputSchema: object({ form_id: str("The form's id, from get_job's forms."), name: str("New name."), questions: QUESTION_SCHEMA }, ["form_id", "questions"]),
     annotations: REPLACE,
     handler: async (args, ctx) => {
       const f = await forms.replaceFormQuestions(ctx.userId, need(args, "form_id"), args.questions, s(args, "name"));
@@ -677,7 +679,7 @@ export const TOOLS: McpTool[] = [
     description:
       "One form's questions, kind and name, and dropOff: how far people got through it in the last 30 days, counted anonymously (opened, started, reached each question, sent), with the question that loses the most people. " +
       "Reach for it for 'why aren't people finishing the form' or before cutting questions. Under 20 opens is too few to judge; say so.",
-    inputSchema: object({ form_id: str("The form's id.") }, ["form_id"]),
+    inputSchema: object({ form_id: str("The form's id, from get_job's forms.") }, ["form_id"]),
     annotations: READ,
     handler: async (args, ctx) => {
       const f = await forms.getForm(ctx.userId, need(args, "form_id"));
@@ -706,7 +708,7 @@ export const TOOLS: McpTool[] = [
       "The personal link one applicant uses to fill in a screening form. It identifies them, so send it only to them. Pass move_to_screen true to move them to SCREEN at the same time. " +
       "This doesn't send anything: give the person the link to send, or draft the message with their mail tool.",
     inputSchema: object(
-      { application_id: str("The application's id."), form_id: str("A SCREENING form of the same job."), move_to_screen: bool("Also move the application to SCREEN.") },
+      { application_id: str("The application's id, from list_applications."), form_id: str("A SCREENING form of the same job, from get_job's forms or create_screening_form."), move_to_screen: bool("Also move the application to SCREEN.") },
       ["application_id", "form_id"],
     ),
     annotations: SET,
@@ -770,7 +772,7 @@ export const TOOLS: McpTool[] = [
       "points is the forms' points per answer, a starting rank; poolConsent is the apply form's talent-pool box; checkIns, once HIRED, are the 30, 60 and 90-day check-ins; offers carry warnings when the pay is outside the job's band. " +
       "timeline true adds their history as one list, oldest first: applied, forms, stage moves, tier decisions, messages, notes, interviews, scorecards, offers and references, each with when. Use it for 'where are we with them' or 'what happened since'.",
     inputSchema: object(
-      { application_id: str("The application's id."), timeline: bool("true to add the applicant's history as one dated list.") },
+      { application_id: str("The application's id, from list_applications."), timeline: bool("true to add the applicant's history as one dated list.") },
       ["application_id"],
     ),
     annotations: READ,
@@ -820,7 +822,7 @@ export const TOOLS: McpTool[] = [
       "When the job's forms give points per answer, list_applications and get_application carry points { score, max }: a starting order from the person's own rubric. Start from it, then move people up or down on what their written answers show, and say where you departed from it.",
     inputSchema: object(
       {
-        job_id: str("The job's id."),
+        job_id: str("The job's id, from list_jobs."),
         rankings: {
           type: "array",
           description: "Strongest first. Each: { application_id, tier: A|B|C, reason }.",
@@ -853,7 +855,7 @@ export const TOOLS: McpTool[] = [
       "For several people with the same tier ('make all three of them B'), give application_ids instead of application_id: all of them change or none do.",
     inputSchema: object(
       {
-        application_id: str("The application's id."),
+        application_id: str("The application's id, from list_applications."),
         application_ids: { type: "array", items: { type: "string" }, description: "Several applications' ids, up to 200, instead of application_id." },
         tier: { type: ["string", "null"], enum: [...TIER_VALUES, null], description: "A, B, C, or null to clear." },
         reason: str("Their reason, in their words if they gave one."),
@@ -881,7 +883,7 @@ export const TOOLS: McpTool[] = [
     description:
       "Open a file an applicant attached (ids are in get_application, under each answer's files). Images come back as images you can see: check a speed-test screenshot against the must-have, describe a work-setup photo, read a typing-test score. PDFs come back as the document. " +
       "Say what the file shows, not what you assume; a screenshot can be old or someone else's, so suggest asking for a live check when it matters.",
-    inputSchema: object({ upload_id: str("The file's id.") }, ["upload_id"]),
+    inputSchema: object({ upload_id: str("The file's id, from get_application: each answer's files.") }, ["upload_id"]),
     annotations: READ,
     handler: async (args, ctx) => {
       const u = await uploads.readUpload(ctx.userId, need(args, "upload_id"));
@@ -903,7 +905,7 @@ export const TOOLS: McpTool[] = [
       "People who use an apply link are added automatically; don't add them again. Copy only what you were given; never invent an email.",
     inputSchema: object(
       {
-        job_id: str("The job's id."),
+        job_id: str("The job's id, from list_jobs."),
         name: str("Full name."),
         email: str("Email address. Required; it's how the same person is recognised across jobs."),
         phone: str("Phone, if given."),
@@ -939,7 +941,7 @@ export const TOOLS: McpTool[] = [
       "Nothing is sent and nobody is added. Read get_application before suggesting someone; to bring one in, add_applicant with their email (source 'talent pool'), then prep_message for a note inviting them to apply, which the person approves.",
     inputSchema: object(
       {
-        job_id: str("The job you're filling."),
+        job_id: str("The job you're filling, from list_jobs."),
         limit: num("People to return, up to 100. Default 25; the result says the total."),
       },
       ["job_id"],
@@ -953,19 +955,19 @@ export const TOOLS: McpTool[] = [
     description:
       "Fold a duplicate applicant into another: the same person who applied under two email addresses. Their applications to other jobs move across; where both applied to the same job, the duplicate's answers, notes, messages, interviews, references and history join the kept application, whose stage and tier stand, and the duplicate application goes. " +
       "The duplicate's address stays on the person, so replies from it still file and a new application from it joins them. Can't be undone. " +
-      "get_application's signals.sharedContact names likely duplicates; a shared phone or inbox can also be two people, so ask the person before merging. Call with dry_run first and show what it would do.",
+      "get_application's signals.sharedContact names likely duplicates; a shared phone or inbox can also be two people, so ask the person before merging. dry_run defaults to true and only says what would move: show the person, then call again with dry_run false once they say yes.",
     inputSchema: object(
       {
-        keep_application_id: str("An application of the person to keep. Their name and email stay."),
-        duplicate_application_id: str("An application of the duplicate, to fold in."),
-        dry_run: bool("true: say what would move without saving. Default false."),
+        keep_application_id: str("An application of the person to keep, from list_applications. Their name and email stay."),
+        duplicate_application_id: str("An application of the duplicate, to fold in: get_application's signals.sharedContact names likely ones."),
+        dry_run: bool("true (default): say what would move without saving. false merges them for good."),
       },
       ["keep_application_id", "duplicate_application_id"],
     ),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     handler: async (args, ctx) =>
       applications.mergeApplicants(ctx.userId, need(args, "keep_application_id"), need(args, "duplicate_application_id"), {
-        dryRun: args.dry_run === true,
+        dryRun: args.dry_run !== false,
         writtenBy: "mcp",
         authorId: ctx.person.id,
       }),
@@ -980,7 +982,7 @@ export const TOOLS: McpTool[] = [
       "Give listing_id when the export came from one of this job's listings, so listing_report counts those applicants against it. People already in this job are never added twice. Imported applicants have no answers, so they have no provenance.",
     inputSchema: object(
       {
-        job_id: str("The job's id."),
+        job_id: str("The job's id, from list_jobs."),
         csv: str("The export's full text, header row first. Comma, tab or semicolon separated."),
         listing_id: str("The listing these applicants came through, if any."),
         source: str("Where they came from when there's no listing, e.g. 'indeed export'. Guessed from the headers when left out."),
@@ -1018,8 +1020,8 @@ export const TOOLS: McpTool[] = [
       "When they didn't show: interview_id, status NO_SHOW and offer_times marks the no-show and opens the next round with the same details on a fresh booking link (bookingLink). It sends nothing; offer to draft a short note with the link (prep_message INTERVIEW_INVITE), which the person approves. " +
       "To let the applicant choose instead, pass offer_times: the times the person said they're free. That returns a booking link where the applicant sees those times in their own time zone and picks one, which becomes scheduled_at and, while receipts are on, sends them a confirmation with the calendar invite; no calendar needed. Offering again replaces the times; an empty list withdraws them. The invite then carries the link (prep_message INTERVIEW_INVITE).",
     inputSchema: object({
-      application_id: str("The application, to add a new round."),
-      interview_id: str("An interview's id, to change it."),
+      application_id: str("The application, from list_applications, to add a new round."),
+      interview_id: str("An interview's id, from get_application or list_interviews, to change it."),
       title: str("What the conversation is: 'screening call', 'work sample review', 'final with the founder'. Required when adding."),
       format: oneOf(INTERVIEW_FORMATS, "video, phone or in_person."),
       scheduled_at: str("When, ISO 8601 with offset, e.g. 2026-11-20T14:00:00+08:00. Empty string clears it."),
@@ -1153,7 +1155,7 @@ export const TOOLS: McpTool[] = [
       "With call (HIRE or NO_HIRE) and reason it records the team's decision, in their words, on the application; refused while anyone is still filing. Only when the person says what the call is. It moves nothing: the stage and the offer stay their next step.",
     inputSchema: object(
       {
-        application_id: str("The application's id."),
+        application_id: str("The application's id, from list_applications."),
         call: oneOf(DEBRIEF_CALLS, "Record the team's call: HIRE or NO_HIRE. Only when the person makes it."),
         reason: str("Why, in the team's words. Required with call."),
       },
@@ -1176,8 +1178,8 @@ export const TOOLS: McpTool[] = [
       "warnings says when the pay is over (or under) the band set on the job; read it to the person before the offer goes out. When the owner has approvals on and you're connected as a teammate, EXTENDED waits for the owner's sign-off (pendingApproval). " +
       "Each version has link, the applicant's own page where they read the terms and accept (typing their name) or decline. The page shows the terms only once the version is EXTENDED, and only the latest version can be answered; their answer shows as the status, with answeredBy applicant.",
     inputSchema: object({
-      application_id: str("The application, to save a new version."),
-      offer_id: str("An offer version's id, to change only its status."),
+      application_id: str("The application, from list_applications, to save a new version."),
+      offer_id: str("An offer version's id, from get_application's offers, to change only its status."),
       title: str("The job title on the offer. Defaults to the job's."),
       pay_amount: num("Whole number in the currency, e.g. 40000."),
       pay_currency: str("ISO code, e.g. PHP, USD."),
@@ -1219,8 +1221,8 @@ export const TOOLS: McpTool[] = [
       "Only from what the person tells you; never guess how a hire is doing. Recording the same day again replaces it. Only for applicants who are HIRED.",
     inputSchema: object(
       {
-        application_id: str("The hire's application id."),
-        day: num("30, 60 or 90."),
+        application_id: str("The hire's application id, from list_applications."),
+        day: num("30, 60 or 90.", { enum: [30, 60, 90] }),
         outcome: oneOf(checkins.CHECK_IN_OUTCOMES, "STAYING (going well), AT_RISK (a concern worth acting on) or LEFT."),
         note: str("What the person said, briefly."),
       },
@@ -1239,7 +1241,7 @@ export const TOOLS: McpTool[] = [
       "To move several people at once (\"move everyone who did the trial to interview\"), give application_ids instead of application_id: all of them move or none do, and a step is found by name in each one's own job. " +
       "Moving sends the applicant nothing; offer to draft the matching message with prep_message, or draft_messages for several.",
     inputSchema: object({
-      application_id: str("The application's id."),
+      application_id: str("The application's id, from list_applications."),
       application_ids: { type: "array", items: { type: "string" }, description: "Several applications' ids, up to 200, instead of application_id." },
       stage: oneOf(STAGE_VALUES, "The new stage. Leave out when you give step."),
       step: str("One of the job's own steps, by name or id. Use when the person names a step rather than a stage."),
@@ -1285,7 +1287,7 @@ export const TOOLS: McpTool[] = [
       "They stay in every list, on their stage, with their tier; booked interviews still show. until null wakes them now. Nothing is sent to anyone.",
     inputSchema: object(
       {
-        application_id: str("The application's id."),
+        application_id: str("The application's id, from list_applications."),
         application_ids: { type: "array", items: { type: "string" }, description: "Several applications' ids, up to 200, instead of application_id." },
         until: { type: ["string", "null"], description: "When they come back, ISO 8601: a date (2026-12-21, which means that morning in UTC) or a date and time. At most six months ahead. null wakes them." },
       },
@@ -1309,7 +1311,7 @@ export const TOOLS: McpTool[] = [
     description:
       "Add a note to an application: a call summary, a reference, why you moved them. Adds; never replaces. " +
       "Writing @ and a teammate's first name (\"@Sam can you call her?\") mentions them: it shows on their Today. Only teammates who can open this applicant can be mentioned; unmatched lists any @name that matched nobody.",
-    inputSchema: object({ application_id: str("The application's id."), body: str("The note.") }, ["application_id", "body"]),
+    inputSchema: object({ application_id: str("The application's id, from list_applications."), body: str("The note.") }, ["application_id", "body"]),
     annotations: ADD,
     handler: async (args, ctx) => {
       const note = await applications.addNote(ctx.userId, need(args, "application_id"), need(args, "body"), "mcp", ctx.person.id);
@@ -1326,7 +1328,7 @@ export const TOOLS: McpTool[] = [
       "Follow the guidance. Never invent a time, a pay figure, a start date or a reason: if the person didn't give you one, ask. Never mention how an applicant's answers were typed or pasted in anything sent to them. " +
       "Then save the draft with save_message. Saves nothing itself.",
     inputSchema: object(
-      { application_id: str("The application's id."), kind: oneOf(MESSAGE_KINDS, "What the message is for. OTHER for anything else.") },
+      { application_id: str("The application's id, from list_applications."), kind: oneOf(MESSAGE_KINDS, "What the message is for. OTHER for anything else.") },
       ["application_id", "kind"],
     ),
     annotations: READ,
@@ -1344,8 +1346,8 @@ export const TOOLS: McpTool[] = [
       "An INTERVIEW_INVITE is tied to the applicant's one upcoming interview with a time, or to interview_id when they have several; sent from the mailbox, it carries a calendar invite for that time. " +
       "Returns the message with a mailto link and the interview it's tied to.",
     inputSchema: object({
-      application_id: str("The application's id. Required when adding a new message."),
-      message_id: str("A message's id, to change a draft or mark it sent. Leave out to add a new one."),
+      application_id: str("The application's id, from list_applications. Required when adding a new message."),
+      message_id: str("A message's id, from save_message or prep_message's messages, to change a draft or mark it sent. Leave out to add a new one."),
       kind: oneOf(MESSAGE_KINDS, "What the message is for. Required when adding."),
       subject: str("The subject line."),
       body: str("The whole message, plain text, as the applicant will read it. Replaces the draft's body when message_id is given."),
@@ -1379,7 +1381,7 @@ export const TOOLS: McpTool[] = [
         subject: saved.subject,
         interviewId: saved.interviewId,
         mailto: saved.mailto,
-        page: `${ctx.baseUrl}/applications/${m.applicationId}`,
+        screen: `${ctx.baseUrl}/applications/${m.applicationId}`,
       };
     },
   },
@@ -1429,7 +1431,7 @@ export const TOOLS: McpTool[] = [
       "Without template_id it adds one (name, kind and body required). With template_id it changes that one: each field you send replaces what was there, the rest stay. With template_id and delete true it removes it. " +
       "starters true adds four plain starting points (a screening invite, an interview invite, two rejections), skipping names already taken. Saving sends nothing. Returns every saved template.",
     inputSchema: object({
-      template_id: str("The template to change or delete. Leave out to add a new one."),
+      template_id: str("The template to change or delete, from prep_message's templates or this tool's answer. Leave out to add a new one."),
       name: str("What the person calls it: 'Rejection after an interview'. Unique in the workspace."),
       kind: oneOf(TEMPLATE_KINDS, "What it's for. Offers have no templates: their terms come from the recorded offer."),
       subject: str("The subject line."),
@@ -1437,7 +1439,7 @@ export const TOOLS: McpTool[] = [
       delete: bool("true with template_id to remove that template."),
       starters: bool("true to add the four starting templates. Nothing else is needed."),
     }),
-    annotations: SET,
+    annotations: SET_OR_DELETE,
     handler: async (args, ctx) => {
       const id = s(args, "template_id");
       if (args.starters === true) {
@@ -1479,10 +1481,10 @@ export const TOOLS: McpTool[] = [
       const at = s(args, "send_at");
       if (at !== undefined) {
         const later = await mailbox.scheduleSend(ctx.userId, need(args, "message_id"), at === "" ? null : at === "morning" ? "morning" : new Date(at));
-        return { id: later.id, status: later.status, sendAt: later.sendAt, page: `${ctx.baseUrl}/applications/${later.applicationId}` };
+        return { id: later.id, status: later.status, sendAt: later.sendAt, screen: `${ctx.baseUrl}/applications/${later.applicationId}` };
       }
       const m = await mailbox.sendMessage(ctx.userId, need(args, "message_id"));
-      return { id: m.id, status: m.status, sentAt: m.sentAt, sentVia: m.sentVia, page: `${ctx.baseUrl}/applications/${m.applicationId}` };
+      return { id: m.id, status: m.status, sentAt: m.sentAt, sentVia: m.sentVia, screen: `${ctx.baseUrl}/applications/${m.applicationId}` };
     },
   },
   {
@@ -1588,7 +1590,7 @@ export const TOOLS: McpTool[] = [
     inputSchema: object({
       url: str("To add a hook: the https URL, e.g. a Slack incoming webhook."),
       events: { type: "array", items: { type: "string", enum: [...notifyData.EVENTS] }, description: "Which events it gets." },
-      webhook_id: str("An existing hook, to change, test or remove."),
+      webhook_id: str("An existing hook's id, from this tool with no arguments, to change, test or remove."),
       test: bool("true sends a test line to webhook_id now."),
       remove: bool("true deletes webhook_id."),
     }),
@@ -1612,7 +1614,7 @@ export const TOOLS: McpTool[] = [
       "Reach for this when an applicant asks what you hold about them (a data access request), or the person wants one applicant's whole record in one place. " +
       "Find them by application_id or by email. Returns everything this workspace holds about that person, archived applications included: contact details, every application with stage and tier, every answer with how it arrived, files by name, messages, notes, interviews with scorecards, offers and what references said (not the referees' own contact details). " +
       "Read-only. Notes and scorecards are in it because they are about the applicant; tell the person that before they send it on, and let them decide what to share. The app's applicant page has the same export as a download.",
-    inputSchema: object({ application_id: str("Any of their applications' ids."), email: str("Their email address, when you don't have an id.") }),
+    inputSchema: object({ application_id: str("Any of their applications' ids, from list_applications."), email: str("Their email address, when you don't have an id.") }),
     annotations: READ,
     handler: (args, ctx) => privacy.exportApplicantData(ctx.userId, { applicationId: s(args, "application_id"), email: s(args, "email") }),
   },
@@ -1624,7 +1626,7 @@ export const TOOLS: McpTool[] = [
       "Reach for it when an applicant asks to be deleted, or the person says to remove someone's data. To take someone out of a list without deleting them, use archive_applications instead. " +
       "dry_run defaults to true and only says what would go. Show the person that list, get a plain yes for this person, then call again with dry_run false. Find them by application_id or by email.",
     inputSchema: object({
-      application_id: str("Any of their applications' ids."),
+      application_id: str("Any of their applications' ids, from list_applications."),
       email: str("Their email address, when you don't have an id."),
       dry_run: bool("true (default) lists what would be deleted and deletes nothing. false deletes it for good."),
     }),
@@ -1651,7 +1653,7 @@ export const TOOLS: McpTool[] = [
       "With probes it REPLACES the whole list (up to twelve): read the current ones from get_application to keep them. With index and asked or note it changes one question only, e.g. after the call: asked true and a note of what they said.",
     inputSchema: object(
       {
-        application_id: str("The application's id."),
+        application_id: str("The application's id, from list_applications."),
         probes: {
           type: "array",
           description: "The whole list, in the order to ask. Each: { about: the question or answer it follows up on, question, why }.",
@@ -1681,7 +1683,7 @@ export const TOOLS: McpTool[] = [
       "Answers appear in get_application under references and in the daily brief.",
     inputSchema: object(
       {
-        application_id: str("The application's id."),
+        application_id: str("The application's id, from list_applications."),
         name: str("The referee's full name."),
         email: str("Their email, if the person has it."),
         relation: str("How they know the applicant, as given: 'manager at Acme, 2022 to 2024'."),
@@ -1708,13 +1710,13 @@ export const TOOLS: McpTool[] = [
     title: "Close the loop on a role",
     description:
       "When a role is filled or closed, make sure everyone still waiting hears back. Saves one REJECTION draft for every applicant in NEW, SCREEN, INTERVIEW or REJECTED who hasn't already been sent or drafted one; OFFER and HIRED are never touched. " +
-      "ALWAYS call with dry_run true first and show the person who it covers and the preview; run it for real only after they say yes. " +
-      "subject and body are templates: {first_name}, {name}, {job}, {company}, {at_company} (' at Acme' or nothing) and {from} are filled per applicant. Leave them out for a short, kind default. Don't give a reason, and never mention how answers were typed or pasted. " +
+      "dry_run defaults to true: it says who it would cover and shows one filled message, saving nothing. Show the person that, and call again with dry_run false only after they say yes. " +
+      "subject and body are templates: {first_name}, {name}, {job}, {company}, {at_company} (' at Acme' or nothing) and {sender} are filled per applicant; any other {placeholder} is refused. Leave them out for a short, kind default. Don't give a reason, and never mention how answers were typed or pasted. " +
       "move_to_rejected also moves them to REJECTED; close_job also closes the job and every listing. It sends nothing: the drafts wait on each applicant's page until the person says send (then send_message, or their own mail tool and save_message with status SENT).",
     inputSchema: object(
       {
-        job_id: str("The job's id."),
-        dry_run: bool("true: say who it would cover and show one filled message, saving nothing."),
+        job_id: str("The job's id, from list_jobs."),
+        dry_run: bool("true (default): say who it would cover and show one filled message, saving nothing. false saves the drafts."),
         subject: str("Subject template."),
         body: str("Message template, plain text."),
         move_to_rejected: bool("Also move each of them to REJECTED."),
@@ -1725,7 +1727,7 @@ export const TOOLS: McpTool[] = [
     annotations: ADD,
     handler: (args, ctx) =>
       closeout.closeOutJob(ctx.userId, need(args, "job_id"), {
-        dryRun: args.dry_run === true,
+        dryRun: args.dry_run !== false,
         subject: s(args, "subject"),
         body: s(args, "body"),
         moveToRejected: args.move_to_rejected === true,
@@ -1737,8 +1739,8 @@ export const TOOLS: McpTool[] = [
     title: "Share an applicant",
     description:
       "Turn on or off a read-only link to one applicant, for a co-founder or hiring manager without an account. The page shows their name, the job, the tier and its reason, every answer with how it arrived, and interview scorecards; never their email, phone, notes, messages or files. " +
-      "Anyone with the link can see it, so give it only to the people the person names. Turning it off breaks the link for good; turning it on again makes a new one.",
-    inputSchema: object({ application_id: str("The application's id."), shared: bool("true for a link, false to turn it off.") }, ["application_id", "shared"]),
+      "Anyone with the link can see it, so give it only to the people the person names. Turning it off ends that link; turning it on again makes a new one.",
+    inputSchema: object({ application_id: str("The application's id, from list_applications."), shared: bool("true for a link, false to turn it off.") }, ["application_id", "shared"]),
     annotations: SET,
     handler: async (args, ctx) => {
       if (typeof args.shared !== "boolean") throw new UserError("shared is true or false.");
@@ -1848,13 +1850,13 @@ export const TOOLS: McpTool[] = [
     description:
       "Reach for this only when the person says they want to delete their Recruited workspace or account, close it down, or start over from nothing. Owner only. " +
       "It deletes, for good and with no undo, every job, listing, form, applicant, answer, file, message, interview and offer, the owner's account and every teammate's account, and ends this connection. Apply links stop working. On an instance left with nobody on it, the first-run setup screen comes back with a new code in the server log. " +
-      "Always call it first with dry_run true: that returns what would go and the exact text confirm needs (the company name, or the owner's email when there is none). Tell the person the counts, suggest export_workspace or Settings, Advanced, Download a backup first, and only then call it again with confirm set to what they typed. Never fill confirm in yourself without their go-ahead.",
+      "Without confirm it deletes nothing (a dry run, the default): it returns what would go and the exact text confirm needs (the company name, or the owner's email when there is none). Tell the person the counts, suggest export_workspace or Settings, Advanced, Download a backup first, and only then call it again with confirm set to what they typed. Never fill confirm in yourself without their go-ahead.",
     inputSchema: object({
-      dry_run: bool("true: say what would be deleted and what confirm needs, deleting nothing."),
+      dry_run: bool("true (the default until confirm is given): say what would be deleted and what confirm needs, deleting nothing."),
       confirm: str("The company name (or owner's email) exactly as dry_run gave it, typed by the person."),
     }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
-    handler: (args, ctx) => users.deleteWorkspace(ctx.userId, { dryRun: args.dry_run === true, confirm: s(args, "confirm") }),
+    handler: (args, ctx) => users.deleteWorkspace(ctx.userId, { dryRun: args.dry_run === true || s(args, "confirm") === undefined, confirm: s(args, "confirm") }),
   },
   {
     name: "instance_health",
@@ -1891,16 +1893,16 @@ export const TOOLS: McpTool[] = [
     description:
       "Put back a document export_workspace (or Settings, Advanced, Download a backup) wrote. Owner only. It goes into an EMPTY workspace only: if this one has any job, it refuses, so nothing is ever overwritten or doubled. " +
       "Public links keep their address when it's free on this instance, so apply links already posted on boards keep working after a move; one that's taken gets a new address, counted in newAddresses. Teammates, the Claude connection and the mailbox aren't in a backup; say they need inviting and connecting again. " +
-      "ALWAYS run it with dry_run true first and read the report back (created per kind, newAddresses, filesMissing for files the document didn't carry), then run it for real.",
+      "dry_run defaults to true and writes nothing: read its report back (created per kind, newAddresses, filesMissing for files the document didn't carry), then call again with dry_run false to restore it.",
     inputSchema: object(
       {
         document: { type: "object", description: "The whole export document, exactly as it was written.", additionalProperties: true },
-        dry_run: bool("true: check the file and count what would be written, writing nothing. Do this first."),
+        dry_run: bool("true (default): check the file and count what would be written, writing nothing. false restores it."),
       },
       ["document"],
     ),
     annotations: ADD,
-    handler: async (args, ctx) => transfer.importWorkspace(ctx.userId, args.document, { dryRun: args.dry_run === true }),
+    handler: async (args, ctx) => transfer.importWorkspace(ctx.userId, args.document, { dryRun: args.dry_run !== false }),
   },
   {
     name: "set_offsite_backup",
@@ -2103,7 +2105,7 @@ Do this in order, and stop to ask whenever you'd otherwise have to invent someth
     arguments: [{ name: "job", description: "The role's title or id.", required: true }],
     render: (a) => `Review the applicants waiting in NEW for "${a.job}".
 
-1. Find the job with list_jobs, then list_applications with stage NEW.
+1. Find the job with list_jobs, then list_applications with its job_id and stage NEW.
 2. get_job for the rubric (if it has none, ask me what makes an A before ranking), then get_application for each.
 3. rank_applicants with every one of them, strongest first, each with a reason I can check.
 4. Report in a table: rank, name, proposed tier, met must-haves, the one thing that stands out, how the written answers arrived, and your suggestion (screen, hold, decline).
@@ -2117,7 +2119,7 @@ Do this in order, and stop to ask whenever you'd otherwise have to invent someth
     arguments: [
       { name: "job", description: "The role's title or id.", required: true },
       { name: "who", description: "Who to write to, e.g. 'A-tier in NEW', 'everyone rejected this week'.", required: true },
-      { name: "kind", description: "screening invite, interview invite, rejection, offer or other.", required: true },
+      { name: "kind", description: "screening invite, interview invite, rejection or other. Offers are written one at a time with record_offer.", required: true },
     ],
     render: (a) => `Draft a ${a.kind} for ${a.who} applying to "${a.job}".
 
@@ -2130,41 +2132,3 @@ Do this in order, and stop to ask whenever you'd otherwise have to invent someth
 ];
 
 export const promptsByName = new Map(PROMPTS.map((p) => [p.name, p]));
-
-// ---------------------------------------------------------------------------
-// Links to screens
-// ---------------------------------------------------------------------------
-
-const JOB_SCREEN = new Set(["list_jobs", "get_job", "create_job", "update_job"]);
-const APPLICATION_SCREEN = new Set(["get_application", "add_applicant"]);
-const INTERVIEW_SCREEN = new Set(["schedule_interview", "list_interviews", "record_scorecard", "get_scorecard_link"]);
-
-/**
- * Every answer that is about a job, an applicant or an interview carries a
- * `screen`: the page in Recruited where the person can see it, so Claude can
- * hand them a link instead of describing where to click. Applicants in a list
- * (`applications`, `people`) each get their own. Added in one place, after the
- * handler, so a new tool gets links by taking job_id or application_id.
- */
-export function withScreens(name: string, args: Json, result: unknown, base: string, interviewer = false): unknown {
-  const job = (id: unknown) => (typeof id === "string" ? `${base}/jobs/${id}` : undefined);
-  const app = (id: unknown) => (typeof id === "string" ? `${base}/applications/${id}` : undefined);
-  const tag = (o: unknown, url: string | undefined) =>
-    url && o && typeof o === "object" && !Array.isArray(o) && !("screen" in o) ? { ...(o as Json), screen: url } : o;
-  if (Array.isArray(result)) return JOB_SCREEN.has(name) ? result.map((o) => tag(o, job((o as Json)?.id))) : result;
-  if (!result || typeof result !== "object") return result;
-  const r = { ...(result as Json) };
-  for (const key of ["applications", "people"])
-    if (Array.isArray(r[key])) r[key] = (r[key] as Json[]).map((o) => tag(o, app(o?.applicationId ?? o?.id)));
-  const top = JOB_SCREEN.has(name)
-    ? job(r.id)
-    : APPLICATION_SCREEN.has(name)
-      ? app(r.id)
-      : INTERVIEW_SCREEN.has(name)
-        ? // Only an interviewer has the Interviews page; everyone else sees an interview on its applicant's page.
-          interviewer
-          ? `${base}/interviews`
-          : (app(r.applicationId) ?? app(args.application_id) ?? job(args.job_id) ?? `${base}/jobs`)
-        : app(args.application_id) ?? job(args.job_id) ?? job(r.jobId);
-  return tag(r, top);
-}

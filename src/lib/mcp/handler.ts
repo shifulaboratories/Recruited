@@ -3,7 +3,9 @@ import { parseJson } from "@/lib/json";
 import pkg from "../../../package.json";
 import { UserError } from "@/lib/data/errors";
 import { FormErrors } from "@/lib/data/public";
-import { TOOLS, toolsByName, PROMPTS, promptsByName, MCP_CONTENT, withScreens, type McpContext } from "@/lib/mcp/tools";
+import { TOOLS, toolsByName, PROMPTS, promptsByName, MCP_CONTENT, type McpContext } from "@/lib/mcp/tools";
+import { withScreens } from "@/lib/mcp/screens";
+import { checkArgs, closest } from "@/lib/mcp/args";
 import { recordError } from "@/lib/data/system";
 import * as activity from "@/lib/data/activity";
 import { db } from "@/lib/db";
@@ -69,9 +71,12 @@ type RpcRequest = { jsonrpc: "2.0"; id?: string | number | null; method: string;
 const ok = (id: RpcRequest["id"], result: unknown) => ({ jsonrpc: "2.0", id, result });
 const fail = (id: RpcRequest["id"], code: number, message: string) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 
-async function callTool(name: string, args: Record<string, unknown>, ctx: McpContext) {
+async function callTool(name: string, given: Record<string, unknown>, ctx: McpContext) {
   const tool = toolsByName.get(name);
-  if (!tool) return { content: [{ type: "text", text: `There is no tool called ${name}.` }], isError: true };
+  if (!tool) {
+    const near = closest(name, TOOLS.filter((t) => toolAllowed(ctx.seat.role, t.name)).map((t) => t.name));
+    return { content: [{ type: "text", text: `There is no tool called ${name}.${near ? ` Did you mean ${near}?` : ""}` }], isError: true };
+  }
   if (!toolAllowed(ctx.seat.role, name))
     return { content: [{ type: "text", text: `${name} isn't available to a ${ROLE_LABEL[ctx.seat.role].toLowerCase()} in this workspace.` }], isError: true };
   // A workspace that requires two-factor sign-in doesn't let a connection do what its owner's browser can't.
@@ -80,6 +85,10 @@ async function callTool(name: string, args: Record<string, unknown>, ctx: McpCon
       content: [{ type: "text", text: "This workspace requires two-factor sign-in, and this account hasn't set it up. Sign in to Recruited in a browser and follow the steps; this connection works again once it's on." }],
       isError: true,
     };
+  // A misnamed argument or a value outside an enum is the caller's to fix, never a server failure.
+  const checked = checkArgs(name, tool.inputSchema as { properties?: Record<string, { type?: string | string[]; enum?: readonly unknown[] }> }, given);
+  if (checked.error !== undefined) return { content: [{ type: "text", text: checked.error }], isError: true };
+  const args = checked.args;
   try {
     // Every id a narrow role sends must be one its seat reaches, before the tool runs.
     const id = (k: string) => (typeof args?.[k] === "string" ? (args[k] as string) : undefined);

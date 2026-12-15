@@ -756,3 +756,80 @@ test("a panel's verdicts stay sealed until every member and link has filed, exce
   assert.deepEqual(grid.map((r) => r.criterion), ["Writing", "Speed"]);
   assert.deepEqual(grid[1].scores, [{ interviewer: "Ana", score: null }, { interviewer: "Bo", score: 2 }]);
 });
+
+import { checkArgs, closest } from "../src/lib/mcp/args.ts";
+import { withScreens, SCREEN_OF } from "../src/lib/mcp/screens.ts";
+
+const MOVE = {
+  properties: {
+    application_id: { type: "string" },
+    application_ids: { type: "array" },
+    stage: { type: "string", enum: ["NEW", "SCREEN", "INTERVIEW", "OFFER", "HIRED", "REJECTED"] },
+    step: { type: "string" },
+  },
+};
+
+test("tool arguments: a camelCase name is renamed, a wrong one is named with what was meant", () => {
+  assert.deepEqual(checkArgs("move_stage", MOVE, { applicationId: "a1", stage: "INTERVIEW" }).args, { application_id: "a1", stage: "INTERVIEW" });
+  const bad = checkArgs("move_stage", MOVE, { app_id: "a1" });
+  assert.match(bad.error, /move_stage has no argument app_id/);
+  assert.match(bad.error, /It takes: application_id, application_ids, stage, step\./);
+  assert.match(checkArgs("get_job", { properties: { job_id: { type: "string" } } }, { id: "j1" }).error, /id \(did you mean job_id\?\)/);
+  assert.match(checkArgs("instance_health", { properties: {} }, { verbose: true }).error, /takes no arguments/);
+  // Both spellings at once is ambiguous: refused rather than one silently winning.
+  assert.ok(checkArgs("move_stage", MOVE, { application_id: "a1", applicationId: "a2" }).error);
+  assert.deepEqual(checkArgs("list_jobs", { properties: {} }, undefined).args, {});
+});
+
+test("tool arguments: enums fold case, text booleans and numbers are read, anything else is refused with the choices", () => {
+  assert.equal(checkArgs("move_stage", MOVE, { application_id: "a", stage: "Interview" }).args.stage, "INTERVIEW");
+  const wrong = checkArgs("move_stage", MOVE, { application_id: "a", stage: "PHONE_SCREEN" });
+  assert.match(wrong.error, /stage is one of NEW, SCREEN, INTERVIEW, OFFER, HIRED, REJECTED; "PHONE_SCREEN" isn't one of them/);
+  const tier = { properties: { tier: { type: ["string", "null"], enum: ["A", "B", "C", null] } } };
+  assert.equal(checkArgs("set_tier", tier, { tier: "b" }).args.tier, "B");
+  assert.equal(checkArgs("set_tier", tier, { tier: null }).args.tier, null);
+  assert.match(checkArgs("set_tier", tier, { tier: "D" }).error, /A, B, C, or null/);
+  const dry = { properties: { dry_run: { type: "boolean" }, limit: { type: "number" } } };
+  assert.deepEqual(checkArgs("t", dry, { dry_run: "false", limit: "25" }).args, { dry_run: false, limit: 25 });
+  assert.equal(checkArgs("t", dry, { dry_run: "TRUE" }).args.dry_run, true);
+  assert.match(checkArgs("t", dry, { dry_run: "yes please" }).error, /dry_run is true or false/);
+  assert.equal(checkArgs("t", { properties: { kind: { type: "string", enum: ["SCREENING_INVITE"] } } }, { kind: "screening invite" }).args.kind, "SCREENING_INVITE");
+});
+
+test("tool names: the nearest one is suggested, and nothing when nothing is near", () => {
+  const names = ["list_jobs", "get_job", "list_applications", "get_application", "move_stage"];
+  assert.equal(closest("get_applicant", names), "get_application");
+  assert.equal(closest("getJob", names), "get_job");
+  assert.equal(closest("list_job", names), "list_jobs");
+  assert.equal(closest("export_payroll", names), undefined);
+});
+
+test("screen links: jobs, applicants, lists and settings each point at their own page", () => {
+  const B = "https://hire.test";
+  assert.equal(withScreens("get_job", { job_id: "j1" }, { id: "j1" }, B).screen, `${B}/jobs/j1`);
+  assert.deepEqual(withScreens("list_jobs", {}, [{ id: "j1" }, { id: "j2" }], B).map((j) => j.screen), [`${B}/jobs/j1`, `${B}/jobs/j2`]);
+  assert.equal(withScreens("get_application", { application_id: "a1" }, { id: "a1" }, B).screen, `${B}/applications/a1`);
+  assert.equal(withScreens("add_applicant", {}, { applicationId: "a9" }, B).screen, `${B}/applications/a9`);
+  // A tool about one applicant or one job links to it from its arguments.
+  assert.equal(withScreens("save_probes", { application_id: "a2" }, { probes: [] }, B).screen, `${B}/applications/a2`);
+  assert.equal(withScreens("listing_report", { job_id: "j3" }, { listings: [] }, B).screen, `${B}/jobs/j3`);
+  assert.equal(withScreens("update_listing", { listing_id: "l1" }, { id: "l1", jobId: "j4" }, B).screen, `${B}/jobs/j4`);
+  // list_applications opens the same list on the Applicants screen, and each row its applicant.
+  const listed = withScreens("list_applications", { job_id: "j1", stage: "new", qualified: true, search: "ana" }, { applications: [{ id: "a1" }], total: 1 }, B);
+  assert.equal(listed.screen, `${B}/applications?job=j1&stage=NEW&q=ana&met=yes`);
+  assert.equal(listed.applications[0].screen, `${B}/applications/a1`);
+  // Interviews in a list link to their applicant; the tool's own answer to the interviews page.
+  assert.equal(withScreens("list_interviews", {}, [{ id: "i1", applicationId: "a5" }], B)[0].screen, `${B}/applications/a5`);
+  assert.equal(withScreens("record_scorecard", { interview_id: "i1" }, { id: "c1" }, B, true).screen, `${B}/interviews`);
+  // Only an interviewer has that page: anyone else gets the applicant, or Jobs when the answer doesn't name one.
+  assert.equal(withScreens("schedule_interview", { application_id: "a3" }, { id: "i2", applicationId: "a3" }, B).screen, `${B}/applications/a3`);
+  assert.equal(withScreens("record_scorecard", { interview_id: "i1" }, { id: "c1" }, B).screen, `${B}/jobs`);
+  assert.equal(withScreens("close_out_job", { job_id: "j1" }, { applicants: [{ applicationId: "a7" }] }, B).applicants[0].screen, `${B}/applications/a7`);
+  assert.equal(withScreens("set_mailbox", {}, { connected: false }, B).screen, `${B}/settings?tab=mailbox`);
+  assert.equal(withScreens("instance_health", {}, { ok: true }, B).screen, `${B}/settings?tab=health`);
+  // A handler's own screen stands, and text or nothing comes back untouched.
+  assert.equal(withScreens("send_message", { message_id: "m1" }, { screen: `${B}/applications/a1` }, B).screen, `${B}/applications/a1`);
+  assert.equal(withScreens("get_board_guide", {}, { boards: [] }, B).screen, undefined);
+  assert.equal(withScreens("get_job", {}, null, B), null);
+  for (const path of Object.values(SCREEN_OF)) assert.match(path, /^\/(jobs|interviews|settings\?tab=(claude|company|mailbox|templates|team|account|advanced|health))$/);
+});
