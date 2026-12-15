@@ -7,6 +7,14 @@ says so.
 
 ## Unreleased
 
+- Faster applicant pages in large workspaces. The checks for a copied answer and a
+  shared phone or inbox now use indexes instead of reading every answer and candidate
+  (about a third of a second at 30,000 applicants, now under a millisecond), and
+  J and K find the next applicant with one sorted read. The upgrade builds three
+  indexes on start; on a big workspace that takes a few seconds once.
+- The applicant, job and Applicants pages make their database reads side by side
+  instead of one after another, and long lists no longer prefetch a page per row as
+  you scroll.
 - Sleep when idle: an owner setting (Settings, Health, or `update_company`) that pauses
   the background jobs after four quiet minutes, so a host that stops idle apps, such as
   Railway's Serverless, can stop this one. Off by default. See the hosting guide.

@@ -37,9 +37,10 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
   const from = after ? Math.max(0, Math.floor(Number(params.from) || 0)) : 0;
   const q = f.q;
   const { person, seat, userId } = await requireSeat();
-  const connected = await isConnected(person.id);
   if (seat.panelId) redirect("/interviews");
-  const [{ applications, total, nextCursor }, jobs, views] = await Promise.all([
+  const full = seesEverything(seat.role);
+  // One round of reads, side by side.
+  const [{ applications, total, nextCursor }, jobs, views, connected, blind, mailbox, templateRows] = await Promise.all([
     // A stale or foreign cursor starts the list again rather than failing the page.
     listApplications(userId, { ...options, limit: PAGE, jobIds: seat.jobIds, cursor: after }).catch((e) => {
       if (after && e instanceof UserError) return listApplications(userId, { ...options, limit: PAGE, jobIds: seat.jobIds });
@@ -47,13 +48,15 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
     }),
     listJobs(userId, { jobIds: seat.jobIds }),
     listViews(person.id),
+    isConnected(person.id),
+    isBlind(),
+    full ? getMailbox(userId) : null,
+    full ? listTemplates(userId) : [],
   ]);
-  const full = seesEverything(seat.role);
-  const blind = await isBlind();
   // Blind review shows a stand-in for each name; nothing else in a row names them.
   const rows = blind ? applications.map((a) => ({ ...a, candidate: maskedName(a.id) })) : applications;
-  const canSend = full && !!(await getMailbox(userId)).connected;
-  const templates = full ? (await listTemplates(userId)).map(({ id, name, kind, subject, body }) => ({ id, name, kind, subject, body })) : [];
+  const canSend = full && !!mailbox?.connected;
+  const templates = templateRows.map(({ id, name, kind, subject, body }) => ({ id, name, kind, subject, body }));
   return (
     <div className="space-y-6">
       <PageHeader eyebrow={`Applicants · ${total}`} title="Everyone who applied" sub="Across every role, A tier first. Proposed tiers are striped until you decide." actions={<BlindToggle on={blind} />} />
@@ -81,7 +84,8 @@ export default async function ApplicationsPage({ searchParams }: { searchParams:
               <label className="pl-4 py-3.5 self-stretch flex items-center cursor-pointer">
                 <input type="checkbox" data-bulk value={a.id} aria-label={`Tick ${a.candidate}`} />
               </label>
-              <Link href={query ? `/applications/${a.id}?${query}` : `/applications/${a.id}`} className="flex-1 min-w-0 group grid grid-cols-[auto_1fr_auto] md:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,1fr)_170px_110px_auto] items-center gap-x-4 gap-y-2 px-4 py-3.5 hover:bg-rt-subtle/60 transition-colors">
+              {/* No prefetch: a page of 200 rows would send a request per row as it scrolls into view, for nothing a click needs. */}
+              <Link href={query ? `/applications/${a.id}?${query}` : `/applications/${a.id}`} prefetch={false} className="flex-1 min-w-0 group grid grid-cols-[auto_1fr_auto] md:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,1fr)_170px_110px_auto] items-center gap-x-4 gap-y-2 px-4 py-3.5 hover:bg-rt-subtle/60 transition-colors">
                 <Avatar name={a.candidate} tone={tierTone(a.effectiveTier)} size={32} />
                 <div className="min-w-0">
                   <div className="font-medium truncate">{a.candidate}</div>
