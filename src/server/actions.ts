@@ -1065,7 +1065,7 @@ export async function savePlanLineAction(_: ActionState, form: FormData): Promis
       [
         {
           id: text("id") || undefined,
-          title: text("title"),
+          title: text("hire"),
           team: text("team"),
           quarter: text("quarter"),
           targetStart: text("targetStart") || null,
