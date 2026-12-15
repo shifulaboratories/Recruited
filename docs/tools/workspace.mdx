@@ -114,22 +114,22 @@ Reach for this when the person wants a backup, wants to move Recruited to anothe
 
 **Restore a workspace export.** Saves. The owner can call it.
 
-Put back a document export_workspace (or Settings, Advanced, Download a backup) wrote. Owner only. It goes into an EMPTY workspace only: if this one has any job, it refuses, so nothing is ever overwritten or doubled. Public links keep their address when it's free on this instance, so apply links already posted on boards keep working after a move; one that's taken gets a new address, counted in newAddresses. Teammates, the Claude connection and the mailbox aren't in a backup; say they need inviting and connecting again. ALWAYS run it with dry_run true first and read the report back (created per kind, newAddresses, filesMissing for files the document didn't carry), then run it for real.
+Put back a document export_workspace (or Settings, Advanced, Download a backup) wrote. Owner only. It goes into an EMPTY workspace only: if this one has any job, it refuses, so nothing is ever overwritten or doubled. Public links keep their address when it's free on this instance, so apply links already posted on boards keep working after a move; one that's taken gets a new address, counted in newAddresses. Teammates, the Claude connection and the mailbox aren't in a backup; say they need inviting and connecting again. dry_run defaults to true and writes nothing: read its report back (created per kind, newAddresses, filesMissing for files the document didn't carry), then call again with dry_run false to restore it.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `document` | object | yes | The whole export document, exactly as it was written. |
-| `dry_run` | boolean |  | true: check the file and count what would be written, writing nothing. Do this first. |
+| `dry_run` | boolean |  | true (default): check the file and count what would be written, writing nothing. false restores it. |
 
 ### `delete_workspace`
 
 **Delete this whole workspace.** Deletes or overwrites. The owner can call it.
 
-Reach for this only when the person says they want to delete their Recruited workspace or account, close it down, or start over from nothing. Owner only. It deletes, for good and with no undo, every job, listing, form, applicant, answer, file, message, interview and offer, the owner's account and every teammate's account, and ends this connection. Apply links stop working. On an instance left with nobody on it, the first-run setup screen comes back with a new code in the server log. Always call it first with dry_run true: that returns what would go and the exact text confirm needs (the company name, or the owner's email when there is none). Tell the person the counts, suggest export_workspace or Settings, Advanced, Download a backup first, and only then call it again with confirm set to what they typed. Never fill confirm in yourself without their go-ahead.
+Reach for this only when the person says they want to delete their Recruited workspace or account, close it down, or start over from nothing. Owner only. It deletes, for good and with no undo, every job, listing, form, applicant, answer, file, message, interview and offer, the owner's account and every teammate's account, and ends this connection. Apply links stop working. On an instance left with nobody on it, the first-run setup screen comes back with a new code in the server log. Without confirm it deletes nothing (a dry run, the default): it returns what would go and the exact text confirm needs (the company name, or the owner's email when there is none). Tell the person the counts, suggest export_workspace or Settings, Advanced, Download a backup first, and only then call it again with confirm set to what they typed. Never fill confirm in yourself without their go-ahead.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `dry_run` | boolean |  | true: say what would be deleted and what confirm needs, deleting nothing. |
+| `dry_run` | boolean |  | true (the default until confirm is given): say what would be deleted and what confirm needs, deleting nothing. |
 | `confirm` | string |  | The company name (or owner's email) exactly as dry_run gave it, typed by the person. |
 
 ### `set_offsite_backup`

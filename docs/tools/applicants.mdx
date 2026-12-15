@@ -45,7 +45,7 @@ One applicant whole: contact, the listing that brought them, every answer on eve
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `application_id` | string | yes | The application's id. |
+| `application_id` | string | yes | The application's id, from list_applications. |
 | `timeline` | boolean |  | true to add the applicant's history as one dated list. |
 
 ### `read_upload`
@@ -56,7 +56,7 @@ Open a file an applicant attached (ids are in get_application, under each answer
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `upload_id` | string | yes | The file's id. |
+| `upload_id` | string | yes | The file's id, from get_application: each answer's files. |
 
 ### `rank_applicants`
 
@@ -66,7 +66,7 @@ Propose a tier (A, B or C) for applicants of one job, strongest first; the order
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `job_id` | string | yes | The job's id. |
+| `job_id` | string | yes | The job's id, from list_jobs. |
 | `rankings` | array of object | yes | Strongest first. Each: &#123; application_id, tier: A\|B\|C, reason &#125;. |
 | `rankings[].application_id` | string | yes |  |
 | `rankings[].tier` | `A`, `B`, `C` | yes |  |
@@ -80,7 +80,7 @@ Decide an applicant's tier, ONLY when the person tells you to ('make Ana an A', 
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `application_id` | string |  | The application's id. |
+| `application_id` | string |  | The application's id, from list_applications. |
 | `application_ids` | array of string |  | Several applications' ids, up to 200, instead of application_id. |
 | `tier` | `A`, `B`, `C`, `null` | yes | A, B, C, or null to clear. |
 | `reason` | string |  | Their reason, in their words if they gave one. |
@@ -93,7 +93,7 @@ Move an application to another stage: NEW, SCREEN, INTERVIEW, OFFER, HIRED or RE
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `application_id` | string |  | The application's id. |
+| `application_id` | string |  | The application's id, from list_applications. |
 | `application_ids` | array of string |  | Several applications' ids, up to 200, instead of application_id. |
 | `stage` | `NEW`, `SCREEN`, `INTERVIEW`, `OFFER`, `HIRED`, `REJECTED` |  | The new stage. Leave out when you give step. |
 | `step` | string |  | One of the job's own steps, by name or id. Use when the person names a step rather than a stage. |
@@ -117,7 +117,7 @@ Keep applicants off Today and the daily brief until a date, when they're waiting
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `application_id` | string |  | The application's id. |
+| `application_id` | string |  | The application's id, from list_applications. |
 | `application_ids` | array of string |  | Several applications' ids, up to 200, instead of application_id. |
 | `until` | string or null | yes | When they come back, ISO 8601: a date (2026-12-21, which means that morning in UTC) or a date and time. At most six months ahead. null wakes them. |
 
@@ -129,7 +129,7 @@ Add a note to an application: a call summary, a reference, why you moved them. A
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `application_id` | string | yes | The application's id. |
+| `application_id` | string | yes | The application's id, from list_applications. |
 | `body` | string | yes | The note. |
 
 ### `add_applicant`
@@ -140,7 +140,7 @@ Put someone in a job's pipeline by hand: they applied inside a board (Upwork, Li
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `job_id` | string | yes | The job's id. |
+| `job_id` | string | yes | The job's id, from list_jobs. |
 | `name` | string | yes | Full name. |
 | `email` | string | yes | Email address. Required; it's how the same person is recognised across jobs. |
 | `phone` | string |  | Phone, if given. |
@@ -157,20 +157,20 @@ People who applied to your other jobs and did well there (tier A or B, decided o
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `job_id` | string | yes | The job you're filling. |
+| `job_id` | string | yes | The job you're filling, from list_jobs. |
 | `limit` | number |  | People to return, up to 100. Default 25; the result says the total. |
 
 ### `merge_applicants`
 
 **Merge two applicants who are one person.** Deletes or overwrites. The owner and recruiters can call it.
 
-Fold a duplicate applicant into another: the same person who applied under two email addresses. Their applications to other jobs move across; where both applied to the same job, the duplicate's answers, notes, messages, interviews, references and history join the kept application, whose stage and tier stand, and the duplicate application goes. The duplicate's address stays on the person, so replies from it still file and a new application from it joins them. Can't be undone. get_application's signals.sharedContact names likely duplicates; a shared phone or inbox can also be two people, so ask the person before merging. Call with dry_run first and show what it would do.
+Fold a duplicate applicant into another: the same person who applied under two email addresses. Their applications to other jobs move across; where both applied to the same job, the duplicate's answers, notes, messages, interviews, references and history join the kept application, whose stage and tier stand, and the duplicate application goes. The duplicate's address stays on the person, so replies from it still file and a new application from it joins them. Can't be undone. get_application's signals.sharedContact names likely duplicates; a shared phone or inbox can also be two people, so ask the person before merging. dry_run defaults to true and only says what would move: show the person, then call again with dry_run false once they say yes.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `keep_application_id` | string | yes | An application of the person to keep. Their name and email stay. |
-| `duplicate_application_id` | string | yes | An application of the duplicate, to fold in. |
-| `dry_run` | boolean |  | true: say what would move without saving. Default false. |
+| `keep_application_id` | string | yes | An application of the person to keep, from list_applications. Their name and email stay. |
+| `duplicate_application_id` | string | yes | An application of the duplicate, to fold in: get_application's signals.sharedContact names likely ones. |
+| `dry_run` | boolean |  | true (default): say what would move without saving. false merges them for good. |
 
 ### `import_applicants`
 
@@ -180,7 +180,7 @@ Add everyone in an applicant export (Indeed, LinkedIn, Wellfound, a spreadsheet)
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `job_id` | string | yes | The job's id. |
+| `job_id` | string | yes | The job's id, from list_jobs. |
 | `csv` | string | yes | The export's full text, header row first. Comma, tab or semicolon separated. |
 | `listing_id` | string |  | The listing these applicants came through, if any. |
 | `source` | string |  | Where they came from when there's no listing, e.g. 'indeed export'. Guessed from the headers when left out. |
@@ -197,9 +197,9 @@ Add everyone in an applicant export (Indeed, LinkedIn, Wellfound, a spreadsheet)
 
 **Share an applicant.** Saves; the same call twice changes nothing more. The owner and recruiters can call it.
 
-Turn on or off a read-only link to one applicant, for a co-founder or hiring manager without an account. The page shows their name, the job, the tier and its reason, every answer with how it arrived, and interview scorecards; never their email, phone, notes, messages or files. Anyone with the link can see it, so give it only to the people the person names. Turning it off breaks the link for good; turning it on again makes a new one.
+Turn on or off a read-only link to one applicant, for a co-founder or hiring manager without an account. The page shows their name, the job, the tier and its reason, every answer with how it arrived, and interview scorecards; never their email, phone, notes, messages or files. Anyone with the link can see it, so give it only to the people the person names. Turning it off ends that link; turning it on again makes a new one.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `application_id` | string | yes | The application's id. |
+| `application_id` | string | yes | The application's id, from list_applications. |
 | `shared` | boolean | yes | true for a link, false to turn it off. |

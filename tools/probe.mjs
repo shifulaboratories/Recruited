@@ -367,7 +367,7 @@ try {
     const dry = await call("merge_applicants", a, { keep_application_id: interviewed, duplicate_application_id: idaNew, dry_run: true });
     ok(!dry.saved && dry.moved.includes("Pool Probe New") && dry.joined.includes("Pool Probe Old"), `dry run said ${JSON.stringify(dry)}`);
     ok(await db.application.findUnique({ where: { id: idaNew } }), "the dry run saved");
-    await call("merge_applicants", a, { keep_application_id: interviewed, duplicate_application_id: idaNew });
+    await call("merge_applicants", a, { keep_application_id: interviewed, duplicate_application_id: idaNew, dry_run: false });
     const after = await call("get_application", a, { application_id: idaNew });
     ok(after.candidate.name === "Ida Pool" && after.candidate.otherEmails.includes(`ida.work-${stamp}@probe.invalid`), "the duplicate's address wasn't kept");
     ok(after.notes.some((n) => n.body === "Note on the duplicate"), "the moved application lost its note");
@@ -380,8 +380,8 @@ try {
     const again = (await call("add_applicant", a, { job_id: third.id, name: "Ida P.", email: `IDA.work-${stamp}@probe.invalid` })).applicationId;
     ok((await db.application.findUnique({ where: { id: again } })).candidateId === keptOld.candidate.id, "the folded address made a new person");
     ok((await call("list_applications", a, { search: `ida.work-${stamp}@probe.invalid` })).applications.length >= 1, "search can't find the folded address");
-    await refuses(call("merge_applicants", a, { keep_application_id: interviewed, duplicate_application_id: again }), /already/);
-    await refuses(call("merge_applicants", b, { keep_application_id: interviewed, duplicate_application_id: strong }), /No application|not found/i);
+    await refuses(call("merge_applicants", a, { keep_application_id: interviewed, duplicate_application_id: again, dry_run: false }), /already/);
+    await refuses(call("merge_applicants", b, { keep_application_id: interviewed, duplicate_application_id: strong, dry_run: false }), /No application|not found/i);
     for (const j of [old, fresh, third]) await jobsData.archiveJob(a.id, j.id);
   });
 
@@ -1173,9 +1173,15 @@ try {
   await check("closing out a job is a dry run until asked", async () => {
     const dry = await call("close_out_job", a, { job_id: job.id, dry_run: true });
     ok(dry, "no dry run");
+    // Left out, dry_run is true: nothing is drafted, and {sender} is filled like draft_messages fills it.
+    const drafts = await db.message.count({ where: { userId: a.id } });
+    const plain = await call("close_out_job", a, { job_id: job.id, subject: "About {job}", body: "Hi {first_name}, thanks. {sender}" });
+    ok(plain.dryRun === true && (await db.message.count({ where: { userId: a.id } })) === drafts, "close_out_job without dry_run saved drafts");
+    ok(!plain.preview || !/[{}]/.test(plain.preview.body + plain.preview.subject), "a close-out preview kept a placeholder");
+    await refuses(call("close_out_job", a, { job_id: job.id, body: "Hi {first_name}, see {status_link}", dry_run: false }), /can't be filled in here/);
     ok((await db.job.findUnique({ where: { id: job.id } })).status !== "CLOSED", "a dry run closed the job");
     await call("move_stage", a, { application_id: app, stage: "HIRED" });
-    await call("close_out_job", a, { job_id: job.id, close_job: true, move_to_rejected: true });
+    await call("close_out_job", a, { job_id: job.id, close_job: true, move_to_rejected: true, dry_run: false });
     ok((await db.application.findUnique({ where: { id: app } })).stage !== "REJECTED", "close-out rejected someone with an offer");
   });
 
@@ -1659,7 +1665,7 @@ try {
     ok((await call("daily_brief", a, {})).handoffsOpen.items.some((x) => x.applicationId === hired && x.next === "Offer accepted"), "the brief doesn't list the open handoff");
     const o = await call("record_offer", a, { application_id: hired, pay_amount: 1000, start_date: "2027-01-04" });
     await call("record_offer", a, { offer_id: o.id, status: "ACCEPTED" });
-    await call("close_out_job", a, { job_id: hJob.id, close_job: true });
+    await call("close_out_job", a, { job_id: hJob.id, close_job: true, dry_run: false });
     h = (await call("get_application", a, { application_id: hired })).handoff;
     ok(h.done === 4 && !h.items.find((x) => x.key === "welcome").done, `after the offer and close-out: ${JSON.stringify(h)}`);
     await call("update_job", a, { job_id: hJob.id, evergreen: true, status: "OPEN" });
@@ -1769,7 +1775,7 @@ try {
     const dry = await call("import_workspace", c, { document: JSON.parse(JSON.stringify(full)), dry_run: true });
     ok(dry.dryRun && dry.created.Application === full.counts.Application, `the dry run counted ${JSON.stringify(dry.created)}`);
     ok((await db.job.count({ where: { userId: c.id } })) === 0, "the dry run wrote");
-    const done = await call("import_workspace", c, { document: JSON.parse(JSON.stringify(full)) });
+    const done = await call("import_workspace", c, { document: JSON.parse(JSON.stringify(full)), dry_run: false });
     ok(done.newAddresses > 0, "links already taken on this instance kept their address");
     for (const model of ["Job", "Listing", "Form", "Application", "Answer", "Upload", "Message", "Interview"]) {
       const n = await db[model[0].toLowerCase() + model.slice(1)].count({ where: { userId: c.id } });
@@ -1780,7 +1786,7 @@ try {
     const restored = await db.application.findFirst({ where: { userId: c.id }, include: { job: true, candidate: true } });
     ok(restored.job.userId === c.id && restored.candidate.userId === c.id, "a restored applicant points into another workspace");
     ok((await db.user.findUnique({ where: { id: c.id } })).companyName === (await db.user.findUnique({ where: { id: a.id } })).companyName, "the company name didn't come across");
-    await refuses(call("import_workspace", c, { document: full }), /already has/);
+    await refuses(call("import_workspace", c, { document: full, dry_run: false }), /already has/);
     await refuses(call("import_workspace", b, { document: { format: "something-else" } }), /isn't a Recruited/);
   });
 
@@ -2260,6 +2266,34 @@ try {
       const got = await rpc(a, { jsonrpc: "2.0", id: 3, method: "prompts/get", params: { name: p.name, arguments: args } });
       ok(got.result?.messages?.[0]?.content?.text, `prompt ${p.name} rendered nothing`);
     }
+  });
+  await check("a misnamed argument or a wrong value is the caller's to fix, never a server failure", async () => {
+    const job = await call("create_job", a, { title: "Transport probe" });
+    const errors = await db.errorEvent.count();
+    const misnamed = await rpcCall(a, "get_job", { jobId: job.id });
+    ok(!misnamed.error && misnamed.data?.id === job.id, `jobId wasn't read as job_id: ${misnamed.error}`);
+    const wrongName = await rpcCall(a, "get_job", { id: job.id });
+    ok(/did you mean job_id/.test(wrongName.error ?? ""), `a wrong argument name said: ${wrongName.error}`);
+    const folded = await rpcCall(a, "list_applications", { job_id: job.id, stage: "Interview", compact: "true" });
+    ok(!folded.error, `stage "Interview" was refused: ${folded.error}`);
+    const wrong = await rpcCall(a, "list_jobs", { status: "LIVE" });
+    ok(/status is one of DRAFT, OPEN, CLOSED/.test(wrong.error ?? ""), `a wrong enum said: ${wrong.error}`);
+    ok(/Did you mean get_application/.test((await rpcCall(a, "get_applicant", {})).error ?? ""), "an unknown tool suggested nothing");
+    ok((await db.errorEvent.count()) === errors, "a caller's mistake was logged as a server error");
+    // A narrow role can't slip an id past its seat by spelling it differently.
+    const hmTwin = await rpcCall(a, "move_stage", { applicationId: "nope", stage: "SCREEN" });
+    ok(/No application|not found/i.test(hmTwin.error ?? ""), `a renamed id skipped the lookup: ${hmTwin.error}`);
+  });
+  await check("answers carry links to the screen they're about", async () => {
+    const job = await call("create_job", a, { title: "Screens probe" });
+    const got = await rpcCall(a, "get_job", { job_id: job.id });
+    ok(got.data.screen === `${BASE}/jobs/${job.id}`, `get_job's screen is ${got.data.screen}`);
+    const list = await rpcCall(a, "list_applications", { job_id: job.id, stage: "NEW" });
+    ok(list.data.screen === `${BASE}/applications?job=${job.id}&stage=NEW`, `list_applications' screen is ${list.data.screen}`);
+    ok(list.data.applications.every((r) => r.screen === `${BASE}/applications/${r.id}`), "an applicant row has no screen");
+    ok((await rpcCall(a, "set_mailbox", {})).data.screen === `${BASE}/settings?tab=mailbox`, "set_mailbox has no screen");
+    const interviews = (await rpcCall(a, "list_interviews", {})).data.items;
+    ok(interviews.every((i) => i.screen === `${BASE}/applications/${i.applicationId}`), "an interview row has no screen");
   });
   await check("the hot filters use an index (EXPLAIN with sequential scans discouraged)", async () => {
     // On a probe-sized table Postgres scans anyway, so this turns seq scans off

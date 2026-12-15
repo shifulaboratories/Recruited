@@ -16,7 +16,7 @@ Call this FIRST before writing any email to an applicant: a screening invite, an
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `application_id` | string | yes | The application's id. |
+| `application_id` | string | yes | The application's id, from list_applications. |
 | `kind` | `SCREENING_INVITE`, `INTERVIEW_INVITE`, `REJECTION`, `OFFER`, `OTHER` | yes | What the message is for. OTHER for anything else. |
 
 ### `save_message`
@@ -27,8 +27,8 @@ Save a message to an applicant as a draft, or record that it was sent by hand. S
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `application_id` | string |  | The application's id. Required when adding a new message. |
-| `message_id` | string |  | A message's id, to change a draft or mark it sent. Leave out to add a new one. |
+| `application_id` | string |  | The application's id, from list_applications. Required when adding a new message. |
+| `message_id` | string |  | A message's id, from save_message or prep_message's messages, to change a draft or mark it sent. Leave out to add a new one. |
 | `kind` | `SCREENING_INVITE`, `INTERVIEW_INVITE`, `REJECTION`, `OFFER`, `OTHER` |  | What the message is for. Required when adding. |
 | `subject` | string |  | The subject line. |
 | `body` | string |  | The whole message, plain text, as the applicant will read it. Replaces the draft's body when message_id is given. |
@@ -53,13 +53,13 @@ Write one message once and save a draft of it for each of several applicants: a 
 
 ### `save_message_template`
 
-**Save message wording to reuse.** Saves; the same call twice changes nothing more. The owner and recruiters can call it.
+**Save message wording to reuse.** Deletes or overwrites. The owner and recruiters can call it.
 
 Save wording the person wants to reuse for a kind of message: their rejection, their screening invite, the update they send when a role closes. Reach for it when they say 'save this as my rejection', 'use this wording every time', or ask to change or remove saved wording. Not for writing to an applicant: that's prep_message and save_message, or draft_messages with template_id. subject and body may use &#123;first_name&#125;, &#123;job&#125;, &#123;company&#125;, &#123;sender&#125;, &#123;status_link&#125;, &#123;screening_link&#125;, filled in per applicant when a draft is made; any other placeholder is refused, so write the rest out. Use the person's own words; don't invent policies, deadlines or promises. Without template_id it adds one (name, kind and body required). With template_id it changes that one: each field you send replaces what was there, the rest stay. With template_id and delete true it removes it. starters true adds four plain starting points (a screening invite, an interview invite, two rejections), skipping names already taken. Saving sends nothing. Returns every saved template.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `template_id` | string |  | The template to change or delete. Leave out to add a new one. |
+| `template_id` | string |  | The template to change or delete, from prep_message's templates or this tool's answer. Leave out to add a new one. |
 | `name` | string |  | What the person calls it: 'Rejection after an interview'. Unique in the workspace. |
 | `kind` | `SCREENING_INVITE`, `INTERVIEW_INVITE`, `REJECTION`, `OTHER` |  | What it's for. Offers have no templates: their terms come from the recorded offer. |
 | `subject` | string |  | The subject line. |
@@ -138,6 +138,6 @@ Post to a Slack channel (an incoming webhook URL from their Slack workspace) or 
 | --- | --- | --- | --- |
 | `url` | string |  | To add a hook: the https URL, e.g. a Slack incoming webhook. |
 | `events` | array of one of `applied`, `a_tier`, `stage`, `hired`, `booked` |  | Which events it gets. |
-| `webhook_id` | string |  | An existing hook, to change, test or remove. |
+| `webhook_id` | string |  | An existing hook's id, from this tool with no arguments, to change, test or remove. |
 | `test` | boolean |  | true sends a test line to webhook_id now. |
 | `remove` | boolean |  | true deletes webhook_id. |

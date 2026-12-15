@@ -1344,6 +1344,40 @@ with *; activeTab and scripting read the page only when the popup opens. It stay
 the image (.dockerignore) and ships as a release asset from release.yml. Publishing it in
 the Chrome Web Store needs William's developer account.
 
+## 2026-12-15: tool arguments are checked before the handler, and dry runs default to true
+
+A review of all 69 tools for how Claude reads them. Three things came out of it.
+
+Arguments are checked against the tool's own inputSchema in the transport
+(src/lib/mcp/args.ts, pure, pinned in rules.test.mjs). Before, `{ stage: "Interview" }` or
+`{ status: "LIVE" }` reached Prisma, threw a validation error, came back as "failed on the
+server", and was logged by recordError, so a model's typo counted toward the error spike
+alert. Now a case or style difference is fixed (enums fold case; "true" and "25" become a
+boolean and a number; applicationId becomes application_id), and anything else is refused
+with the names or values the tool takes. Unknown argument names are refused rather than
+ignored: an ignored `id` used to surface as "job_id is required", which doesn't say what
+went wrong. Renaming happens before `reach`, so a narrow role's ids are still checked
+whatever they're spelt as. Only the top level is checked; nested lists stay the data
+layer's.
+
+Every dry_run defaults to true. close_out_job, merge_applicants and import_workspace
+defaulted to false while their descriptions said "always dry run first"; a model that
+skipped the flag did it for real. delete_workspace is a dry run until confirm is given.
+tools/tools.test.mjs (in npm run check, no database) lints every definition: arguments
+described, required ids say which tool they come from, snake_case words in descriptions
+are real tools or arguments, dry runs default to true, and annotations agree with the
+name and the word "permanent". hiring_plan and save_message_template are now
+destructiveHint, since `delete` removes a line or a template for good.
+
+Screen links moved to src/lib/mcp/screens.ts (pure). list_applications links to the
+Applicants screen with the same filters, rows of any list link to their applicant, and
+settings tools link to their Settings tab. save_message and send_message call their link
+`screen` like everything else (it was `page`).
+
+The tool-choice eval wasn't run: there's still no ANTHROPIC_API_KEY in the cloud
+environment. Descriptions changed only in where ids come from and dry-run wording, not in
+which tool to reach for.
+
 ## 2026-12-15: Security review fixes
 
 A review of sign-in, OAuth, files, public routes and outbound requests. What changed and why:
