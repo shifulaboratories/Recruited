@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { publicAddress } from "@/lib/data/settings";
 
 /**
  * Mail the instance sends on its own behalf, to people with an account: a
@@ -11,11 +12,11 @@ import { db } from "@/lib/db";
  * it, which is how password resets already worked. Instance-level: it reads
  * the owner's mailbox to send, never to show.
  */
-export async function systemMail(m: { to: string; subject: string; text: string }): Promise<{ sent: boolean }> {
+export async function systemMail(m: { to: string; subject: string; text: string; logOnly?: string }): Promise<{ sent: boolean }> {
   const owner = await db.user.findFirst({ where: { role: "OWNER" }, orderBy: { createdAt: "asc" }, select: { id: true } });
-  const mailbox = owner ? await db.mailbox.findUnique({ where: { userId: owner.id } }) : null;
+  const mailbox = owner && !m.logOnly ? await db.mailbox.findUnique({ where: { userId: owner.id } }) : null;
   if (!mailbox) {
-    console.log(`\n  Mail to ${m.to} (no mailbox is connected, so it's here instead):\n  ${m.subject}\n${m.text.replace(/^/gm, "    ")}\n`);
+    console.log(`\n  Mail to ${m.to} (${m.logOnly ?? "no mailbox is connected"}, so it's here instead):\n  ${m.subject}\n${m.text.replace(/^/gm, "    ")}\n`);
     return { sent: false };
   }
   const { sendSmtp } = await import("@/lib/smtp");
@@ -26,8 +27,21 @@ export async function systemMail(m: { to: string; subject: string; text: string 
   return { sent: true };
 }
 
-/** Whether systemMail reaches an inbox rather than the log, so the sign-in page can offer emailed links. */
+/**
+ * Where an emailed sign-in or reset link points: the public address saved in
+ * Settings, never the request's own Host header. Anyone can send a request
+ * with a made-up Host, and a link built from it would carry the token to
+ * their server when the real owner clicks it. Null until an address is set,
+ * and then those links go to the server log instead of an inbox.
+ */
+export async function mailLinkBase(): Promise<string | null> {
+  return publicAddress();
+}
+
+export const NO_ADDRESS = "no public address is set in Settings, so a link in an email can't be trusted";
+
+/** Whether systemMail can put a sign-in link in an inbox rather than the log, so the sign-in page can offer emailed links. */
 export async function systemMailOn() {
   const owner = await db.user.findFirst({ where: { role: "OWNER" }, orderBy: { createdAt: "asc" }, select: { id: true } });
-  return !!owner && (await db.mailbox.count({ where: { userId: owner.id } })) > 0;
+  return !!owner && (await db.mailbox.count({ where: { userId: owner.id } })) > 0 && !!(await mailLinkBase());
 }

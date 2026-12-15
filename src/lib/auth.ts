@@ -112,6 +112,17 @@ export async function currentUser() {
   return s.user;
 }
 
+/**
+ * The signed-in user for a route that answers with a file rather than a page:
+ * null when nobody is signed in, and also when their workspace requires
+ * two-factor sign-in and they haven't set it up, the same line requireSeat draws.
+ */
+export async function currentFileUser() {
+  const user = await currentUser();
+  if (!user || (await mustSetUp(user))) return null;
+  return user;
+}
+
 /** The signed-in user, or a redirect to sign in. Pages and server actions resolve the caller only here. */
 export async function requireUser() {
   const user = await currentUser();

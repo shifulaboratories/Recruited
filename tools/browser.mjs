@@ -282,6 +282,9 @@ try {
     ok(!/[?&]q=/.test(p.url()), "Clear didn't forget the last search");
     await p.locator("a[href^='/applications/']").first().click();
     await p.getByText(/^1 of 3$/).waitFor();
+    // "1 of 3" is in the server's HTML, before the page's key handler exists; on a slow runner a J
+    // pressed then went nowhere. Wait for the page to settle so the keystroke reaches the handler.
+    await p.waitForLoadState("networkidle");
     const first = p.url();
     await p.keyboard.press("j");
     await p.getByText(/^2 of 3$/).waitFor();
