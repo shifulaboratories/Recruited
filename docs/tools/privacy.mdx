@@ -16,7 +16,7 @@ Reach for this when an applicant asks what you hold about them (a data access re
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `application_id` | string |  | Any of their applications' ids. |
+| `application_id` | string |  | Any of their applications' ids, from list_applications. |
 | `email` | string |  | Their email address, when you don't have an id. |
 
 ### `delete_applicant_data`
@@ -27,6 +27,6 @@ PERMANENT. Deletes one person and everything about them in this workspace: every
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `application_id` | string |  | Any of their applications' ids. |
+| `application_id` | string |  | Any of their applications' ids, from list_applications. |
 | `email` | string |  | Their email address, when you don't have an id. |
 | `dry_run` | boolean |  | true (default) lists what would be deleted and deletes nothing. false deletes it for good. |
