@@ -35,7 +35,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   const full = seesEverything(seat.role);
   const now = new Date();
   const owner = seat.role === "OWNER";
-  const [jobs, counts, interviews, brief, start, connected, report, welcome, recent, arrivals, mentions] = await Promise.all([
+  const [jobs, counts, interviews, brief, start, connected, report, welcome, recent, arrivals, mentions, plan, waiting] = await Promise.all([
     listJobs(userId, { jobIds: seat.jobIds }),
     applicationCounts(userId, { jobIds: seat.jobIds, now }),
     listInterviews(userId, { from: now.toISOString(), to: new Date(now.getTime() + WEEK).toISOString(), status: "SCHEDULED", jobIds: seat.jobIds }),
@@ -50,8 +50,9 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     arrivalsByDay(userId, { jobIds: seat.jobIds, now }),
     // Notes that @mention you: yours alone, so every seat that sees applicants gets them.
     mentionsFor(userId, user.id, { jobIds: seat.jobIds, now }),
+    full ? hiringPlan(userId) : [],
+    owner ? listApprovals(userId, { status: "PENDING" }) : [],
   ]);
-  const [plan, waiting] = await Promise.all([full ? hiringPlan(userId) : [], owner ? listApprovals(userId, { status: "PENDING" }) : []]);
   const planOpen = plan.filter((l) => l.state === "PLANNED");
   const today = [
     ...mentions.map((m) => ({

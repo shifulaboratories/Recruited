@@ -95,7 +95,7 @@ export function Board({ cards, steps }: { cards: BoardCard[]; steps: Step[] }) {
                     <Avatar name={c.candidate} tone={tierTone(c.tier)} size={28} />
                     <div className="min-w-0 flex-1">
                       {/* The link covers the card, so a click anywhere opens them; the menu sits above it. */}
-                      <Link href={`/applications/${c.id}`} draggable={false} className="block font-medium text-[13px] truncate after:absolute after:inset-0 after:rounded-[inherit]">
+                      <Link href={`/applications/${c.id}`} prefetch={false} draggable={false} className="block font-medium text-[13px] truncate after:absolute after:inset-0 after:rounded-[inherit]">
                         {c.candidate}
                       </Link>
                       <div className="text-[11.5px] text-rt-faint truncate">{c.source}</div>
