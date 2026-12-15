@@ -7,6 +7,13 @@ says so.
 
 ## Unreleased
 
+- Fixes from a walk through the whole app: an apply form answer with a NUL character
+  in it (text copied out of a PDF can carry one) no longer fails with a server error;
+  a link typed without https:// is kept as a link; the company name can't be saved
+  blank; pay can't be negative and its currency is a three-letter code; offering an
+  interview a bad time no longer leaves an empty round behind; a role started from a
+  starter with pay says the pay instead of "to be set"; `import_applicants` names each
+  skipped row by its real line in the file; and the job page's buttons wrap on a phone.
 - Sleep when idle: an owner setting (Settings, Health, or `update_company`) that pauses
   the background jobs after four quiet minutes, so a host that stops idle apps, such as
   Railway's Serverless, can stop this one. Off by default. See the hosting guide.

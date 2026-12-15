@@ -155,6 +155,14 @@ try {
     ok((await countFor(job.id)) === 1, `${await countFor(job.id)} applications from one send`);
   });
 
+  await check("an answer with a NUL character in it, as text copied out of a PDF carries, is kept without it", async () => {
+    const { job, slug } = await role("Nul");
+    const r = await post(slug, person("nul", { answers: { why: "Three years\u0000 of support tickets." } }), "192.0.2.90");
+    ok(r.status === 200, `status ${r.status}: ${JSON.stringify(r.body)}`);
+    const answer = await db.answer.findFirst({ where: { userId: owner.id, submission: { application: { jobId: job.id } } } });
+    ok(answer?.value === "Three years of support tickets.", `kept as ${JSON.stringify(answer?.value)}`);
+  });
+
   await check("one email from ten addresses at once makes one application, and nobody gets a 500", async () => {
     const { job, slug } = await role("Race");
     const results = await Promise.all(Array.from({ length: 10 }, (_, i) => post(slug, person("race"), `192.0.2.${200 + i}`)));

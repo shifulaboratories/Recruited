@@ -611,6 +611,15 @@ try {
     ok(interviewId, `no interview id in ${JSON.stringify(i).slice(0, 200)}`);
     const offered = await call("schedule_interview", a, { application_id: app, title: "Second round", offer_times: [days(3), days(4)] });
     ok(JSON.stringify(offered).includes("/book/"), "offering times returned no booking link");
+    // A bad offered time is refused before anything is written: no empty round is left behind.
+    const rounds = await db.interview.count({ where: { applicationId: app } });
+    await refuses(call("schedule_interview", a, { application_id: app, title: "Third round", offer_times: ["not a time"] }), /isn't a date/);
+    await refuses(call("schedule_interview", a, { application_id: app, title: "Third round", offer_times: [""] }), /empty/);
+    await refuses(call("schedule_interview", a, { application_id: app, title: "Third round", offer_times: ["2020-01-01T10:00:00Z"] }), /already passed/);
+    ok((await db.interview.count({ where: { applicationId: app } })) === rounds, "a refused offer_times left a new round behind");
+    // The owner has no Interviews page, so the link goes to the applicant.
+    const linked = await rpcCall(a, "schedule_interview", { interview_id: interviewId, interviewers: "William" });
+    ok(linked.data?.screen === `${BASE}/applications/${app}`, `the owner's interview link is ${linked.data?.screen}`);
     await call("record_scorecard", a, { interview_id: interviewId, interviewer: "William", recommendation: "YES", summary: "Clear and warm." });
     ok((await call("list_interviews", a, { job_id: job.id })).length >= 2, "list_interviews misses a round");
     const o = await call("record_offer", a, { application_id: app, title: "Operations VA", pay_amount: 1000, pay_currency: "USD", pay_period: "month" });
@@ -646,6 +655,14 @@ try {
     ok(made.publicTheme === "dark", `applicants' pages start ${made.publicTheme}, not dark`);
     ok((await call("update_company", a, { public_theme: "system" })).publicTheme === "system", "public_theme didn't save");
     await refuses(call("update_company", a, { public_theme: "pink" }), /dark, light, system/);
+    await refuses(call("update_company", a, { company_name: "  " }), /can't be blank/);
+    ok((await db.user.findUnique({ where: { id: a.id } })).companyName === "Probe Co", "a blank company name was saved");
+    // A NUL character, as text copied out of a PDF carries, is dropped rather than failing the save.
+    const nul = await rpcCall(a, "create_job", { title: "Nul\u0000 role" });
+    ok(!nul.error && (await db.job.findUnique({ where: { id: nul.data.id } })).title === "Nul role", `a NUL in an argument: ${nul.error}`);
+    await db.job.delete({ where: { id: nul.data.id } });
+    await refuses(call("create_job", a, { title: "Negative", salary_min: -5 }), /0 or more/);
+    await refuses(call("create_job", a, { title: "Dollars", salary_currency: "dollars" }), /three-letter/);
     await call("update_company", a, { public_theme: "dark" });
     // The setup wizard's one call: a starter, open, with its careers apply link live and pay in the words.
     const launched = await startersData.launchRole(b.id, { starter: "support", salaryMin: 500, salaryMax: 700, salaryCurrency: "usd", salaryPeriod: "month", hours: "", boards: ["indeed"], companyName: "Probe B" });
@@ -1681,9 +1698,12 @@ try {
     ok(j.title === "Bookkeeper" && j.employmentType === "part_time" && j.salaryMin === 500 && j.rubric, "the starter's fields or the given pay didn't land");
     ok(j.forms.length === 1 && j.forms[0].questions.length === 3, "the starter's form isn't there");
     ok(j.listings.length === 3 && j.listings.every((l) => l.status === "DRAFT") && j.listings.some((l) => l.board === "careers"), `listings: ${j.listings.map((l) => `${l.board} ${l.status}`)}`);
-    ok(/To be set\./.test(j.description), "the starter's description doesn't say pay is to be set");
+    // The pay given is written in; the hours, not given, stay to be set. Nothing is guessed.
+    ok(/Pay: USD 500 per month\./.test(j.description) && /Hours: to be set\./.test(j.description) && !/^To be set\./m.test(j.description), "the description doesn't say the pay given, or says it's to be set");
     const named = await call("create_job", a, { starter: "support", title: "Night shift support" });
-    ok((await db.job.findUnique({ where: { id: named.id } })).title === "Night shift support", "a given title lost to the starter's");
+    const namedJob = await db.job.findUnique({ where: { id: named.id } });
+    ok(namedJob.title === "Night shift support", "a given title lost to the starter's");
+    ok(/To be set\./.test(namedJob.description) && !/Pay:/.test(namedJob.description), "without pay, the starter's description doesn't say pay is to be set");
     await refuses(call("create_job", a, { starter: "astronaut" }), /starter is one of/);
     await refuses(call("create_job", a, {}), /title/);
     await db.job.deleteMany({ where: { id: { in: [made.id, named.id] } } });
