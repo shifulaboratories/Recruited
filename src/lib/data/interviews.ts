@@ -351,6 +351,8 @@ export async function recordOffer(userId: string, applicationId: string, input: 
   const job = await db.job.findFirst({ where: { id: a.jobId, userId }, select: { title: true, salaryCurrency: true, salaryPeriod: true, salaryMin: true, salaryMax: true } });
   const prev = await db.offer.findFirst({ where: { userId, applicationId: a.id }, orderBy: { version: "desc" } });
   if (input.payAmount != null && (!Number.isInteger(input.payAmount) || input.payAmount <= 0)) throw new UserError("pay is a whole positive number.");
+  if (input.payCurrency !== undefined && !/^[A-Za-z]{3}$/.test(input.payCurrency.trim())) throw new UserError("pay_currency is a three-letter code, like USD, EUR or PHP.");
+  if (respondByPassed(when(input.respondBy, "respond_by") ?? null)) throw new UserError("respond_by has already passed. Give a date still ahead, or leave it out.");
   const status = oneOf(input.status, OFFER_STATUSES, "status") as OfferStatus | undefined;
   const pick = <K extends keyof NonNullable<typeof prev>>(k: K, given: unknown, fallback: unknown) =>
     given !== undefined ? given : prev ? prev[k] : fallback;
@@ -385,10 +387,17 @@ export async function recordOffer(userId: string, applicationId: string, input: 
   return { ...offer, pay: formatOfferPay(offer), changedFromPrevious: changed, warnings: warning ? [warning] : [], pendingApproval };
 }
 
+/** A respond-by date counts through its whole day, wherever the applicant is. */
+function respondByPassed(respondBy: Date | null) {
+  return !!respondBy && respondBy.getTime() + 86400_000 < Date.now();
+}
+
 export async function setOfferStatus(userId: string, offerId: string, status: string, actor: Actor = SYSTEM_ACTOR) {
   const o = await db.offer.findFirst({ where: { id: offerId, userId, application: LIVE } });
   if (!o) notFound("offer");
   const s = oneOf(status, OFFER_STATUSES, "status") as OfferStatus;
+  if (s === "EXTENDED" && o.status !== "EXTENDED" && respondByPassed(o.respondBy))
+    throw new UserError("This version's respond-by date has passed, so the applicant would get an offer that's already expired. Record a new version with a later respond_by.");
   if (s === "EXTENDED" && o.status !== "EXTENDED") {
     const pendingApproval = await gate(userId, actor, { kind: "OFFER", offerId: o.id });
     if (pendingApproval) return { ...o, pendingApproval };

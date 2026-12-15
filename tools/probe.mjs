@@ -658,6 +658,12 @@ try {
     ok((await call("list_interviews", a, { job_id: job.id })).length >= 2, "list_interviews misses a round");
     const o = await call("record_offer", a, { application_id: app, title: "Operations VA", pay_amount: 1000, pay_currency: "USD", pay_period: "month" });
     await call("record_offer", a, { offer_id: o.id, status: "EXTENDED" });
+    await refuses(call("record_offer", a, { application_id: app, pay_currency: "dollars" }), /three-letter/);
+    await refuses(call("record_offer", a, { application_id: app, respond_by: days(-3) }), /already passed/);
+    // A version whose respond-by date has gone since it was written can't be extended as it is.
+    const stale = await call("record_offer", a, { application_id: app, respond_by: days(5) });
+    await db.offer.update({ where: { id: stale.id }, data: { respondBy: new Date(Date.now() - 3 * 86400_000) } });
+    await refuses(call("record_offer", a, { offer_id: stale.id, status: "EXTENDED" }), /respond-by date has passed/);
   });
 
   await check("messages are drafted and logged, never sent by the server", async () => {
@@ -1577,6 +1583,18 @@ try {
     const page = await publicData.publicApplicantStatus(token);
     ok(page.status === "closed" && page.withdrawnAt && !page.canWithdraw, "the status page doesn't show the withdrawal");
     ok((await call("daily_brief", a, {})).withdrew.items.some((x) => x.applicationId === wid), "the brief doesn't say who withdrew");
+    // Their screening links close with the application.
+    const wForm = await call("create_screening_form", a, { job_id: wJob.id, name: "Follow-up", questions: [{ id: "why", label: "Why?", type: "short_text", required: true }] });
+    const wSlug = (await db.form.findUnique({ where: { id: wForm.id ?? wForm.formId ?? wForm.form?.id } })).slug;
+    ok(!(await publicData.publicScreening(wSlug, token)), "a withdrawn applicant's screening form still opens");
+    await refuses(publicData.submitScreening(wSlug, token, { answers: { why: "Still here" } }), /isn't valid/);
+    // Closing out the job drafts no "not this time" for someone who withdrew, and moves nobody twice.
+    const rita = (await call("add_applicant", a, { job_id: wJob.id, name: "Rita Rejected", email: `rita-${stamp}@probe.invalid` })).applicationId;
+    await call("move_stage", a, { application_id: rita, stage: "REJECTED" });
+    const closed = await call("close_out_job", a, { job_id: wJob.id, move_to_rejected: true, dry_run: false });
+    ok(!closed.applicants.some((x) => x.applicationId === wid) && closed.applicants.some((x) => x.applicationId === rita), `close-out drafted for ${closed.applicants.map((x) => x.name)}`);
+    ok((await db.message.count({ where: { applicationId: wid, kind: "REJECTION" } })) === 0, "a rejection was drafted for someone who withdrew");
+    ok((await db.stageChange.count({ where: { applicationId: rita, to: "REJECTED" } })) === 1, "close-out moved someone already rejected again");
     await refuses(publicData.withdrawApplication("not-a-token"), /isn't valid/);
     const hired = (await call("add_applicant", a, { job_id: wJob.id, name: "Hal Hired", email: `hal-${stamp}@probe.invalid` })).applicationId;
     await call("move_stage", a, { application_id: hired, stage: "HIRED" });

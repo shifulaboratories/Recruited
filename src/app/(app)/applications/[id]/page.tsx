@@ -882,11 +882,17 @@ export default async function ApplicationPage({ params, searchParams }: { params
               )}
               {latest && (
                 <div className="seg" role="group" aria-label="Offer status">
-                  {(["DRAFT", "EXTENDED", "ACCEPTED", "DECLINED", "WITHDRAWN"] as const).map((st) => (
-                    <form key={st} action={setOfferStatusAction.bind(null, a.id, o.id, st)}>
-                      <button aria-pressed={o.status === st}>{st.charAt(0) + st.slice(1).toLowerCase()}</button>
-                    </form>
-                  ))}
+                  {(["DRAFT", "EXTENDED", "ACCEPTED", "DECLINED", "WITHDRAWN"] as const).map((st) => {
+                    // An offer whose respond-by date has gone can't be sent as it is; a new version with a later date can.
+                    const expired = st === "EXTENDED" && o.status !== "EXTENDED" && !!o.respondBy && o.respondBy.getTime() + 86400_000 < Date.now();
+                    return (
+                      <form key={st} action={setOfferStatusAction.bind(null, a.id, o.id, st)}>
+                        <button aria-pressed={o.status === st} disabled={expired} title={expired ? "Its respond-by date has passed. Change the terms to set a later one." : undefined}>
+                          {st.charAt(0) + st.slice(1).toLowerCase()}
+                        </button>
+                      </form>
+                    );
+                  })}
                 </div>
               )}
             </div>

@@ -48,7 +48,8 @@ export async function closeOutJob(
   if (body.length > 5000) throw new UserError("Keep the message under 5000 characters.");
   refuseUnknown(`${subject}\n${body}`);
   const apps = await db.application.findMany({
-    where: { userId, jobId: job.id, archivedAt: null, stage: { in: CLOSEOUT_STAGES }, messages: { none: { kind: "REJECTION" } } },
+    // Someone who withdrew already told the team they're out; a "not this time" back would be news to nobody.
+    where: { userId, jobId: job.id, archivedAt: null, withdrawnAt: null, stage: { in: CLOSEOUT_STAGES }, messages: { none: { kind: "REJECTION" } } },
     orderBy: { createdAt: "asc" },
     select: { id: true, stage: true, candidate: { select: { name: true, email: true } } },
   });
@@ -63,9 +64,11 @@ export async function closeOutJob(
   });
   const preview = apps[0] ? { to: apps[0].candidate.name, subject: fill(subject, vars(apps[0].candidate.name)), body: fill(body, vars(apps[0].candidate.name)) } : null;
   const skipped = await db.application.count({
-    where: { userId, jobId: job.id, archivedAt: null, OR: [{ stage: { in: ["OFFER", "HIRED"] } }, { messages: { some: { kind: "REJECTION" } } }] },
+    where: { userId, jobId: job.id, archivedAt: null, OR: [{ stage: { in: ["OFFER", "HIRED"] } }, { messages: { some: { kind: "REJECTION" } } }, { withdrawnAt: { not: null } }] },
   });
   const who = apps.map((a) => ({ applicationId: a.id, name: a.candidate.name, stage: a.stage }));
+  // Only those not already there move: a REJECTED-to-REJECTED change would count twice in the reports.
+  const moving = apps.filter((a) => a.stage !== "REJECTED");
   if (input.dryRun) return { dryRun: true, wouldDraft: who.length, applicants: who, skipped, preview };
 
   await db.$transaction([
@@ -84,8 +87,8 @@ export async function closeOutJob(
     ),
     ...(input.moveToRejected
       ? [
-          db.application.updateMany({ where: { userId, id: { in: apps.map((a) => a.id) } }, data: { stage: "REJECTED", step: null } }),
-          ...stageChanges(userId, apps.map((a) => ({ id: a.id, from: a.stage, to: "REJECTED" as const }))),
+          db.application.updateMany({ where: { userId, id: { in: moving.map((a) => a.id) } }, data: { stage: "REJECTED", step: null } }),
+          ...stageChanges(userId, moving.map((a) => ({ id: a.id, from: a.stage, to: "REJECTED" as const }))),
         ]
       : []),
     ...(input.closeJob

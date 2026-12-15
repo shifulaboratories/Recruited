@@ -444,7 +444,8 @@ export async function publicScreening(formSlug: string, token: string) {
   const f = await db.form.findUnique({ where: { slug: formSlug }, include: { job: true, user: { select: { companyName: true, publicTheme: true, companyWebsite: true } } } });
   if (!f || f.kind !== "SCREENING" || f.job.archivedAt) return null;
   const app = await db.application.findFirst({
-    where: { screenToken: token, jobId: f.jobId, archivedAt: null },
+    // Someone who withdrew is done with this job: their screening links close with it.
+    where: { screenToken: token, jobId: f.jobId, archivedAt: null, withdrawnAt: null },
     include: { candidate: { select: { name: true } }, submissions: { where: { formId: f.id }, select: { id: true } } },
   });
   if (!app) return null;
@@ -464,7 +465,7 @@ export async function publicScreening(formSlug: string, token: string) {
 export async function submitScreening(formSlug: string, token: string, p: PublicPayload) {
   const f = await db.form.findUnique({ where: { slug: formSlug }, include: { job: true } });
   if (!f || f.kind !== "SCREENING" || f.job.archivedAt) throw new UserError("This form doesn't exist.");
-  const app = await db.application.findFirst({ where: { screenToken: token, jobId: f.jobId, archivedAt: null } });
+  const app = await db.application.findFirst({ where: { screenToken: token, jobId: f.jobId, archivedAt: null, withdrawnAt: null } });
   if (!app) throw new UserError("This link isn't valid any more.");
   const done = await db.submission.findFirst({ where: { formId: f.id, applicationId: app.id }, select: { requestId: true } });
   // The same send again (a double tap, a retry after a lost response) is a success, not an error.
