@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApplicantSkeleton, ApplicantsSkeleton, InterviewsSkeleton, JobSkeleton, JobsSkeleton, SettingsSkeleton } from "@/components/skeleton";
 
@@ -14,12 +15,18 @@ import { ApplicantSkeleton, ApplicantsSkeleton, InterviewsSkeleton, JobSkeleton,
  * Tier clicks, stage moves and Settings forms all rely on that refresh, so
  * the skeleton lives here, outside React's Suspense, and never wraps a page.
  *
- * It clears when the layout gets new children (the navigation committed),
- * and after ten seconds whatever happens, so a failed navigation can't leave
- * the skeleton up. J and K dispatch "rt:navigate" with their target.
+ * It clears when the navigation commits, which shows as a new pathname or
+ * query, or as new children from the layout, and after ten seconds whatever
+ * happens, so a failed navigation can't leave the skeleton up. Children alone
+ * aren't enough: between two pages under the same segment (J from one
+ * applicant to the next) the layout keeps its children element, and the
+ * skeleton stayed up for the full ten seconds over a page that had arrived.
+ * J and K dispatch "rt:navigate" with their target.
  */
 export function NavPending({ children }: { children: React.ReactNode }) {
   const [target, setTarget] = useState<string | null>(null);
+  const pathname = usePathname();
+  const search = useSearchParams().toString();
 
   useEffect(() => {
     const start = (href: string) => {
@@ -46,8 +53,8 @@ export function NavPending({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // New children mean the navigation committed: the next page is here.
-  useEffect(() => setTarget(null), [children]);
+  // A new address or new children mean the navigation committed: the next page is here.
+  useEffect(() => setTarget(null), [children, pathname, search]);
 
   useEffect(() => {
     if (!target) return;

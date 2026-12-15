@@ -12,6 +12,8 @@ import type { NextConfig } from "next";
  *   /book/<token>) from leaking to another site through Referer.
  * - Camera and microphone are allowed only on the two pages with a video
  *   answer: the apply page and the screening form.
+ * - Strict-Transport-Security in production keeps a browser on https once it
+ *   has been there.
  */
 const dev = process.env.NODE_ENV !== "production";
 const TURNSTILE = "https://challenges.cloudflare.com";
@@ -36,6 +38,10 @@ const common = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
+  // Browsers ignore this over plain http, so a self-hoster on http://localhost is unaffected;
+  // over https it stops a first visit being downgraded. Not includeSubDomains: the instance
+  // doesn't own its parent domain's other names.
+  ...(dev ? [] : [{ key: "Strict-Transport-Security", value: "max-age=31536000" }]),
 ];
 
 const noDevices = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";

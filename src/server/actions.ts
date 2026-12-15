@@ -37,7 +37,7 @@ import * as briefMail from "@/lib/data/brief-mail";
 import * as notifyData from "@/lib/data/notify";
 import * as replies from "@/lib/data/replies";
 import * as signIn from "@/lib/data/sign-in";
-import { systemMail } from "@/lib/data/system-mail";
+import { mailLinkBase, NO_ADDRESS, systemMail } from "@/lib/data/system-mail";
 import * as approvals from "@/lib/data/approvals";
 import * as checkins from "@/lib/data/checkins";
 import * as plan from "@/lib/data/plan";
@@ -219,11 +219,14 @@ export async function forgotPassword(_: ActionState, form: FormData): Promise<Ac
   const email = String(form.get("email") ?? "").slice(0, 320);
   if (!(await overLimit(request, "reset", "forgot"))) {
     const r = email.trim() ? await users.resetLinkForEmail(email) : null;
+    // Only a saved public address goes in the email; without one the link goes to the log, built from this request.
+    const trusted = await mailLinkBase();
     if (r)
       await systemMail({
         to: r.email,
         subject: "Reset your Recruited password",
-        text: `Open this to set a new password. It works once, for ${r.minutes} minutes:\n\n${await baseUrl()}${users.resetPath(r.token)}\n\nIf you didn't ask for it, ignore this email.`,
+        text: `Open this to set a new password. It works once, for ${r.minutes} minutes:\n\n${trusted ?? (await baseUrl())}${users.resetPath(r.token)}\n\nIf you didn't ask for it, ignore this email.`,
+        logOnly: trusted ? undefined : NO_ADDRESS,
       }).catch((e) => console.error("[forgot] mail failed", e));
   }
   return {
@@ -236,7 +239,7 @@ export async function emailSignInLink(_: ActionState, form: FormData): Promise<A
   const request = new Request("http://local/login/link", { headers: await headers() });
   const email = String(form.get("email") ?? "").slice(0, 320);
   if (email.trim() && !(await overLimit(request, "reset", "sign-in-link")))
-    await signIn.sendSignInLink(email, await baseUrl()).catch((e) => console.error("[sign-in link] mail failed", e));
+    await signIn.sendSignInLink(email, await mailLinkBase()).catch((e) => console.error("[sign-in link] mail failed", e));
   return { ok: "If that address has an account, a sign-in link is on its way. It works once, for 20 minutes." };
 }
 
@@ -644,7 +647,10 @@ export async function saveAccount(_: ActionState, form: FormData): Promise<Actio
   const company = ["companyName", "companyAbout", "companyWebsite", "careersSlug", "retentionMonths", "privacyEmail", "publicAddress", "publicTheme"].some((k) => form.has(k));
   return attempt(async () => {
     // Your own account: name, email, password.
-    await updateAccount(person.id, { name: opt("name"), email: opt("email"), password: opt("password") || undefined });
+    const password = opt("password") || undefined;
+    await updateAccount(person.id, { name: opt("name"), email: opt("email"), password, currentPassword: opt("currentPassword") });
+    // A new password ends every other sign-in, so whoever had the old one is out too.
+    if (password) await users.signOutOthers(person.id, await currentSessionHash());
     if (company) {
       // The workspace's company profile and privacy settings: the owner's.
       team.requireOwner(seat);
@@ -1404,6 +1410,8 @@ export async function snoozeAction(applicationId: string, days: number) {
 
 export async function oauthAllowAction(form: FormData) {
   const person = await requireUser();
+  // The same line the Allow screen draws: a workspace that requires two-factor sign-in hands out no connection before it's on.
+  if (await twoFactor.mustSetUp(person)) redirect("/two-factor");
   const req = await oauth.checkAuthorize(new URLSearchParams(String(form.get("request") ?? "")));
   const code = await oauth.createCode(person.id, req);
   redirect(oauth.redirectBack(req, { code }));

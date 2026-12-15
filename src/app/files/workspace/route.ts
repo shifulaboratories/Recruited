@@ -1,4 +1,4 @@
-import { currentUser } from "@/lib/auth";
+import { currentFileUser } from "@/lib/auth";
 import { UserError } from "@/lib/data/errors";
 import { requireOwner, seatFor } from "@/lib/data/team";
 import { exportWorkspace, importWorkspace } from "@/lib/data/transfer";
@@ -6,7 +6,7 @@ import { exportWorkspace, importWorkspace } from "@/lib/data/transfer";
 export const dynamic = "force-dynamic";
 
 async function owner() {
-  const user = await currentUser();
+  const user = await currentFileUser();
   if (!user) return null;
   const seat = await seatFor(user);
   requireOwner(seat);

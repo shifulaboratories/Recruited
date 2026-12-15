@@ -6,6 +6,7 @@ import { clientAddress, overLimit, TOO_MANY, type Route } from "@/lib/data/ratel
 import { NOT_CONFIRMED, passesTurnstile } from "@/lib/turnstile";
 import { recordError } from "@/lib/data/system";
 import { validTimeZone } from "@/lib/ics";
+import { readCapped, TOO_LARGE } from "@/lib/body";
 
 /**
  * Read a public form post defensively and turn errors into JSON the form can
@@ -38,9 +39,11 @@ export async function handlePublicSubmit(request: Request, route: Route, target:
       files[key] = { filename: value.name, bytes: new Uint8Array(await value.arrayBuffer()) };
     }
   } else {
-    text = await request.text();
+    const read = await readCapped(request, 1_600_000);
+    if (read === null) return Response.json({ error: TOO_LARGE }, { status: 413 });
+    text = read;
   }
-  if (text.length > 400_000) return Response.json({ error: "That's more than this form accepts." }, { status: 413 });
+  if (text.length > 400_000) return Response.json({ error: TOO_LARGE }, { status: 413 });
   let raw: Record<string, unknown>;
   try {
     raw = parseJson(text) as Record<string, unknown>;

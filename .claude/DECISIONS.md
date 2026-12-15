@@ -1343,3 +1343,68 @@ as Claude's URL. It needs no host permissions because the endpoint already answe
 with *; activeTab and scripting read the page only when the popup opens. It stays out of
 the image (.dockerignore) and ships as a release asset from release.yml. Publishing it in
 the Chrome Web Store needs William's developer account.
+
+## 2026-12-15: Security review fixes
+
+A review of sign-in, OAuth, files, public routes and outbound requests. What changed and why:
+
+- Two-factor codes are counted per account (RateHit, key = person + "2fa", 15 an hour, counted
+  before the check so parallel requests can't slip under). The per-challenge five-try limit alone
+  didn't hold: a challenge costs only the password, and successful password sign-ins are not counted.
+- updateAccount asks for currentPassword when the email changes or a password is set; the action then
+  ends the person's other sessions. A browser left signed in could otherwise change the email, then
+  reset the password from it.
+- Emailed sign-in and reset links use mailLinkBase(): the saved public address only. baseUrl() falls
+  back to Host/X-Forwarded-Host, which a direct request can forge, and the email would carry the token
+  to the forger's host. Without a saved address the sign-in page offers no emailed link and resets go to
+  the log. The MCP reset link keeps ctx.baseUrl: it goes back to the token holder, not to an inbox.
+- src/lib/public-net.ts: one https client for addresses someone else names. The private-address check
+  runs inside the socket's DNS lookup, so DNS rebinding between check and connect can't reach the
+  instance's network. Webhooks and the OAuth CIMD fetch (reachable WITHOUT sign-in) use it. SMTP, IMAP
+  and the offsite S3 endpoint are left alone on purpose: they're instance-owner settings, and a
+  self-hoster's mail relay or MinIO on their own network is a real setup.
+- src/lib/body.ts readCapped: public routes count the body as it streams instead of request.text().
+- /files/* use currentFileUser (also refuses someone who must set up two-factor); the range response
+  now carries the same sandbox CSP and Content-Disposition as the full one.
+- zod 3 -> 4 (GHSA-mrhx-c7xc-m3w5); typecheck and every test passed without code changes, but built-in
+  validation messages read differently. effect pinned to 3.22.6 by override (GHSA-7589-6fvf-x4pw, a
+  dependency of Prisma's CLI config); drop the override once Prisma ships a newer effect.
+- Looked at and left: get_password_reset_link over MCP (two-factor still applies after a reset);
+  push subscriptions (hosts are allow-listed); data isolation (spot-checked, the probe's
+  cross-workspace lines cover it).
+
+## 2026-12-15: Speed at 30,000 applicants
+
+Profiled every app screen against the sample workspace cloned to 30,000 applicants and
+120,000 answers, with every statement logged by Postgres.
+
+- **Copied answers and shared contacts are index probes.** Both checks on the applicant
+  page normalized every answer (or candidate) in the workspace on each view: 30 ms at
+  3,000 applicants, 330 ms at 30,000, and again for the J prefetch of the next one.
+  Expression indexes (migration 20261216120000_signal_indexes) on md5 of the normalized
+  answer, the last nine phone digits and the inbox key; the queries must spell the same
+  expressions. The copied-answer query is a LATERAL per answer so the planner can't
+  trade the index for a hash join when its statistics say a text is common. md5 because
+  a btree can't hold an essay; the plain normalized text is compared as well.
+- **J and K.** Prisma's cursor over nullable sort keys (tier, proposedTier,
+  proposedRank) is an OR of subselects that reads the whole list, twice. Neighbours now
+  come from the first 2,001 ids in list order (one sorted read, 30 ms at 30,000, a few
+  at 3,000) and fall back to the cursor only past that. Checked equal to paging the
+  full list at both ends and around the boundary.
+- **Waterfalls.** The job page made six reads one after another after its first round;
+  the Applicants page four; getApplication three; Jobs one. Each is now a second
+  Promise.all at most. Prisma still issues one query per include, so /jobs is ~125
+  statements; `relationJoins` would cut that but is still a preview feature in 7.10,
+  so it was left alone.
+- **Row links don't prefetch.** Scrolling the 200-row Applicants page or a 500-card
+  board sent a prefetch per row (190 and 240 requests). With no loading.tsx a prefetch
+  gets only the layout, so it bought nothing a click needs.
+- **Bundle.** Every app screen loads ~150 kB of gzipped JS, of which ~110 kB is React
+  and Next; the app's own share is ~40 kB with no stray library, so nothing was cut.
+  The 500-card board and 200-row list are 1.2 MB of HTML but 25-36 kB gzipped.
+- **J's skeleton.** NavPending cleared its skeleton when the layout's children changed,
+  but between two pages under one segment (applicant to applicant) the layout keeps the
+  same children element, so after J the skeleton covered the new applicant until its
+  ten-second timeout. It now also clears on a new pathname or query, which changes in
+  the same commit as the page. Same on main before this; seen only with timing on a
+  big workspace.

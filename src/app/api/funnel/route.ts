@@ -1,5 +1,6 @@
 import { recordFunnel } from "@/lib/data/funnel";
 import { overLimit } from "@/lib/data/ratelimit";
+import { readCapped } from "@/lib/body";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(request: Request) {
   try {
-    const text = (await request.text()).slice(0, 8000);
+    const text = ((await readCapped(request, 32_000)) ?? "").slice(0, 8000);
     const raw = JSON.parse(text) as { kind?: unknown; target?: unknown; events?: unknown };
     const kind = raw.kind === "screen" ? "screen" : raw.kind === "apply" ? "apply" : null;
     const target = typeof raw.target === "string" ? raw.target : "";

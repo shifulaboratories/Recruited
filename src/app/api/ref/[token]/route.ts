@@ -3,6 +3,7 @@ import { parseJson } from "@/lib/json";
 import { UserError } from "@/lib/data/errors";
 import { overLimit, TOO_MANY } from "@/lib/data/ratelimit";
 import { recordError } from "@/lib/data/system";
+import { readCapped, TOO_LARGE } from "@/lib/body";
 
 export const dynamic = "force-dynamic";
 
@@ -10,8 +11,8 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   if (await overLimit(request, "ref", token)) return Response.json({ error: TOO_MANY }, { status: 429 });
-  const text = await request.text();
-  if (text.length > 20_000) return Response.json({ error: "That's more than this form accepts." }, { status: 413 });
+  const text = await readCapped(request, 60_000);
+  if (text === null || text.length > 20_000) return Response.json({ error: TOO_LARGE }, { status: 413 });
   let raw: { answers?: Record<string, unknown> };
   try {
     raw = parseJson(text) as { answers?: Record<string, unknown> };

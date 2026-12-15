@@ -14,6 +14,26 @@ says so.
   interview a bad time no longer leaves an empty round behind; a role started from a
   starter with pay says the pay instead of "to be set"; `import_applicants` names each
   skipped row by its real line in the file; and the job page's buttons wrap on a phone.
+- Faster applicant pages in large workspaces. The checks for a copied answer and a
+  shared phone or inbox now use indexes instead of reading every answer and candidate
+  (about a third of a second at 30,000 applicants, now under a millisecond), and
+  J and K find the next applicant with one sorted read. The upgrade builds three
+  indexes on start; on a big workspace that takes a few seconds once.
+- The applicant, job and Applicants pages make their database reads side by side
+  instead of one after another, and long lists no longer prefetch a page per row as
+  you scroll.
+- J and K no longer leave the loading skeleton up for up to ten seconds over an
+  applicant who has already arrived.
+- Security fixes from a review. Changing your email or password asks for your current
+  password, and a new password signs you out of every other browser. The two-factor
+  step allows fifteen codes per account an hour, however many sign-ins they're spread
+  over. Emailed sign-in and reset links start with the public address saved in Settings,
+  never the address a request claimed; with none saved they go to the server log. The
+  addresses Recruited fetches for someone else (webhooks, an OAuth client's metadata
+  document) are checked as the connection opens, so a name can't switch to a private
+  address after the check. Files need two-factor set up where the workspace requires it,
+  public posts are read only up to their limit, client registration is rate limited, and
+  pages send Strict-Transport-Security over https. zod moves to version 4.
 - Sleep when idle: an owner setting (Settings, Health, or `update_company`) that pauses
   the background jobs after four quiet minutes, so a host that stops idle apps, such as
   Railway's Serverless, can stop this one. Off by default. See the hosting guide.
