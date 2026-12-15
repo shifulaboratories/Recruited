@@ -1192,6 +1192,32 @@ try {
     ok((await settingsData.publicAddress()) === null, "clearing the address didn't");
   });
 
+  await check("sleep when idle is owner-only, and with it on an idle tick touches nothing while a busy one runs", async () => {
+    await refuses(call("update_company", b, { sleep_when_idle: true }), /owner/);
+    await db.user.update({ where: { id: a.id }, data: { role: "OWNER" } });
+    ok((await call("update_company", a, { sleep_when_idle: true })).sleepWhenIdle === true, "it didn't turn on");
+    const idle = await load("idle.ts");
+    await db.setting.deleteMany({ where: { key: { startsWith: "loop." } } });
+    const quiet = new Date(Date.now() + idle.IDLE_AFTER_MS + 60_000);
+    let touched = 0;
+    const before = idle.lastActivity().getTime();
+    ok((await scheduledData.tick(quiet)) === null, "an idle tick ran the jobs");
+    touched += await db.setting.count({ where: { key: { startsWith: "loop." } } });
+    ok(touched === 0, "an idle tick claimed a job");
+    ok((await scheduledData.tick(new Date())) !== null, "a tick right after a request didn't run");
+    ok(idle.lastActivity().getTime() >= before, "activity went backwards");
+    const after = idle.lastActivity().getTime();
+    await scheduledData.runDue(new Date(Date.now() + 16 * 60_000));
+    ok(idle.lastActivity().getTime() === after, "the loop's own queries counted as activity");
+    const h = await call("instance_health", a, {});
+    ok(h.sleepWhenIdle.on === true && h.usage.databaseBytes > 0 && h.usage.estimatedMonthlyUsd.total >= 0, "health doesn't report sleep and usage");
+    ok(h.usage.workspaces.every((w) => !("email" in w) && typeof w.company === "string"), "usage by workspace carries more than counts and a company name");
+    ok((await call("update_company", a, { sleep_when_idle: false })).sleepWhenIdle === false, "it didn't turn off");
+    ok((await scheduledData.tick(quiet)) !== null, "with it off, an idle tick didn't run");
+    await db.setting.deleteMany({ where: { key: { startsWith: "loop." } } });
+    await db.user.update({ where: { id: a.id }, data: { role: "MEMBER" } });
+  });
+
   await check("connection and session tokens are stored only as hashes, and a new URL retires the old", async () => {
     const conn = await connectionsData.createConnection(b.id, "Probe");
     const row = await db.connection.findUnique({ where: { id: conn.id } });

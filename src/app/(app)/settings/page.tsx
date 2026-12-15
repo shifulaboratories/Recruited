@@ -38,6 +38,7 @@ import {
   deleteTemplateAction,
   addStarterTemplatesAction,
   setSpamCheck,
+  setSleepWhenIdleAction,
   setGoogleSignInAction,
   deleteWorkspaceAction,
   wipeSampleAction,
@@ -850,6 +851,43 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               </details>
             )}
           </section>
+          <section className="card p-5 space-y-3">
+            <h2 className="h-section">Usage and cost</h2>
+            <ul className="text-[13px] space-y-1.5">
+              <HealthRow
+                ok
+                neutral
+                label="Estimate"
+                detail={`about $${health.usage.estimatedMonthlyUsd.total.toFixed(2)} a month at Railway's rates: this app's ${mb(health.usage.appMemoryBytes)} of memory around the clock, and ${mb(health.usage.databaseBytes)} of database on disk. The database server's own memory isn't counted, and your host's usage page is the real figure.`}
+              />
+              <HealthRow ok neutral label="Files" detail={`${mb(health.usage.fileBytes)} of applicants' files, kept in the database`} />
+              <HealthRow
+                ok={health.sleepWhenIdle.on}
+                neutral
+                label="Sleep when idle"
+                detail={
+                  health.sleepWhenIdle.on
+                    ? `on: after ${health.sleepWhenIdle.idleAfterMinutes} minutes with no requests the background jobs pause, so a host that sleeps quiet apps can stop this one. Scheduled sends and reminders go out when something next wakes it.`
+                    : "off: the background jobs run every five minutes, which keeps the instance awake on a host that would otherwise sleep it."
+                }
+              />
+            </ul>
+            {health.usage.workspaces.length > 0 && (
+              <details className="text-[12.5px]">
+                <summary className="cursor-pointer text-rt-muted">By workspace</summary>
+                <ul className="mt-2 space-y-1">
+                  {health.usage.workspaces.map((w, i) => (
+                    <li key={i}>
+                      {w.company}: {w.applications} applications, {w.files} files ({mb(w.fileBytes)}), {w.mailSentLast30Days} emails sent in 30 days
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            <ActionForm action={setSleepWhenIdleAction} submit={health.sleepWhenIdle.on ? "Turn off sleep when idle" : "Turn on sleep when idle"}>
+              <input type="hidden" name="on" value={health.sleepWhenIdle.on ? "0" : "1"} />
+            </ActionForm>
+          </section>
       </div>
     );
   }
@@ -1034,6 +1072,10 @@ function utc(d: Date) {
 }
 
 const JOB_LABEL: Record<string, string> = { retention: "retention sweep", receipts: "receipt retries", alerts: "error alert check", reminders: "interview reminders", offsite: "nightly backups", prune: "pruning" };
+
+function mb(bytes: number) {
+  return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
+}
 
 function HealthRow({ ok, neutral, label, detail }: { ok: boolean; neutral?: boolean; label: string; detail: string }) {
   return (

@@ -7,6 +7,11 @@ says so.
 
 ## Unreleased
 
+- Sleep when idle: an owner setting (Settings, Health, or `update_company`) that pauses
+  the background jobs after four quiet minutes, so a host that stops idle apps, such as
+  Railway's Serverless, can stop this one. Off by default. See the hosting guide.
+- Usage and cost on the Health tab and in `instance_health`: the app's memory, the
+  database's size, files per workspace, and a monthly estimate at Railway's rates.
 - The "Hiring with recruited.tools" line at the foot of apply, careers and every other
   public page is now a link to recruited.tools. It carries the kind of page it came
   from, never a slug, token or anything about the applicant.

@@ -297,6 +297,16 @@ export async function setSpamCheck(_: ActionState, form: FormData): Promise<Acti
   return r;
 }
 
+export async function setSleepWhenIdleAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const person = await requireUser();
+  const on = form.get("on") === "1";
+  const r = await attempt(async () => {
+    await settings.setSleepWhenIdle(person.id, on);
+  }, on ? "On. Turn on your host's sleep setting too (Serverless on Railway)." : "Off. The background jobs run every five minutes again.");
+  revalidatePath("/settings");
+  return r;
+}
+
 export async function logout() {
   await destroySession();
   redirect("/login");
