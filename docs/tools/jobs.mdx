@@ -22,7 +22,7 @@ How to write a listing for a specific job board: field order, length limits, how
 
 **List jobs.** Reads only. The owner, recruiters and hiring managers can call it.
 
-Every role in this workspace with its status, listings and how many applicants sit in each stage. Start here when the person mentions a role by name, to get its id.
+Every role in this workspace with its status, pay, its listings (each with the id update_listing and get_listing take) and how many applicants sit in each stage. Start here when the person mentions a role by name, to get its id.
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
@@ -79,7 +79,7 @@ Change a role's fields. Only the fields you send change; description is replaced
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `job_id` | string | yes | The job's id. |
+| `job_id` | string | yes | The job's id, from list_jobs. |
 | `title` | string |  | The job title as a person would search for it: 'Operations Virtual Assistant', not 'Ops Ninja'. |
 | `team` | string |  | Team or department. |
 | `location` | string |  | City and country, or the regions a remote hire may live in. |
@@ -115,7 +115,7 @@ Write one version of a job for one board and get back the text to paste, in the 
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `job_id` | string | yes | The job's id. |
+| `job_id` | string | yes | The job's id, from list_jobs. |
 | `board` | `linkedin`, `indeed`, `onlinejobs_ph`, `wellfound`, `upwork`, `careers`, `generic` | yes | Which board this listing is for. |
 | `title` | string | yes | The title for this board, within its limit. |
 | `body` | string | yes | Markdown. Pay, apply link and 'how to apply' are handled for you; follow the board guide on what else to leave out. |
@@ -130,7 +130,7 @@ One listing with the exact text to paste into its board, the apply link, and any
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `listing_id` | string | yes | The listing's id. |
+| `listing_id` | string | yes | The listing's id, from get_job's listings. |
 
 ### `update_listing`
 
@@ -140,7 +140,7 @@ Change a listing. Only what you send changes; body is replaced whole. Mark it LI
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `listing_id` | string | yes | The listing's id. |
+| `listing_id` | string | yes | The listing's id, from get_job's listings. |
 | `title` | string |  | New title. |
 | `body` | string |  | New markdown body, complete. |
 | `status` | `DRAFT`, `LIVE`, `PAUSED`, `CLOSED` |  | DRAFT, LIVE, PAUSED or CLOSED. |
@@ -156,7 +156,7 @@ Every listing of one job side by side: applicants, how many met the must-haves, 
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `job_id` | string | yes | The job's id. |
+| `job_id` | string | yes | The job's id, from list_jobs. |
 
 ### `hiring_report`
 
@@ -183,12 +183,12 @@ Counts from the voluntary demographics survey (US EEO categories: gender, race o
 
 **Close the loop on a role.** Saves. The owner and recruiters can call it.
 
-When a role is filled or closed, make sure everyone still waiting hears back. Saves one REJECTION draft for every applicant in NEW, SCREEN, INTERVIEW or REJECTED who hasn't already been sent or drafted one; OFFER and HIRED are never touched. ALWAYS call with dry_run true first and show the person who it covers and the preview; run it for real only after they say yes. subject and body are templates: &#123;first_name&#125;, &#123;name&#125;, &#123;job&#125;, &#123;company&#125;, &#123;at_company&#125; (' at Acme' or nothing) and &#123;from&#125; are filled per applicant. Leave them out for a short, kind default. Don't give a reason, and never mention how answers were typed or pasted. move_to_rejected also moves them to REJECTED; close_job also closes the job and every listing. It sends nothing: the drafts wait on each applicant's page until the person says send (then send_message, or their own mail tool and save_message with status SENT).
+When a role is filled or closed, make sure everyone still waiting hears back. Saves one REJECTION draft for every applicant in NEW, SCREEN, INTERVIEW or REJECTED who hasn't already been sent or drafted one; OFFER and HIRED are never touched. dry_run defaults to true: it says who it would cover and shows one filled message, saving nothing. Show the person that, and call again with dry_run false only after they say yes. subject and body are templates: &#123;first_name&#125;, &#123;name&#125;, &#123;job&#125;, &#123;company&#125;, &#123;at_company&#125; (' at Acme' or nothing) and &#123;sender&#125; are filled per applicant; any other &#123;placeholder&#125; is refused. Leave them out for a short, kind default. Don't give a reason, and never mention how answers were typed or pasted. move_to_rejected also moves them to REJECTED; close_job also closes the job and every listing. It sends nothing: the drafts wait on each applicant's page until the person says send (then send_message, or their own mail tool and save_message with status SENT).
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `job_id` | string | yes | The job's id. |
-| `dry_run` | boolean |  | true: say who it would cover and show one filled message, saving nothing. |
+| `job_id` | string | yes | The job's id, from list_jobs. |
+| `dry_run` | boolean |  | true (default): say who it would cover and show one filled message, saving nothing. false saves the drafts. |
 | `subject` | string |  | Subject template. |
 | `body` | string |  | Message template, plain text. |
 | `move_to_rejected` | boolean |  | Also move each of them to REJECTED. |
@@ -196,7 +196,7 @@ When a role is filled or closed, make sure everyone still waiting hears back. Sa
 
 ### `hiring_plan`
 
-**Read or change the hiring plan.** Saves; the same call twice changes nothing more. The owner and recruiters can call it.
+**Read or change the hiring plan.** Deletes or overwrites. The owner and recruiters can call it.
 
 The roles the team means to hire this year, each with a quarter, target start, budget, headcount and where it stands: PLANNED, WAITING_FOR_APPROVAL, DECLINED, OPEN (its job is open), FILLED (hires reached the headcount) or DROPPED. Also returns requests waiting for the owner's sign-off. Reach for it for 'what are we hiring for next quarter', 'add a support lead for Q2', or before opening a role that was planned. With lines it adds or changes lines: a line with id changes only what you send; one without id is added. status DROPPED takes a line out of the plan; delete true removes it for good. To open a planned role, create_job with plan_line_id. Write the budget and dates the person gives; never invent them. While approvals are on, a teammate's new line waits for the owner.
 
@@ -224,6 +224,6 @@ The owner answers a teammate's request for sign-off: opening a job, extending an
 
 | Argument | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `approval_id` | string |  | The request's id. |
+| `approval_id` | string |  | The request's id, from hiring_plan's waitingForApproval or this tool without arguments. |
 | `approve` | boolean |  | true to approve, false to decline. |
 | `reason` | string |  | The owner's reason, in their words. Kept either way. |

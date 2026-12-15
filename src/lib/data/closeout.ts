@@ -22,8 +22,18 @@ export const DEFAULT_CLOSEOUT = {
     "We read every application, and we appreciate the time you put into yours. We'd be glad to hear from you for future roles.\n\nAll the best,\n{from}",
 };
 
+/** What a close-out message fills in per applicant. {sender} is the name draft_messages uses; {from} is kept for wording saved before it. */
+export const CLOSEOUT_PLACEHOLDERS = ["first_name", "name", "job", "company", "at_company", "sender", "from"] as const;
+
 function fill(t: string, v: Record<string, string>) {
-  return t.replace(/\{(first_name|name|job|company|at_company|from)\}/g, (_, k: string) => v[k] ?? "");
+  return t.replace(/\{(first_name|name|job|company|at_company|sender|from)\}/g, (_, k: string) => v[k] ?? "");
+}
+
+/** A placeholder this can't fill would reach the applicant as braces, so it's refused before anything is drafted. */
+function refuseUnknown(text: string) {
+  const known = CLOSEOUT_PLACEHOLDERS as readonly string[];
+  const bad = Array.from(new Set([...text.matchAll(/\{(\w+)\}/g)].map(([, k]) => k).filter((k) => !known.includes(k))));
+  if (bad.length) throw new UserError(`${bad.map((k) => `{${k}}`).join(", ")} can't be filled in here. Use ${CLOSEOUT_PLACEHOLDERS.filter((k) => k !== "from").map((k) => `{${k}}`).join(", ")}, or write it out.`);
 }
 
 export async function closeOutJob(
@@ -36,6 +46,7 @@ export async function closeOutJob(
   const subject = (input.subject ?? "").trim() || DEFAULT_CLOSEOUT.subject;
   const body = (input.body ?? "").trim() || DEFAULT_CLOSEOUT.body;
   if (body.length > 5000) throw new UserError("Keep the message under 5000 characters.");
+  refuseUnknown(`${subject}\n${body}`);
   const apps = await db.application.findMany({
     where: { userId, jobId: job.id, archivedAt: null, stage: { in: CLOSEOUT_STAGES }, messages: { none: { kind: "REJECTION" } } },
     orderBy: { createdAt: "asc" },
@@ -47,6 +58,7 @@ export async function closeOutJob(
     job: job.title,
     company: user.companyName,
     at_company: user.companyName ? ` at ${user.companyName}` : "",
+    sender: user.name || user.companyName || "",
     from: user.name || user.companyName || "",
   });
   const preview = apps[0] ? { to: apps[0].candidate.name, subject: fill(subject, vars(apps[0].candidate.name)), body: fill(body, vars(apps[0].candidate.name)) } : null;
