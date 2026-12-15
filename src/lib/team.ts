@@ -62,6 +62,8 @@ export const SCOPED_TOOLS: Record<"HIRING_MANAGER" | "INTERVIEWER", readonly str
     "list_interviews",
     "get_scorecard_link",
     "record_scorecard",
+    "debrief",
+    "record_check_in",
     "list_team",
     "get_password_reset_link",
     "set_brief_email",
@@ -86,6 +88,8 @@ export const OWNER_TOOLS: readonly string[] = [
   "set_google_sign_in",
   "import_workspace",
   "set_offsite_backup",
+  "decide_approval",
+  "set_text_messaging",
 ];
 
 export function toolAllowed(role: TeamRole, name: string) {

@@ -40,6 +40,7 @@ export default async function ScreeningPage({ params, searchParams }: { params: 
             doneText="Thanks for taking the time."
             nextSteps={f.afterApply}
             company={f.company}
+            funnel={{ kind: "screen", target: slug }}
           />
         )}
       </section>

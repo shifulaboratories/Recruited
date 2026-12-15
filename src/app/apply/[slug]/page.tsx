@@ -139,6 +139,8 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
               turnstileSiteKey={turnstile}
               privacyNotice={l.privacyNotice}
               lang={l.language}
+              funnel={{ kind: "apply", target: slug }}
+              askPoolConsent
             />
           ) : (
             <p className="text-rt-muted">{t.closed}</p>

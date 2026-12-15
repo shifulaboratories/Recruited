@@ -5,6 +5,8 @@ import { notFound, UserError } from "@/lib/data/errors";
 import { bestListing, nextListingTest } from "@/lib/listing-score";
 import { requireJob } from "@/lib/data/jobs";
 import { BOARD_KEYS, boardByKey, renderListing } from "@/lib/boards";
+import { retentionByListing } from "@/lib/data/checkins";
+import { payTransparencyWarning } from "@/lib/pay";
 import { slug } from "@/lib/ids";
 
 /**
@@ -97,7 +99,12 @@ export async function updateListing(
 export async function getListing(userId: string, listingId: string, baseUrl: string) {
   const l = await requireListing(userId, listingId);
   const url = `${baseUrl}${applyPath(l.slug)}`;
-  return { ...l, applyUrl: url, rendered: renderListing(l.board, l.title, l.body, url) };
+  const rendered = renderListing(l.board, l.title, l.body, url);
+  // Where the law likely wants a pay range in the posting and the job has none.
+  const job = await db.job.findFirst({ where: { id: l.jobId, userId }, select: { location: true, workplace: true, salaryMin: true, salaryMax: true } });
+  const pay = job ? payTransparencyWarning(job) : null;
+  if (pay) rendered.warnings.push(pay);
+  return { ...l, applyUrl: url, rendered };
 }
 
 /**
@@ -115,7 +122,10 @@ export async function listingReport(userId: string, jobId: string) {
     orderBy: [{ board: "asc" }, { variant: "asc" }],
     include: { applications: { where: { archivedAt: null }, select: { stage: true, qualified: true, tier: true, proposedTier: true } } },
   });
-  const unattributed = await db.application.count({ where: { userId, jobId: job.id, listingId: null, archivedAt: null } });
+  const [unattributed, retention] = await Promise.all([
+    db.application.count({ where: { userId, jobId: job.id, listingId: null, archivedAt: null } }),
+    retentionByListing(userId, job.id),
+  ]);
   const rows = listings.map((l) => {
     const apps = l.applications;
     const qualified = apps.filter((a) => a.qualified === true).length;
@@ -145,6 +155,8 @@ export async function listingReport(userId: string, jobId: string) {
       tiers,
       costPerATier: tiers.A && spend ? Math.round((spend / tiers.A) * 100) / 100 : null,
       aTierPerHundred: spend ? Math.round((tiers.A / spend) * 100 * 100) / 100 : null,
+      /** Of the hires: how many have a check-in, how many left, how many were still there at 90 days. */
+      retention: retention.get(l.id) ?? { hires: 0, checkedIn: 0, left: 0, stayed90: 0 },
     };
   });
   const best = bestListing(rows);

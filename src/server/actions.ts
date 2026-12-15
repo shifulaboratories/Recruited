@@ -38,6 +38,11 @@ import * as notifyData from "@/lib/data/notify";
 import * as replies from "@/lib/data/replies";
 import * as signIn from "@/lib/data/sign-in";
 import { systemMail } from "@/lib/data/system-mail";
+import * as approvals from "@/lib/data/approvals";
+import * as checkins from "@/lib/data/checkins";
+import * as plan from "@/lib/data/plan";
+import * as texting from "@/lib/data/texting";
+import { parseKitText } from "@/lib/kits";
 import { updateAccount, userByLogin } from "@/lib/data/users";
 import { loginFailed, loginLocked, overLimit, TOO_MANY_LOGINS } from "@/lib/data/ratelimit";
 import { UserError } from "@/lib/data/errors";
@@ -66,6 +71,11 @@ async function seated(check: { owner?: true; full?: true; tool?: string; applica
   if (check.tool && !toolAllowed(s.seat.role, check.tool)) throw new UserError("You don't have access to that in this workspace.");
   await team.reach(s.seat, { applicationId: check.applicationId, interviewId: check.interviewId, jobId: check.jobId });
   return s;
+}
+
+/** Who is asking, for the owner's sign-off. From the session, never the form. */
+function actorFor(s: { person: { id: string; name: string; email: string }; seat: { role: string } }): approvals.Actor {
+  return { personId: s.person.id, owner: s.seat.role === "OWNER", name: s.person.name || s.person.email };
 }
 
 async function attempt(fn: () => Promise<void>, okMessage?: string): Promise<ActionState> {
@@ -303,7 +313,8 @@ export async function signOutOthersAction(_: ActionState): Promise<ActionState> 
 }
 
 export async function createJob(_: ActionState, form: FormData): Promise<ActionState> {
-  const { userId } = await seated({ full: true });
+  const s = await seated({ full: true });
+  const { userId } = s;
   let id = "";
   const r = await attempt(async () => {
     const text = (k: string) => String(form.get(k) ?? "").trim();
@@ -324,9 +335,10 @@ export async function createJob(_: ActionState, form: FormData): Promise<ActionS
       salaryMax: money("salaryMax"),
       salaryCurrency: text("salaryCurrency") || undefined,
       salaryPeriod: text("salaryPeriod") || undefined,
+      planLineId: text("planLineId") || undefined,
     };
     const starter = text("starter");
-    id = starter ? (await starters.createFromStarter(userId, starter, input)).job.id : (await jobs.createJob(userId, input)).id;
+    id = starter ? (await starters.createFromStarter(userId, starter, input)).job.id : (await jobs.createJob(userId, input, actorFor(s))).id;
   });
   if (r?.error) return r;
   redirect(`/jobs/${id}`);
@@ -377,9 +389,17 @@ export async function launchRoleAction(form: FormData): Promise<LaunchResult> {
 }
 
 export async function setJobStatus(jobId: string, status: JobStatus) {
-  const { userId } = await seated({ full: true });
-  await jobs.updateJob(userId, jobId, { status });
+  const s = await seated({ full: true });
+  await jobs.updateJob(s.userId, jobId, { status }, actorFor(s));
   revalidatePath(`/jobs/${jobId}`);
+}
+
+/** The job's interview kits, from the editor's plain text. Replaces them whole. */
+export async function saveKitsAction(jobId: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ full: true, jobId });
+  const r = await attempt(() => jobs.updateJob(userId, jobId, { kits: parseKitText(String(form.get("kits") ?? "")) }).then(() => {}), "Kits saved.");
+  revalidatePath(`/jobs/${jobId}`);
+  return r;
 }
 
 export async function setEvergreen(jobId: string, evergreen: boolean) {
@@ -683,6 +703,7 @@ export async function saveMessageDraft(_: ActionState, form: FormData): Promise<
           subject: String(form.get("subject") ?? ""),
           body: String(form.get("body") ?? ""),
           writtenBy: "app",
+          channel: String(form.get("channel") ?? "email"),
         })
         .then(() => {}),
     "Saved as a draft.",
@@ -1001,11 +1022,15 @@ export async function addScorecardAction(_: ActionState, form: FormData): Promis
   const appId = String(form.get("applicationId") ?? "");
   const interviewId = String(form.get("interviewId") ?? "");
   const { userId, seat, person } = await seated({ interviewId });
+  const given = String(form.get("interviewer") ?? "").trim();
+  const own = seat.panelId || !given || given.toLowerCase() === (person.name || person.email).toLowerCase();
   const r = await attempt(
     () =>
       interviews
         .addScorecard(userId, interviewId, {
-          interviewer: seat.panelId ? person.name || person.email : String(form.get("interviewer") ?? ""),
+          // Your own card counts toward the panel's debrief; one written for someone else doesn't.
+          memberId: own ? person.id : undefined,
+          interviewer: seat.panelId || !given ? person.name || person.email : given,
           recommendation: String(form.get("recommendation") ?? ""),
           summary: field(form, "summary"),
           writtenBy: "app",
@@ -1017,7 +1042,8 @@ export async function addScorecardAction(_: ActionState, form: FormData): Promis
 }
 
 export async function recordOfferAction(_: ActionState, form: FormData): Promise<ActionState> {
-  const { userId } = await seated({ full: true });
+  const s = await seated({ full: true });
+  const { userId } = s;
   const id = String(form.get("applicationId") ?? "");
   const r = await attempt(
     () =>
@@ -1031,7 +1057,7 @@ export async function recordOfferAction(_: ActionState, form: FormData): Promise
           hours: field(form, "hours"),
           terms: field(form, "terms"),
           respondBy: field(form, "respondBy"),
-        })
+        }, actorFor(s))
         .then(() => {}),
     "Saved as a new version.",
   );
@@ -1040,9 +1066,120 @@ export async function recordOfferAction(_: ActionState, form: FormData): Promise
 }
 
 export async function setOfferStatusAction(applicationId: string, offerId: string, status: string) {
-  const { userId } = await seated({ full: true });
-  await interviews.setOfferStatus(userId, offerId, status);
+  const s = await seated({ full: true });
+  await interviews.setOfferStatus(s.userId, offerId, status, actorFor(s));
   revalidatePath(`/applications/${applicationId}`);
+}
+
+/** No-show: mark it and offer fresh times on a new round. Sends nothing. */
+export async function rebookAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const id = String(form.get("applicationId") ?? "");
+  const times = form.getAll("slot").map(String).filter(Boolean);
+  const r = await attempt(async () => {
+    if (!times.length) throw new UserError("Pick at least one time.");
+    const interviewId = String(form.get("interviewId") ?? "");
+    const { userId } = await seated({ interviewId });
+    await interviews.rebookNoShow(userId, interviewId, times);
+  }, "Marked as a no-show, with a new round and a fresh booking link. Send it to them when you're ready.");
+  revalidatePath(`/applications/${id}`);
+  return r;
+}
+
+export async function debriefCallAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const applicationId = String(form.get("applicationId") ?? "");
+  const { userId, person } = await seated({ applicationId, tool: "debrief" });
+  const r = await attempt(
+    () => interviews.debrief(userId, applicationId, person.id, { call: String(form.get("call") ?? ""), reason: String(form.get("reason") ?? ""), by: person.name || person.email }).then(() => {}),
+    "The call is recorded.",
+  );
+  revalidatePath(`/applications/${applicationId}`);
+  return r;
+}
+
+export async function checkInAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const applicationId = String(form.get("applicationId") ?? "");
+  const { userId } = await seated({ applicationId, tool: "record_check_in" });
+  const r = await attempt(
+    () => checkins.recordCheckIn(userId, applicationId, { day: Number(form.get("day")), outcome: String(form.get("outcome") ?? ""), note: String(form.get("note") ?? "") }).then(() => {}),
+    "Check-in saved.",
+  );
+  revalidatePath(`/applications/${applicationId}`);
+  return r;
+}
+
+export async function savePlanLineAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const s = await seated({ full: true });
+  const text = (k: string) => String(form.get(k) ?? "").trim();
+  let waits = false;
+  const r = await attempt(async () => {
+    const budget = text("budget").replace(/[, ]/g, "");
+    if (budget && !/^\d+$/.test(budget)) throw new UserError("Budget is a whole number, like 60000.");
+    const res = await plan.savePlanLines(
+      s.userId,
+      [
+        {
+          id: text("id") || undefined,
+          title: text("hire"),
+          team: text("team"),
+          quarter: text("quarter"),
+          targetStart: text("targetStart") || null,
+          budget: budget ? Number(budget) : null,
+          currency: text("currency") || undefined,
+          period: text("period") || undefined,
+          headcount: text("headcount") ? Number(text("headcount")) : undefined,
+          notes: text("notes"),
+        },
+      ],
+      actorFor(s),
+    );
+    waits = res.waitingForApproval.length > 0;
+  }, "Saved to the plan.");
+  revalidatePath("/jobs");
+  return waits ? { ok: "Added. It waits for the owner's sign-off before it joins the plan." } : r;
+}
+
+export async function setPlanLineStatusAction(id: string, status: "PLANNED" | "DROPPED") {
+  const s = await seated({ full: true });
+  await plan.savePlanLines(s.userId, [{ id, status }], actorFor(s));
+  revalidatePath("/jobs");
+}
+
+export async function decideApprovalAction(id: string, _: ActionState, form: FormData): Promise<ActionState> {
+  const { userId, person } = await seated({ owner: true });
+  const approve = String(form.get("decision") ?? "") === "approve";
+  const r = await attempt(() => approvals.decideApproval(userId, person.name || person.email, id, approve, String(form.get("reason") ?? "")).then(() => {}), approve ? "Approved." : "Declined.");
+  revalidatePath("/jobs");
+  return r;
+}
+
+export async function setApprovalsAction(on: boolean) {
+  const { userId } = await seated({ owner: true });
+  await approvals.setApprovals(userId, on);
+  revalidatePath("/settings");
+}
+
+export async function connectTextingAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const { userId } = await seated({ owner: true });
+  const r = await attempt(
+    () =>
+      texting
+        .setTexting(userId, {
+          accountSid: String(form.get("accountSid") ?? ""),
+          authToken: String(form.get("authToken") ?? ""),
+          whatsappFrom: String(form.get("whatsappFrom") ?? ""),
+          smsFrom: String(form.get("smsFrom") ?? ""),
+        })
+        .then(() => {}),
+    "Connected. Drafts can now go by WhatsApp or SMS, still only when you press send.",
+  );
+  revalidatePath("/settings");
+  return r;
+}
+
+export async function disconnectTextingAction() {
+  const { userId } = await seated({ owner: true });
+  await texting.setTexting(userId, { accountSid: "" });
+  revalidatePath("/settings");
 }
 
 export async function toggleProbe(applicationId: string, index: number, asked: boolean) {

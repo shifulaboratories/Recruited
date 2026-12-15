@@ -3,6 +3,9 @@ import { db } from "@/lib/db";
 import { notFound, UserError } from "@/lib/data/errors";
 import { checkSteps, effectiveSteps, readSteps, stepOf } from "@/lib/steps";
 import { slug } from "@/lib/ids";
+import { KitsSchema, readKits } from "@/lib/kits";
+import { payTransparencyWarning } from "@/lib/pay";
+import { gate, SYSTEM_ACTOR, type Actor } from "@/lib/data/approvals";
 
 /**
  * Jobs: the roles a workspace is hiring for. userId is the first positional
@@ -35,7 +38,38 @@ export type JobInput = {
   evergreen?: boolean;
   /** Offer the voluntary demographics survey after applying (US roles). */
   demographicsSurvey?: boolean;
+  /** Interview kits per round (src/lib/kits.ts). Replaces the job's kits whole. */
+  kits?: unknown;
+  /** The hiring-plan line this job fills. null unlinks it. */
+  planLineId?: string | null;
 };
+
+function cleanKits(kits: unknown) {
+  const r = KitsSchema.safeParse(kits);
+  if (!r.success) {
+    const i = r.error.issues[0];
+    throw new UserError(`interview_kits: ${i.path.length ? `${i.path.join(".")}: ` : ""}${i.message}. Each kit is { round, title, questions: [{ question, listen_for }] }.`);
+  }
+  return r.data;
+}
+
+async function checkPlanLine(userId: string, planLineId: string | null | undefined) {
+  if (!planLineId) return;
+  const line = await db.planLine.findFirst({ where: { id: planLineId, userId }, select: { status: true } });
+  if (!line) notFound("hiring-plan line");
+  if (line.status === "DROPPED") throw new UserError("That hiring-plan line was dropped. Put it back in the plan first.");
+}
+
+/**
+ * Opening a job may wait for the owner (approvals.ts). When it does, the job
+ * keeps its other changes and its old status, and pendingApproval says so.
+ */
+async function openOrAsk(userId: string, jobId: string, actor: Actor) {
+  const waiting = await gate(userId, actor, { kind: "JOB", jobId });
+  if (waiting) return waiting;
+  await db.job.update({ where: { id: jobId }, data: { status: "OPEN", closedAt: null } });
+  return null;
+}
 
 function check(input: JobInput) {
   if (input.workplace && !(WORKPLACES as readonly string[]).includes(input.workplace))
@@ -50,9 +84,11 @@ function check(input: JobInput) {
   if (input.afterApply && input.afterApply.split("\n").filter((l) => l.trim()).length > 6) throw new UserError("Keep what happens next to six steps or fewer, one per line.");
 }
 
-export async function createJob(userId: string, input: JobInput & { title: string }) {
+export async function createJob(userId: string, input: JobInput & { title: string }, actor: Actor = SYSTEM_ACTOR) {
   check(input);
-  return db.job.create({
+  const kits = input.kits === undefined ? [] : cleanKits(input.kits);
+  await checkPlanLine(userId, input.planLineId);
+  const created = await db.job.create({
     data: {
       userId,
       title: input.title.trim(),
@@ -67,25 +103,39 @@ export async function createJob(userId: string, input: JobInput & { title: strin
       description: input.description ?? "",
       rubric: input.rubric ?? "",
       afterApply: input.afterApply ?? "",
-      status: input.status ?? "DRAFT",
+      // OPEN goes through openOrAsk below, which may wait for the owner.
+      status: input.status === "OPEN" ? "DRAFT" : (input.status ?? "DRAFT"),
       evergreen: input.evergreen ?? false,
       demographicsSurvey: input.demographicsSurvey ?? false,
       closedAt: input.status === "CLOSED" ? new Date() : null,
+      kits,
+      planLineId: input.planLineId ?? null,
     },
   });
+  const pendingApproval = input.status === "OPEN" ? await openOrAsk(userId, created.id, actor) : null;
+  const job = pendingApproval || input.status !== "OPEN" ? created : { ...created, status: "OPEN" as JobStatus };
+  return { ...job, pendingApproval };
 }
 
 /** Changes only the fields given. */
-export async function updateJob(userId: string, jobId: string, input: JobInput) {
+export async function updateJob(userId: string, jobId: string, input: JobInput, actor: Actor = SYSTEM_ACTOR) {
   check(input);
   const job = await requireJob(userId, jobId);
-  const data: Prisma.JobUpdateInput = {};
-  for (const [k, v] of Object.entries(input)) if (v !== undefined) (data as Record<string, unknown>)[k] = v;
+  await checkPlanLine(userId, input.planLineId);
+  const { kits, planLineId, ...plain } = input;
+  const opening = input.status === "OPEN" && job.status !== "OPEN";
+  if (opening) delete plain.status;
+  const data: Prisma.JobUncheckedUpdateInput = {};
+  for (const [k, v] of Object.entries(plain)) if (v !== undefined) (data as Record<string, unknown>)[k] = v;
+  if (kits !== undefined) data.kits = cleanKits(kits);
+  if (planLineId !== undefined) data.planLineId = planLineId;
   // The retention clock (privacy.ts) starts when a job closes, and stops if it reopens.
   if (input.status === "CLOSED" && job.status !== "CLOSED") data.closedAt = new Date();
   if (input.status && input.status !== "CLOSED") data.closedAt = null;
   if (typeof data.salaryCurrency === "string") data.salaryCurrency = data.salaryCurrency.toUpperCase();
-  return db.job.update({ where: { id: jobId }, data });
+  const updated = await db.job.update({ where: { id: jobId }, data });
+  const pendingApproval = opening ? await openOrAsk(userId, jobId, actor) : null;
+  return { ...updated, status: opening && !pendingApproval ? ("OPEN" as JobStatus) : updated.status, pendingApproval };
 }
 
 /**
@@ -120,6 +170,7 @@ export async function duplicateJob(userId: string, jobId: string, input: JobInpu
         rubric: input.rubric ?? from.rubric,
         afterApply: input.afterApply ?? from.afterApply,
         steps: from.steps ?? [],
+        kits: from.kits ?? [],
         evergreen: input.evergreen ?? from.evergreen,
         demographicsSurvey: input.demographicsSurvey ?? from.demographicsSurvey,
         status: "DRAFT",
@@ -175,7 +226,7 @@ export async function getJob(userId: string, jobId: string) {
     },
   });
   if (!job) notFound("job");
-  const { applications, steps: saved, ...rest } = job;
+  const { applications, steps: saved, kits, ...rest } = job;
   const steps = effectiveSteps(readSteps(saved));
   const onStep = (id: string) => applications.filter((a) => stepOf(a, steps).id === id).length;
   return {
@@ -184,6 +235,9 @@ export async function getJob(userId: string, jobId: string) {
     stages: stageCounts(applications),
     customSteps: readSteps(saved).length > 0,
     steps: steps.map((s) => ({ ...s, applicants: onStep(s.id) })),
+    kits: readKits(kits),
+    /** Where the listings likely have to show a pay range and the job has none. Null when fine. */
+    payWarning: payTransparencyWarning(job),
   };
 }
 
