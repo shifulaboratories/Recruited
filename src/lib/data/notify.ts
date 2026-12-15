@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { notFound, UserError } from "@/lib/data/errors";
 import { recordError } from "@/lib/data/system";
 import { publicAddress } from "@/lib/data/settings";
+import { pushATier } from "@/lib/data/push";
 import { secret } from "@/lib/ids";
 
 /**
@@ -145,6 +146,8 @@ export async function flushNotifications() {
  * after, and never throws into the caller.
  */
 export function notify(userId: string, input: NotifyInput) {
+  // A tier also buzzes the devices that turned alerts on (data/push.ts).
+  if (input.event === "a_tier") pushATier(userId, input.applicationIds);
   const p = deliverAll(userId, input).catch((e) => recordError("webhook", e));
   pending.add(p);
   void p.finally(() => pending.delete(p));

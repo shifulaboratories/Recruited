@@ -103,6 +103,8 @@ model User {
   toolCalls          ToolCall[]
   challenges         LoginChallenge[]
   signInLinks        SignInLink[]
+  pushSubscriptions PushSubscription[] @relation("PushPerson")
+  pushInWorkspace   PushSubscription[] @relation("PushWorkspace")
 }
 
 /// What a teammate may do. The owner is the account the workspace belongs to.
@@ -1030,3 +1032,27 @@ model DemographicAnswer {
 
   @@index([userId, jobId])
 }
+
+/// A browser or installed app that asked for alerts on this device. The person's
+/// own (personId); workspaceId is the workspace whose A-tier applicants it hears
+/// about, filtered by what that person's seat reaches when one is sent. Only the
+/// push service's address and the browser's keys are kept; a subscription the
+/// push service says is gone is deleted.
+model PushSubscription {
+  id          String   @id @default(cuid())
+  personId    String
+  person      User     @relation("PushPerson", fields: [personId], references: [id], onDelete: Cascade)
+  workspaceId String
+  workspace   User     @relation("PushWorkspace", fields: [workspaceId], references: [id], onDelete: Cascade)
+  endpoint    String   @unique
+  p256dh      String
+  auth        String
+  /// What the device calls itself, from its user agent, so Settings can list it.
+  label       String   @default("")
+  createdAt   DateTime @default(now())
+  lastSentAt  DateTime?
+
+  @@index([workspaceId])
+  @@index([personId])
+}
+

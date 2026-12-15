@@ -838,6 +838,44 @@ try {
     await ctx.close();
   });
 
+  await check("the app installs (manifest, service worker, icons), and the extension's link from Settings adds an applicant over MCP", async () => {
+    const man = await (await fetch(`${BASE}/manifest.webmanifest`)).json();
+    ok(man.start_url === "/jobs" && man.display === "standalone" && man.icons.length >= 2, "the manifest is incomplete");
+    const sw = await fetch(`${BASE}/sw.js`);
+    ok(sw.ok && /javascript/.test(sw.headers.get("content-type") ?? "") && (await sw.text()).includes("showNotification"), "/sw.js isn't the service worker");
+    const icon = await fetch(`${BASE}/pwa/icon/192`);
+    ok(icon.ok && icon.headers.get("content-type") === "image/png", "the 192px icon isn't a PNG");
+    const ctx = await browser.newContext();
+    const pg = await ctx.newPage();
+    await pg.goto(`${BASE}/login`);
+    await pg.fill("input[name=email]", email);
+    await pg.fill("input[name=password]", password);
+    await pg.click("button:has-text('Sign in')");
+    await pg.waitForURL("**/jobs");
+    await pg.goto(`${BASE}/settings?tab=account`);
+    await pg.getByRole("heading", { name: "Alerts on your phone or computer" }).waitFor();
+    await pg.goto(`${BASE}/settings?tab=claude`);
+    await pg.click("button:has-text('Make a link for the extension')");
+    const link = (await pg.locator("code", { hasText: /\/api\/mcp\/rct_[A-Za-z0-9_-]{16,}/ }).last().textContent()).trim();
+    const call = async (name, args) => {
+      const r = await fetch(link, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
+      const body = await r.json();
+      ok(body.result, `${name} answered ${r.status}: ${JSON.stringify(body).slice(0, 300)} at ${link}`);
+      return body.result;
+    };
+    const jobs = (await call("list_jobs", { status: "OPEN" })).structuredContent.items;
+    ok(jobs.length > 0, "no open job for the extension to add to");
+    const added = await call("add_applicant", { job_id: jobs[0].id, name: "Ext Ana", email: "ext-ana@example.com", source: "LinkedIn" });
+    ok(!added.isError && added.structuredContent.applicationId, `add_applicant through the extension's link failed: ${added.content?.[0]?.text}`);
+    // A second link replaces the first.
+    await pg.reload();
+    pg.once("dialog", (d) => d.accept());
+    await pg.click("button:has-text('Make a new link for the extension')");
+    await pg.locator("code", { hasText: /\/api\/mcp\/rct_[A-Za-z0-9_-]{16,}/ }).last().waitFor();
+    ok((await fetch(link, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) })).status === 401, "the old extension link still works");
+    await ctx.close();
+  });
+
   await check("no page logged a console error", async () => {
     // Fonts come from Google; a CI runner without network may fail them, which isn't the app's fault.
     const real = errors.filter((e) => !/fonts\.(googleapis|gstatic)\.com|Failed to load resource/.test(e));

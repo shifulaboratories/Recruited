@@ -36,6 +36,11 @@ says so.
 - Drawings on empty screens, and the landing page's motion in the app: a slow glow
   behind the top of Jobs, titles that settle in, and a light that follows the pointer
   on cards. Reduced motion turns all of it off.
+- Install Recruited as an app on your phone or computer, and turn on an alert on that
+  device whenever an applicant is marked A-tier (Settings, Account). Interviewers
+  don't get them.
+- A Chrome extension that adds the person on the page you're looking at to a role. It
+  comes with each release as `recruited-extension.zip`; Settings, Claude makes its link.
 - Applicants' pages are dark by default, in the brand's own look. To keep them light, set
   Settings, Company, **How applicants' pages look**, or `update_company`'s
   `public_theme`.

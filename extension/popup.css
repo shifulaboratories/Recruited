@@ -1,0 +1,66 @@
+/* Colours from brand/tokens/tokens.css, dark. */
+:root {
+  --bg: #0E0F12;
+  --card: #18191D;
+  --border: #2C2E31;
+  --fg: #F3F3F5;
+  --muted: #96989D;
+  --faint: #7E8085;
+  --primary: #3CA9E5;
+  --primary-fg: #0E0F12;
+  --danger: #F05653;
+  --ok: #4DBF74;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  width: 340px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+}
+header span { flex: 1; }
+section { padding: 14px; }
+h1 { font-size: 15px; margin: 0 0 6px; }
+p { margin: 0 0 10px; color: var(--muted); }
+.muted { color: var(--faint); font-size: 12px; margin: 10px 0 0; }
+form { display: grid; gap: 8px; }
+label { display: grid; gap: 3px; color: var(--muted); font-size: 12px; }
+input, select, textarea {
+  width: 100%;
+  background: var(--card);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 9px;
+  font: inherit;
+}
+input:focus, select:focus, textarea:focus { outline: 2px solid #3CA9E52B; border-color: var(--primary); }
+textarea { resize: vertical; }
+.primary, .button {
+  display: inline-block;
+  text-align: center;
+  text-decoration: none;
+  background: var(--primary);
+  color: var(--primary-fg);
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.primary:disabled { opacity: 0.6; cursor: default; }
+.link { background: none; border: 0; color: var(--muted); font: inherit; cursor: pointer; padding: 0; }
+.link:hover { color: var(--fg); }
+#done .link { display: block; margin-top: 10px; }
+#error { color: var(--danger); padding: 0 14px 14px; margin: 0; }
+#done-title { color: var(--ok); }

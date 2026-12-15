@@ -1260,3 +1260,27 @@ inline script on the public pages, since the tokens switch on <html data-theme>.
 app/(app)/template.tsx re-mounts each screen so it arrives the same way. It is not a
 Suspense boundary, so the loading.tsx problem in nav-pending.tsx doesn't apply; the
 browser test's tier and stage undo steps, which rely on in-place refresh, still pass.
+
+## 2026-12-15 — Alerts on your phone, an installable app, and the Chrome extension
+
+Push is hand-written (src/lib/webpush.ts): RFC 8291 aes128gcm and RFC 8292 VAPID with
+node:crypto, checked against the RFC's own test vector in rules.test.mjs, rather than the
+web-push package and its dependencies. The VAPID key pair is made on first use and kept in
+Setting "push.vapid", so there's still one variable.
+
+Alerts fire only for A-tier, from notify()'s a_tier event, to devices whose person reaches
+the job (seatFor + reaches) and never to an interviewer, whose seat never shows tiers. The
+payload is the name, role and tier, encrypted end to end. Endpoints must be https on one
+of the four browser push services (PUSH_HOSTS), so a subscription can't make the server
+POST to an address of the caller's choosing. 404 and 410 delete the subscription.
+
+No MCP tool for push on purpose: a subscription only exists in a browser that granted
+permission, and Claude can't grant it. Same reason transfer.ts skips PushSubscription.
+
+The extension (extension/, plain MV3, no build step) is a client of the MCP endpoint, not
+a second API: list_jobs and add_applicant through a connection named "Browser extension",
+one per person, made from Settings, Claude; primaryConnection ignores it so it never shows
+as Claude's URL. It needs no host permissions because the endpoint already answers CORS
+with *; activeTab and scripting read the page only when the popup opens. It stays out of
+the image (.dockerignore) and ships as a release asset from release.yml. Publishing it in
+the Chrome Web Store needs William's developer account.

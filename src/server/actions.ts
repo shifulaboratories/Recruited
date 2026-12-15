@@ -29,6 +29,7 @@ import * as team from "@/lib/data/team";
 import * as onboarding from "@/lib/data/onboarding";
 import * as forms from "@/lib/data/forms";
 import * as starters from "@/lib/data/starters";
+import * as push from "@/lib/data/push";
 import * as templates from "@/lib/data/templates";
 import * as find from "@/lib/data/find";
 import * as views from "@/lib/data/views";
@@ -633,6 +634,13 @@ export async function saveAccount(_: ActionState, form: FormData): Promise<Actio
     }
     revalidatePath("/settings");
   }, "Saved.");
+}
+
+/** A link for the browser extension, shown once. Making one replaces the last. */
+export async function extensionLinkAction(): Promise<{ url: string }> {
+  const { person } = await requireSeat();
+  const c = await connections.extensionConnection(person.id);
+  return { url: `${await baseUrl()}${connections.mcpPath(c.token)}` };
 }
 
 /** Make a new URL for your connection and hand it back, once: only its hash is kept. The old URL stops working. */
@@ -1266,3 +1274,28 @@ export async function disconnectConnectionAction(connectionId: string) {
   await connections.deleteConnection(person.id, connectionId);
   revalidatePath("/settings");
 }
+
+/** Alerts on this device: the browser's subscription, saved for the signed-in person in their workspace. */
+export async function subscribePushAction(sub: push.PushInput): Promise<{ error?: string; devices?: number }> {
+  const { userId, person } = await requireSeat();
+  try {
+    const r = await push.subscribePush(userId, person.id, sub);
+    revalidatePath("/settings");
+    return { devices: r.devices.length };
+  } catch (e) {
+    if (e instanceof UserError) return { error: e.message };
+    throw e;
+  }
+}
+
+export async function unsubscribePushAction(endpoint?: string) {
+  const { person } = await requireSeat();
+  await push.unsubscribePush(person.id, endpoint);
+  revalidatePath("/settings");
+}
+
+export async function pushPublicKeyAction() {
+  await requireSeat();
+  return push.pushPublicKey();
+}
+

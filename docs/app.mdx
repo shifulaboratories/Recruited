@@ -14,6 +14,18 @@ Press **⌘K** on a Mac or **Ctrl+K** elsewhere, or click **Find** at the top of
 
 The **?** in the bottom corner of every screen says what that screen is for, what you can do there, and one thing to ask Claude about it. It also runs the 60-second tour of Jobs again; the tour starts by itself only when the setup wizard sends you to Jobs.
 
+## Installing it, and alerts for A-tier applicants
+
+Recruited installs like an app: in Chrome or Edge, the install button in the address bar; on an iPhone, Share, then Add to Home Screen. It opens on Jobs in its own window.
+
+Settings, Account, **Alerts on your phone or computer** turns on a notification on this device whenever an applicant is marked A-tier, or Claude proposes A-tier from the rubric. Each device is turned on by itself, listed there, and can be turned off. On an iPhone, alerts work only from the installed app (iOS 16.4 or later). Alerts go only to people who can see that role; interviewers don't get them, because they never see tiers. Only the applicant's name, the role and the tier go to your browser's push service (Google, Mozilla, Apple or Microsoft), encrypted so that service can't read them. Alerts are tied to the device, so there's no Claude tool for them and a workspace backup doesn't carry them.
+
+## Adding people from any page
+
+The Recruited extension for Chrome adds the person you're looking at to a role: a LinkedIn profile, an Upwork proposal, an OnlineJobs.ph message, an email. It fills in the name from the page's heading, any email or phone you selected or the page shows, the page's address and which site it is, plus whatever text you selected as a note. Nothing is sent until you press Add, and only what's in the boxes.
+
+To set it up, download `recruited-extension.zip` from the latest release on GitHub (Settings, Claude links to it), unzip it, open `chrome://extensions`, turn on Developer mode, press **Load unpacked** and pick the folder. Then press **Make a link for the extension** in Settings, Claude and paste the link into the extension. The link acts as you, with your role; making a new one stops the old one.
+
 ## Light and dark
 
 Applicants' pages (apply, careers, screening, status, booking, offer and reference) are dark by default. Settings, Company changes them to light, or to follow each applicant's own device; Claude can do it with `update_company`'s `public_theme`.

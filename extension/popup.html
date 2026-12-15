@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Add to Recruited</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="icons/32.png" alt="" width="20" height="20" />
+      <span>Recruited</span>
+      <button id="forget" class="link" hidden>Disconnect</button>
+    </header>
+
+    <section id="connect" hidden>
+      <h1>Connect your workspace</h1>
+      <p>In Recruited, open Settings, Claude, and press <b>Make a link for the extension</b>. Paste it here.</p>
+      <form id="connect-form">
+        <input id="link" type="url" placeholder="https://…/api/mcp/rct_…" required autocomplete="off" spellcheck="false" />
+        <button class="primary" type="submit">Connect</button>
+      </form>
+      <p class="muted">The link acts as you, with your role. It stays in this browser only.</p>
+    </section>
+
+    <section id="capture" hidden>
+      <form id="add-form">
+        <label>Role<select id="job" required></select></label>
+        <label>Name<input id="name" required autocomplete="off" /></label>
+        <label>Email<input id="email" type="email" required autocomplete="off" placeholder="Needed: it's how the same person is recognised" /></label>
+        <label>Phone<input id="phone" autocomplete="off" /></label>
+        <label>Link<input id="url" type="url" autocomplete="off" /></label>
+        <label>Where they came from<input id="source" autocomplete="off" /></label>
+        <label>Note<textarea id="note" rows="3" placeholder="Select text on the page before opening this, and it lands here"></textarea></label>
+        <button class="primary" type="submit" id="add">Add to the role</button>
+      </form>
+      <p class="muted">Only what you see in these boxes is sent. Check the email: nothing here is guessed.</p>
+    </section>
+
+    <section id="done" hidden>
+      <h1 id="done-title">Added</h1>
+      <p id="done-text"></p>
+      <a id="done-open" class="primary button" target="_blank" rel="noreferrer">Open in Recruited</a>
+      <button id="again" class="link">Add someone else</button>
+    </section>
+
+    <p id="error" role="alert" hidden></p>
+    <script src="popup.js"></script>
+  </body>
+</html>

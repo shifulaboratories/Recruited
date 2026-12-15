@@ -56,6 +56,7 @@ const jobsData = await load("data/jobs.ts");
 const appsData = await load("data/applications.ts");
 const publicData = await load("data/public.ts");
 const startersData = await load("data/starters.ts");
+const pushData = await load("data/push.ts");
 const { TOOLS, PROMPTS } = await load("mcp/tools.ts");
 const { handleMcpPost } = await load("mcp/handler.ts");
 const { handlePublicSubmit } = await load("public-submit.ts");
@@ -1220,6 +1221,14 @@ try {
     const listed = await connectionsData.primaryConnection(b.id);
     ok(!("token" in listed) || listed.token === undefined || listed.id !== conn.id, "an existing connection's token came back");
     await db.connection.delete({ where: { id: conn.id } });
+    // The extension's link: one per person, a new one retires the last, and it never becomes Claude's URL.
+    const ext1 = await connectionsData.extensionConnection(b.id);
+    const ext2 = await connectionsData.extensionConnection(b.id);
+    ok(!(await connectionsData.userByConnectionToken(ext1.token)), "the old extension link still works");
+    ok((await connectionsData.userByConnectionToken(ext2.token))?.user.id === b.id, "the extension link doesn't resolve");
+    ok((await db.connection.count({ where: { userId: b.id, name: connectionsData.EXTENSION_CONNECTION } })) === 1, "a person has more than one extension link");
+    ok((await connectionsData.primaryConnection(b.id)).id !== ext2.id, "Settings shows the extension's link as Claude's");
+    await db.connection.deleteMany({ where: { userId: b.id, name: connectionsData.EXTENSION_CONNECTION } });
   });
 
   await check("sign-in shuts for an hour after ten wrong passwords from one address, and only for that address", async () => {
@@ -1302,6 +1311,24 @@ try {
     ok((await rpcCall(iv, "list_jobs")).error, "an interviewer reached list_jobs");
   });
 
+
+  await check("A-tier alerts go to the devices whose person reaches the job, never an interviewer's, and only to a browser's push service", async () => {
+    const fake = (who) => ({ endpoint: `https://fcm.googleapis.com/fcm/send/probe-${who}-${stamp}`, keys: { p256dh: "B" + "A".repeat(86), auth: "A".repeat(22) }, label: `Probe ${who}` });
+    await pushData.subscribePush(a.id, a.id, fake("owner"));
+    await pushData.subscribePush(a.id, hm.id, fake("hm"));
+    await pushData.subscribePush(a.id, iv.id, fake("iv"));
+    await refuses(pushData.subscribePush(a.id, a.id, { ...fake("x"), endpoint: "https://10.0.0.1/push" }), /push service/);
+    await refuses(pushData.subscribePush(a.id, a.id, { ...fake("y"), endpoint: "https://evil.example/fcm.googleapis.com" }), /push service/);
+    const who = async (ids) => (await pushData.aTierAlerts(a.id, ids)).map((x) => x.sub.label).sort().join();
+    ok((await who([app2])) === "Probe hm,Probe owner", `an A on the hiring manager's job alerts ${await who([app2])}`);
+    ok((await who([app])) === "Probe owner", `an A on another job alerts ${await who([app])}`);
+    ok((await pushData.aTierAlerts(b.id, [app2])).length === 0, "another workspace's id reached these applicants");
+    ok((await pushData.pushStatus(hm.id)).devices.length === 1, "the hiring manager's device isn't listed");
+    await pushData.unsubscribePush(hm.id);
+    ok((await pushData.pushStatus(hm.id)).devices.length === 0 && (await pushData.pushStatus(a.id)).devices.length === 1, "turning off one person's alerts reached another's");
+    ok(/^[A-Za-z0-9_-]{87}$/.test(await pushData.pushPublicKey()), "the instance has no VAPID public key");
+    await db.pushSubscription.deleteMany({ where: { workspaceId: a.id } });
+  });
   await check("webhooks tell Slack or a JSON endpoint what happened, with no contact details, only over https to a public address", async () => {
     const posts = [];
     const realFetch = globalThis.fetch;
