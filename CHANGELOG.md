@@ -17,6 +17,16 @@ says so.
   you scroll.
 - J and K no longer leave the loading skeleton up for up to ten seconds over an
   applicant who has already arrived.
+- Security fixes from a review. Changing your email or password asks for your current
+  password, and a new password signs you out of every other browser. The two-factor
+  step allows fifteen codes per account an hour, however many sign-ins they're spread
+  over. Emailed sign-in and reset links start with the public address saved in Settings,
+  never the address a request claimed; with none saved they go to the server log. The
+  addresses Recruited fetches for someone else (webhooks, an OAuth client's metadata
+  document) are checked as the connection opens, so a name can't switch to a private
+  address after the check. Files need two-factor set up where the workspace requires it,
+  public posts are read only up to their limit, client registration is rate limited, and
+  pages send Strict-Transport-Security over https. zod moves to version 4.
 - Sleep when idle: an owner setting (Settings, Health, or `update_company`) that pauses
   the background jobs after four quiet minutes, so a host that stops idle apps, such as
   Railway's Serverless, can stop this one. Off by default. See the hosting guide.
