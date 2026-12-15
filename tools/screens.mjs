@@ -92,8 +92,9 @@ try {
   await desk.click("button:has-text('Sign in')");
   await desk.waitForURL("**/jobs");
 
-  // The phone shares the desktop's sign-in cookie.
-  const phone = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, colorScheme: "light", reducedMotion: "reduce", timezoneId: "UTC", locale: "en-US" });
+  // The phone shares the desktop's sign-in cookie. Touch without isMobile: with it,
+  // a full-page screenshot drops the emulation and lays the page out at 980px.
+  const phone = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 1, hasTouch: true, colorScheme: "light", reducedMotion: "reduce", timezoneId: "UTC", locale: "en-US" });
   await phone.addCookies(await context.cookies());
   const phonePage = await phone.newPage();
 
@@ -115,7 +116,12 @@ try {
           code, pre, kbd, .font-mono, .chip-mono { font-family: "Liberation Mono", monospace !important; }`,
       });
       await page.evaluate(() => document.fonts.ready);
-      const shot = await page.screenshot({ fullPage: true, mask: [page.locator("time"), page.locator(`text=${DATED}`)], maskColor: "#888888", animations: "disabled" });
+      // A full-page capture swaps the device metrics and with them the touch
+      // emulation, so a phone is captured as one viewport the page's height.
+      const phoneShot = page !== desk;
+      if (phoneShot) await page.setViewportSize({ width: 375, height: await page.evaluate(() => document.documentElement.scrollHeight) });
+      const shot = await page.screenshot({ fullPage: !phoneShot, mask: [page.locator("time"), page.locator(`text=${DATED}`)], maskColor: "#888888", animations: "disabled" });
+      if (phoneShot) await page.setViewportSize({ width: 375, height: 812 });
       const file = path.join(DIR, `${name}.png`);
       if (UPDATE || !fs.existsSync(file)) {
         fs.writeFileSync(file, shot);
