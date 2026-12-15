@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { publicScorecard } from "@/lib/data/public";
 import { ScorecardForm } from "@/components/public-extras";
-import { Lockup } from "@/components/brand";
+import { PoweredBy } from "@/components/brand";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Scorecard", robots: { index: false } };
@@ -40,9 +40,7 @@ export default async function ScorecardPage({ params }: { params: Promise<{ toke
       <section className="card p-5 md:p-7" style={{ boxShadow: "var(--rt-shadow-raised)" }}>
         {s.done ? <p className="text-rt-muted">Your scorecard is already in. Thank you.</p> : <ScorecardForm token={token} applicant={s.applicant} />}
       </section>
-      <footer className="text-xs text-rt-faint flex items-center justify-center gap-2">
-        <span>Hiring with</span> <Lockup size={12} />
-      </footer>
+      <PoweredBy from="scorecard" />
     </main>
   );
 }

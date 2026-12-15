@@ -14,6 +14,8 @@
   <a href="https://recruited.tools">Website</a> ·
   <a href="docs/quickstart.mdx">Quickstart</a> ·
   <a href="docs/hosting.md">Self-host</a> ·
+  <a href="https://recruited.tools/enterprise/">Enterprise</a> ·
+  <a href="https://recruited.tools/free/">Free tools</a> ·
   <a href="docs/tools/">Tool reference</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
@@ -23,6 +25,8 @@
 An open-source applicant tracking system for small teams hiring their first people, built to run from a conversation over MCP. It's the employer-side sibling of [Hired](https://github.com/shifulaboratories/Hired).
 
 You tell Claude what you're hiring for. It writes the job, an application form, and a listing for each board you post on, each in that board's format with its own apply link. Applicants fill in the form, and every written answer records how it got there: typed, pasted, or filled in some other way, plus a "likely written with AI" label when the writing shows the usual signs. You read the pipeline in the app, or ask Claude who's worth a call.
+
+Run your own copy for free with the [hosting guide](docs/hosting.md), or have [our team set it up, build it around how you hire and run it for you](https://recruited.tools/enterprise/).
 
 <p align="center">
   <img alt="An applicant types one answer and pastes another on the apply page; the applicant screen then shows the first as typed and the second as pasted" src=".github/readme/apply-to-provenance.gif" width="860">
@@ -70,7 +74,7 @@ You tell Claude what you're hiring for. It writes the job, an application form, 
 - **Importing** applicant exports from Indeed, LinkedIn or a spreadsheet, without adding anyone twice.
 - **Your team.** Recruiters, hiring managers and interviewers each sign in and connect their own Claude, which reaches only what their role does.
 - **A sample workspace** to look around before posting a real role, removed in one step.
-- **62 MCP tools and 5 prompts** (`morning_brief`, `prepare_for_call`, `post_a_role`, `review_applicants`, `message_applicants`). The [tool reference](docs/tools/) documents every argument.
+- **64 MCP tools and 5 prompts** (`morning_brief`, `prepare_for_call`, `post_a_role`, `review_applicants`, `message_applicants`). The [tool reference](docs/tools/) documents every argument.
 
 ## Connect your AI
 

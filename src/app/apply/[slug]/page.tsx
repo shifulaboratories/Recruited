@@ -8,7 +8,7 @@ import { formatPay } from "@/lib/data/jobs";
 import { toHtml } from "@/lib/boards";
 import { PublicForm } from "@/components/public-form";
 import { applyStrings } from "@/lib/apply-i18n";
-import { Lockup } from "@/components/brand";
+import { PoweredBy } from "@/components/brand";
 import { PublicTheme } from "@/components/public-theme";
 
 export const dynamic = "force-dynamic";
@@ -145,9 +145,7 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
           )}
         </section>
 
-        <footer className="text-xs text-rt-faint flex items-center justify-center gap-2 pt-4">
-          <span>{t.hiringWith}</span> <Lockup size={12} />
-        </footer>
+        <PoweredBy from="apply" label={t.hiringWith} className="pt-4" />
       </main>
     </div>
   );

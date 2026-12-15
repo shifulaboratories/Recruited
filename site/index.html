@@ -5,101 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Recruited — hire from a conversation</title>
 <meta name="description" content="The hiring desk for small teams making their first hires. Tell Claude who you need: it writes the job, a listing for every board and the screening form, ranks who applies, and shows how each answer reached the form.">
+<link rel="canonical" href="https://recruited.tools/">
 <meta name="theme-color" content="#0b0c0f">
 <meta property="og:title" content="Recruited — hire from a conversation">
 <meta property="og:description" content="Tell Claude who you need. Get a listing for every board, a screening form, a ranked shortlist, and a record of which answers were typed, pasted or likely written with AI.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Recruited">
-<meta property="og:image" content="og.png">
+<meta property="og:image" content="https://recruited.tools/og.png">
+<meta property="og:url" content="https://recruited.tools/">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&family=JetBrains+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="styles.css">
-<script>
-  /* Dark is the default. A visitor who picked light keeps it; nobody else is
-     switched by their system setting, because the page is designed dark first. */
-  (function () {
-    var d = document.documentElement;
-    d.className += " js";
-    try { var t = localStorage.getItem("rt-theme"); if (t === "light") d.setAttribute("data-theme", "light"); } catch (e) {}
-  })();
-</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareApplication", "name": "Recruited", "url": "https://recruited.tools/", "applicationCategory": "BusinessApplication", "operatingSystem": "Web", "description": "An open-source applicant tracking system for small teams, run from a conversation with Claude: listings for every board, screening forms, ranked applicants, and a record of how each answer reached the form.", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD", "description": "Open source; run your own copy for free."}, "publisher": {"@type": "Organization", "name": "Shifu Labs", "url": "https://shifulab.com"}}, {"@type": "Organization", "name": "Shifu Labs", "url": "https://shifulab.com", "sameAs": ["https://www.linkedin.com/company/shifulab/", "https://x.com/shifulab", "https://github.com/shifulaboratories"]}]}</script>
+<!-- @head -->
 </head>
 <body>
-<!-- Icons: Lucide geometry, the same set the app uses. -->
-<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
-  <defs>
-    <g id="i-right" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></g>
-    <g id="i-check" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></g>
-    <g id="i-check-c" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></g>
-    <g id="i-chat" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></g>
-    <g id="i-layers" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m6.08 10.37-3.5 1.6a1 1 0 0 0 0 1.81l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9a1 1 0 0 0 0-1.83l-3.5-1.59"/></g>
-    <g id="i-form" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="20" x="4" y="2" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/></g>
-    <g id="i-rank" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M6 12h12M10 18h4"/></g>
-    <g id="i-cal" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></g>
-    <g id="i-doc" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m9 15 2 2 4-4"/></g>
-    <g id="i-users" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></g>
-    <g id="i-eye" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></g>
-    <g id="i-globe" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"/></g>
-    <g id="i-shield" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1Z"/></g>
-    <g id="i-wrench" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z"/></g>
-    <g id="i-plug" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></g>
-    <g id="i-spark" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M9.94 14.06 12 21l2.06-6.94L21 12l-6.94-2.06L12 3 9.94 9.94 3 12Z"/></g>
-    <g id="i-sun" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></g>
-    <g id="i-moon" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></g>
-    <g id="i-gh"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.42 7.42 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></g>
-    <g id="i-shifu"><path fill="currentColor" d="M61 2L35 2L35 94L61 94ZM94.34 36.26L81.34 13.74L1.66 59.74L14.66 82.26ZM81.34 82.26L94.34 59.74L14.66 13.74L1.66 36.26Z"/></g>
-    <g id="i-in" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M16 8a6 6 0 0 1 6 6v7h-4v-7a2 2 0 0 0-2-2 2 2 0 0 0-2 2v7h-4v-7a6 6 0 0 1 6-6z"/><rect width="4" height="12" x="2" y="9"/><circle cx="4" cy="4" r="2"/></g>
-    <g id="i-x"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231Zm-1.161 17.52h1.833L7.084 4.126H5.117Z"/></g>
-    <symbol id="mark" viewBox="0 0 64 64">
-      <rect width="64" height="64" rx="15" fill="var(--mark-tile)"/>
-      <circle cx="32" cy="24" r="8" fill="var(--mark-cut)"/>
-      <rect x="16" y="37" width="32" height="7" rx="3.5" fill="var(--mark-cut)"/>
-      <rect x="22" y="47" width="20" height="5" rx="2.5" fill="var(--mark-cut)" opacity=".55"/>
-    </symbol>
-  </defs>
-</svg>
+<!-- @icons -->
 
 <div class="grain" aria-hidden="true"></div>
 <div class="progress" aria-hidden="true"></div>
 
-<header class="nav" data-nav>
-  <div class="nav-inner">
-    <a class="brand" href="./" aria-label="Recruited, home">
-      <svg width="26" height="26" aria-hidden="true"><use href="#mark"/></svg>
-      Recruited
-    </a>
-    <nav class="nav-links" aria-label="Main">
-      <a href="#how">How it works</a>
-      <a href="#provenance">Provenance</a>
-      <a href="#product">Product</a>
-      <a href="#enterprise">Enterprise</a>
-    </nav>
-    <div class="nav-acts">
-      <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch to light mode" title="Switch theme">
-        <svg class="when-dark" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sun"/></svg>
-        <svg class="when-light" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-moon"/></svg>
-      </button>
-      <a class="nav-signin" href="https://app.recruited.tools/login">Sign in</a>
-      <a class="btn btn-primary btn-sm" data-magnet href="mailto:william@bywilliaml.com?subject=Recruited">Talk to us</a>
-    </div>
-    <details class="nav-menu">
-      <summary aria-label="Menu"><span></span><span></span></summary>
-      <div class="nav-sheet">
-        <a href="#how">How it works</a>
-        <a href="#provenance">Provenance</a>
-        <a href="#product">Product</a>
-        <a href="#enterprise">Enterprise</a>
-        <a href="https://app.recruited.tools/login">Sign in</a>
-        <a class="btn btn-primary" href="mailto:william@bywilliaml.com?subject=Recruited">Talk to us</a>
-      </div>
-    </details>
-  </div>
-</header>
+<!-- @nav -->
 
 <main>
 
@@ -130,7 +56,7 @@
         Talk to us
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-right"/></svg>
       </a>
-      <a class="btn btn-ghost btn-lg" href="#how">See how it works</a>
+      <a class="btn btn-ghost btn-lg" href="https://github.com/shifulaboratories/Recruited" rel="noopener"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#i-gh"/></svg> Open source on GitHub</a>
     </div>
     <p class="hero-note" data-reveal style="--i:5">
       <span class="chip-c"><img src="media/clients/claude.png" alt="" width="16" height="16">Works inside Claude</span>
@@ -461,6 +387,7 @@
         </ul>
         <div class="ent-ctas">
           <a class="btn btn-primary btn-lg" data-magnet href="mailto:william@bywilliaml.com?subject=Recruited">Talk to our team <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-right"/></svg></a>
+          <a class="btn btn-ghost btn-lg" href="/enterprise/">See the packages</a>
         </div>
       </div>
       <div class="ent-viz" aria-hidden="true">
@@ -508,6 +435,30 @@
 </section>
 
 <!-- ======================================================================
+     FREE TOOLS. The listing rules, free in the browser.
+     ====================================================================== -->
+<section class="band band-tight" id="free">
+  <div class="wrap">
+    <div class="head" data-reveal>
+      <p class="eyebrow">Free tools</p>
+      <h2 class="h2">Try the listing rules now, <span class="dim">no account needed.</span></h2>
+    </div>
+    <div class="tools-grid">
+      <a class="tool-card" href="/free/job-description/" data-reveal>
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-form"/></svg>
+        <h3>Job description starter <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-right"/></svg></h3>
+        <p>Pick a role, add pay, hours and must-haves, and get the description, screening questions and what makes an A.</p>
+      </a>
+      <a class="tool-card" href="/free/board-converter/" data-reveal style="--i:1">
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-layers"/></svg>
+        <h3>Job board converter <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-right"/></svg></h3>
+        <p>One description in the format OnlineJobs.ph, LinkedIn, Indeed, Wellfound and Upwork each accept.</p>
+      </a>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================================
      QUESTIONS
      ====================================================================== -->
 <section class="band band-tight" id="faq">
@@ -532,6 +483,10 @@
       <details class="q">
         <summary>Does it post to the boards or send email for me?<span class="plus" aria-hidden="true"></span></summary>
         <div class="a"><p>It writes each listing in the board's own format and you paste it in, so your board accounts stay yours. Messages to applicants are drafted for you to send from your own email, and the applicant's status page shows what they were told and when.</p></div>
+      </details>
+      <details class="q">
+        <summary>What does it cost?<span class="plus" aria-hidden="true"></span></summary>
+        <div class="a"><p>There are two ways to use it. Recruited is open source, so you can run your own copy for free and pay only for the hosting, usually a few dollars a month (the <a href="https://github.com/shifulaboratories/Recruited/blob/main/docs/hosting.md#what-it-costs" rel="noopener">hosting guide</a> has the numbers). Or our team sets it up and runs it for you, built around how you hire; we scope that with you and quote it before any work starts. <a href="/enterprise/">See the packages</a>.</p></div>
       </details>
       <details class="q">
         <summary>Can you build a version just for us?<span class="plus" aria-hidden="true"></span></summary>
@@ -559,53 +514,14 @@
         Talk to us
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-right"/></svg>
       </a>
-      <a class="btn btn-ghost btn-lg" href="https://app.recruited.tools/login">Sign in</a>
+      <a class="btn btn-ghost btn-lg" href="https://github.com/shifulaboratories/Recruited" rel="noopener"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><use href="#i-gh"/></svg> Run it yourself</a>
     </div>
   </div>
 </section>
 
 </main>
 
-<footer class="foot">
-  <div class="wrap">
-    <div class="foot-grid">
-      <div class="foot-brand">
-        <a class="brand" href="./"><svg width="22" height="22" aria-hidden="true"><use href="#mark"/></svg>Recruited</a>
-        <p>Hire from a conversation. Know who wrote the answers.</p>
-        <a class="shifu" href="https://shifulab.com" rel="noopener"><svg width="14" height="14" viewBox="0 0 96 96" aria-hidden="true"><use href="#i-shifu"/></svg><span>A <b>Shifu Labs</b> tool</span></a>
-      </div>
-      <nav class="foot-cols" aria-label="Footer">
-        <div>
-          <p class="foot-h">Product</p>
-          <a href="#how">How it works</a>
-          <a href="#provenance">Provenance</a>
-          <a href="#product">The app</a>
-          <a href="#enterprise">Enterprise</a>
-        </div>
-        <div>
-          <p class="foot-h">Company</p>
-          <a href="mailto:william@bywilliaml.com?subject=Recruited">Talk to us</a>
-          <a href="https://app.recruited.tools/login">Sign in</a>
-          <a href="https://hired.tools" rel="noopener">hired.tools</a>
-          <a href="https://shifulab.com" rel="noopener">Shifu Labs</a>
-        </div>
-        <div>
-          <p class="foot-h">Open source</p>
-          <a href="https://github.com/shifulaboratories/Recruited" rel="noopener">GitHub</a>
-          <a href="https://github.com/shifulaboratories/Recruited/blob/main/docs/hosting.md" rel="noopener">Run your own</a>
-        </div>
-      </nav>
-    </div>
-    <div class="foot-base">
-      <span>© 2026 Shifu Labs</span>
-      <span class="socials">
-        <a href="https://www.linkedin.com/company/shifulab/" rel="me noopener" aria-label="Shifu Labs on LinkedIn"><svg width="15" height="15" viewBox="0 0 24 24"><use href="#i-in"/></svg></a>
-        <a href="https://x.com/shifulab" rel="me noopener" aria-label="Shifu Labs on X"><svg width="13" height="13" viewBox="0 0 24 24"><use href="#i-x"/></svg></a>
-        <a href="https://github.com/shifulaboratories/Recruited" rel="noopener" aria-label="Recruited on GitHub"><svg width="15" height="15" viewBox="0 0 16 16"><use href="#i-gh"/></svg></a>
-      </span>
-    </div>
-  </div>
-</footer>
+<!-- @foot -->
 <script src="motion.js" defer></script>
 </body>
 </html>

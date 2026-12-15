@@ -43,6 +43,7 @@ export const COVERAGE: Record<Prisma.ModelName, Coverage> = {
   Mailbox: "skipped: it holds the mailbox password; connect it again in Settings",
   OffsiteBackup: "skipped: it holds the bucket's secret key; set it up again in Settings",
   RateHit: "skipped: instance housekeeping",
+  SignInLink: "skipped: a sign-in link is a credential",
   Setting: "skipped: instance settings, not workspace content",
   ErrorEvent: "skipped: instance housekeeping",
   SlowQuery: "skipped: instance housekeeping",

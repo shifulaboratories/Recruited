@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { publicOffer } from "@/lib/data/public";
-import { Lockup } from "@/components/brand";
+import { PoweredBy } from "@/components/brand";
 import { PublicGlow, PublicTheme } from "@/components/public-theme";
 
 export const dynamic = "force-dynamic";
@@ -108,9 +108,7 @@ export default async function OfferPage({ params, searchParams }: { params: Prom
       )}
 
       <p className="text-xs text-rt-faint text-center">This page is only for you. Anyone with its address can see it, so keep the link to yourself.</p>
-      <footer className="text-xs text-rt-faint flex items-center justify-center gap-2">
-        <span>Hiring with</span> <Lockup size={12} />
-      </footer>
+      <PoweredBy from="offer" />
     </main>
   );
 }

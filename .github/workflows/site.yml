@@ -15,6 +15,7 @@ on:
       - brand/github-graphics/**
       - .github/readme/**
       - tools/build-site.sh
+      - tools/site-includes.mjs
       - tools/build-docs.mjs
       - docs/**
       - .github/workflows/site.yml

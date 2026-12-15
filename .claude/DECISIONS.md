@@ -1155,6 +1155,29 @@ screens come from .github/readme/*.webp, copied in by tools/build-site.sh so the
 Copy stays inside what the app does: it writes listings you paste (it doesn't post to boards),
 drafts messages you send, and the funnel numbers are labelled illustrative.
 
+## 2026-12-14 — No self-serve tier: open source or enterprise, and the site says so
+
+William, 14 Dec: no free tier, no paid self-serve plan, no booking link, no design partners.
+There are two ways in: run the open-source copy yourself, or email william@bywilliaml.com
+and our team sets it up, builds it around the team's process and runs it (three packages:
+set up for you, built around your process, private deployment; no public prices, "quoted
+on a call", a written quote before work starts). Every "Start free" idea from the 14 Dec list
+became "Open source on GitHub" or "Talk to us". The site now has /enterprise/ (packages, an
+open source vs. run-by-us table, an intake form that only composes an email in the visitor's
+own mail app, so the static site keeps no data), /security/ (facts the code backs, plus a
+plain "no SOC 2 or ISO 27001 today"), and /free/ with two tools.
+
+The free tools run the app's own rules in the browser: tools/gen-site-lib.mjs strips the
+types from src/lib/markdown.ts, boards.ts and starters.ts into site/free/recruited-lib.js,
+committed because the Pages workflow installs nothing; `npm run check` fails when it's
+stale. The site's nav, footer, icons and head are one copy each in site/_partials/, filled
+in by tools/site-includes.mjs at publish time (plain Node, no dependencies), which also adds
+the Cloudflare Web Analytics beacon when site/analytics.json has a token. Pages now use
+root-absolute paths (/styles.css), so preview _site/ from its root, not site/.
+
+The public pages' "Hiring with" line is a link (PoweredBy in components/brand.tsx) with
+?from=<page kind> only. No per-workspace referral code: with no self-serve sign-up there's
+nothing to credit.
 ## 2026-12-15 — One-click Connect Claude: the instance is its own OAuth server
 
 Claude's connector flow wants OAuth: a `401` on the MCP address pointing at protected
@@ -1186,6 +1209,31 @@ identity provider. Decisions worth keeping:
   took. One place, so new tools get it free and no handler changed.
 - The flow is exercised end to end in tools/browser.mjs (sign in, Allow, exchange,
   bearer, refresh rotation, spent tokens, Disconnect).
+
+## 2026-12-14 — Passwordless sign-in and deleting a workspace; no self-serve sign-up
+
+William's "do all of this" list began with making Recruited a hosted service (self-serve
+sign-up, a free tier, Stripe per open role). He reversed that the same evening: there is no
+free tier and no self-serve paid plan; Recruited is open source to self-host, or an
+enterprise build his team does with a client directly. So none of the sign-up, waitlist,
+pricing or plan-limit work landed. What did, because it helps any instance:
+
+- Emailed one-time sign-in links (`SignInLink`, 20 minutes, SHA-256 only) and Google
+  sign-in (hand-written authorization-code flow, keys in `Setting`, secret never read
+  back). Both sign in EXISTING accounts only and never create one; accounts still come
+  from /setup and invites. Two-factor still applies after either. The emailed link lands
+  on a page with a button, because mail scanners open links and would spend a GET.
+- Google failures come back as `/login?google=<code>`, never with the address in the URL.
+- `systemMail()` in src/lib/data/system-mail.ts is the one path for mail the instance
+  sends on its own behalf (sign-in links, password resets): the instance owner's
+  connected mailbox, else the server log, as resets always did. Add other senders there.
+- `set_google_sign_in` is an MCP tool (configuration gets a tool, invariant 6), owner
+  only, with the instance-owner check in the data layer like `set_spam_check`.
+- `delete_workspace` deletes the owner's account, teammates' accounts and all content in
+  one transaction, after the company name (or owner email) is typed back; dry_run first.
+  On an emptied instance it prints a fresh setup code so /setup works without a restart.
+- `afterSignInPath()` in src/lib/auth.ts is the one place a sign-in decides where to go;
+  the Claude-experience thread fills it in for OAuth's return path.
 
 ## 2026-12-15 — The setup wizard, help and the tour, the story strip, dark public pages
 

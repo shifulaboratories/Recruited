@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { hashToken } from "@/lib/ids";
 import { publicAddress } from "@/lib/data/settings";
 import { seatFor, type Seat } from "@/lib/data/team";
-import { mustSetUp } from "@/lib/data/two-factor";
+import { mustSetUp, startChallenge } from "@/lib/data/two-factor";
 
 export const SESSION_COOKIE = "recruited_session";
 /**
@@ -48,6 +48,21 @@ export async function afterSignInPath() {
   if (next) jar.delete(NEXT_COOKIE);
   // Only a path on this site, never //elsewhere or an absolute URL.
   return next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/jobs";
+}
+
+/**
+ * The end of every sign-in that proved who someone is without the code step:
+ * an emailed link, Google. Someone with two-factor sign-in on still gives a
+ * code, so this starts the challenge instead of a session for them.
+ */
+export async function completeSignIn(user: Pick<User, "id" | "totpEnabledAt">): Promise<never> {
+  if (user.totpEnabledAt) {
+    const c = await startChallenge(user.id);
+    await setChallengeCookie(c.token, c.minutes);
+    redirect("/login/code");
+  }
+  await createSession(user.id);
+  redirect(await afterSignInPath());
 }
 
 /** The second half of a two-factor sign-in, held between the password and the code. */
