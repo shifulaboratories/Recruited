@@ -106,7 +106,7 @@ export function Board({ cards, steps }: { cards: BoardCard[]; steps: Step[] }) {
                   {c.qualified === false && <span className="text-[11.5px] text-rt-faint">Misses a must-have</span>}
                   <select
                     aria-label={`Move ${c.candidate} to`}
-                    className="relative z-10 self-start text-[11.5px] text-rt-muted bg-transparent rounded-md border border-transparent hover:border-rt-border focus-visible:border-rt-primary px-1 py-0.5 cursor-pointer"
+                    className="relative z-10 self-start text-[11.5px] text-rt-muted bg-transparent rounded-md border border-transparent hover:border-rt-border focus-visible:border-rt-primary px-1 py-0.5 cursor-pointer pointer-coarse:min-h-9 pointer-coarse:px-2 pointer-coarse:text-[13px] pointer-coarse:border-rt-border"
                     value=""
                     onChange={(e) => {
                       const step = steps.find((x) => x.id === e.target.value);
