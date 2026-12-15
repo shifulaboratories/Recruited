@@ -30,6 +30,9 @@ import {
   markMessageSent,
   recordOfferAction,
   saveMessageDraft,
+  rebookAction,
+  debriefCallAction,
+  checkInAction,
   sendMessageAction,
   scheduleMessageAction,
   setInterviewStatus,
@@ -41,6 +44,8 @@ import { isBlind, maskedName } from "@/lib/blind";
 import { BlindToggle } from "@/components/blind-toggle";
 import { ActionForm, AskClaude, CopyButton, DateTimeInput, LocalTime, When } from "@/components/forms";
 import { interviewsAndOffers, offerPath } from "@/lib/data/interviews";
+import { textingStatus } from "@/lib/data/texting";
+import { KitCard } from "@/components/kit";
 import { OFFER_TERM_LABEL, RECOMMENDATION_LABEL, RECOMMENDATIONS } from "@/lib/scorecards";
 import { KIND_LABEL, MAILTO_SAFE_LENGTH, MESSAGE_KINDS, mailtoLink } from "@/lib/messages";
 import { ArrivalBar, OriginBadge, ProvenanceBar, QualifiedChip, StyleBadge, TierChip, tierTone } from "@/components/provenance";
@@ -60,16 +65,16 @@ export default async function ApplicationPage({ params, searchParams }: { params
   const { id } = await params;
   // The filters the list was opened with, so J and K walk the same list.
   const { query, options: filtered } = readFilters(await searchParams);
-  const { seat, userId } = await requireSeat();
+  const { seat, userId, person } = await requireSeat();
   if (seat.panelId) redirect("/interviews");
   if (!(await reaches(seat, { applicationId: id }))) notFound();
   // A hiring manager reads, moves, tiers, notes and interviews; messages, offers, references and sharing are for owners and recruiters.
   const full = seesEverything(seat.role);
   // One round of reads, side by side: none of them needs another's answer.
   // found(): a missing applicant is a 404, whichever read notices first.
-  const [a, io, refs, mail, saved, timeline, { members }, base, near] = await found(Promise.all([
+  const [a, io, refs, mail, saved, timeline, { members }, base, near, texts] = await found(Promise.all([
     getApplication(userId, id, { jobIds: seat.jobIds }),
-    interviewsAndOffers(userId, id),
+    interviewsAndOffers(userId, id, person.id),
     listReferences(userId, id),
     getMailbox(userId),
     full ? listTemplates(userId) : Promise.resolve([]),
@@ -78,7 +83,12 @@ export default async function ApplicationPage({ params, searchParams }: { params
     baseUrl(),
     // The same order as the Applicants list (A tier first), narrowed by its filters when you came from one.
     applicationNeighbors(userId, id, { ...filtered, jobIds: seat.jobIds }),
+    full ? textingStatus(userId) : Promise.resolve({ connected: false as const, whatsapp: false, sms: false }),
   ]));
+  // Blind debrief: every round with a scorecard has filed, so the team can make the call.
+  const debriefRounds = io.interviews.filter((i) => i.status !== "CANCELLED");
+  const debriefReady = debriefRounds.some((i) => i.scorecards.length > 0) && debriefRounds.every((i) => i.debrief.complete);
+  const rebooked = (round: number) => io.interviews.some((i) => i.round > round);
   const history = timeline.reverse();
   const latestOffer = io.offers.at(-1);
   const board = a.listing ? `${boardByKey(a.listing.board)?.name ?? a.listing.board} · listing ${a.listing.variant}` : a.source || "added by hand";
@@ -188,6 +198,17 @@ export default async function ApplicationPage({ params, searchParams }: { params
         <div className="flex flex-wrap items-center gap-2">
           <TierChip tier={a.effectiveTier} proposal={a.tierIsProposal} rank={a.proposal?.rank} />
           <QualifiedChip qualified={a.qualified} />
+          {a.points && (
+            <span className="chip" title="From the points per answer on the job's forms: a starting rank, not a verdict" style={{ ["--tone" as string]: "var(--rt-muted)" }}>
+              {a.points.score} of {a.points.max} points
+            </span>
+          )}
+          {a.poolConsent && (
+            <span className="chip" title="They ticked the box on the apply form to be considered for later roles" style={{ ["--tone" as string]: "var(--rt-success)" }}>
+              <span className="dot" />
+              Open to other roles
+            </span>
+          )}
           <BlindToggle on={blind} />
         </div>
       </header>
@@ -346,6 +367,50 @@ export default async function ApplicationPage({ params, searchParams }: { params
           <p className="text-[11.5px] text-rt-faint leading-snug">Worked out from what&apos;s recorded: the offer, messages and the job. Nothing here sends anything.</p>
         </section>
       )}
+      {a.checkIns && (
+        <section className="card p-5 space-y-3" aria-labelledby="checkins">
+          <div className="flex flex-wrap items-baseline gap-x-3">
+            <h2 id="checkins" className="h-section flex-1">Check-ins</h2>
+            <span className="text-[12px] text-rt-faint">How it&apos;s going at 30, 60 and 90 days. Listing reports count who stays.</span>
+          </div>
+          <ul className="space-y-2 text-[13px]">
+            {a.checkIns.map((c) => (
+              <li key={c.day} className="flex flex-wrap items-baseline gap-x-2">
+                <span className="font-mono text-[11px] uppercase tracking-wide text-rt-muted w-14">{c.day} days</span>
+                {c.outcome ? (
+                  <span>
+                    {{ STAYING: "Staying", AT_RISK: "At risk", LEFT: "Left" }[c.outcome as "STAYING" | "AT_RISK" | "LEFT"]}
+                    {c.note && <span className="text-rt-muted"> · {c.note}</span>}
+                  </span>
+                ) : (
+                  <span className="text-rt-faint">
+                    {c.dueAt <= new Date() ? "Due since" : "Due"} <When date={c.dueAt} />
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+          <details className="text-sm">
+            <summary className="btn btn-quiet text-xs cursor-pointer">Record a check-in</summary>
+            <ActionForm action={checkInAction} submit="Save check-in" className="pt-3">
+              <input type="hidden" name="applicationId" value={a.id} />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <select name="day" className="field" defaultValue={String(a.checkIns.find((c) => !c.outcome)?.day ?? 90)} aria-label="Which check-in">
+                  <option value="30">30 days</option>
+                  <option value="60">60 days</option>
+                  <option value="90">90 days</option>
+                </select>
+                <select name="outcome" className="field" defaultValue="STAYING" aria-label="How it's going">
+                  <option value="STAYING">Staying, going well</option>
+                  <option value="AT_RISK">At risk</option>
+                  <option value="LEFT">Left</option>
+                </select>
+              </div>
+              <textarea className="field min-h-16" name="note" placeholder="What you've seen, briefly." />
+            </ActionForm>
+          </details>
+        </section>
+      )}
       {blind && a.signals.notes.length > 0 && <p className="text-[12.5px] text-rt-faint">Worth a closer look is hidden in blind review, since it names people.</p>}
       {!blind && a.signals.notes.length > 0 && (
         <section className="card rise p-5 space-y-2" aria-labelledby="worth-a-look">
@@ -499,6 +564,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
                 </span>
               )}
             </div>
+            {iv.kit && <KitCard kit={iv.kit} />}
             {iv.scheduledAt && iv.status === "SCHEDULED" && (
               <a className="text-xs link" href={`/files/interview/${iv.id}`} download>
                 Add to your calendar
@@ -556,6 +622,27 @@ export default async function ApplicationPage({ params, searchParams }: { params
                 </form>
               ))}
             </div>
+            {iv.debrief.of > 0 && !iv.debrief.complete && (
+              <p className="text-[12.5px] text-rt-muted">
+                {iv.debrief.filed} of {iv.debrief.of} on the panel have filed. Verdicts show when everyone has, so nobody&apos;s call leans on another&apos;s
+                {iv.debrief.waitingOn.length > 0 && `; waiting on ${iv.debrief.waitingOn.join(", ")}`}.
+              </p>
+            )}
+            {iv.status === "NO_SHOW" && !rebooked(iv.round) && full && (
+              <details className="text-sm">
+                <summary className="btn text-xs cursor-pointer">Offer them new times</summary>
+                <ActionForm action={rebookAction} submit="Open a new round" className="pt-3">
+                  <input type="hidden" name="applicationId" value={a.id} />
+                  <input type="hidden" name="interviewId" value={iv.id} />
+                  <p className="text-xs text-rt-faint">A new round with the same details and a fresh booking link. Nothing is sent; you send them the link.</p>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    <DateTimeInput name="slot" />
+                    <DateTimeInput name="slot" />
+                    <DateTimeInput name="slot" />
+                  </div>
+                </ActionForm>
+              </details>
+            )}
             {iv.scorecards.map((c) => (
               <div key={c.id} className="inset p-3 space-y-1">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -582,7 +669,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
                 <ActionForm action={addScorecardAction} submit="Save scorecard" className="pt-3">
                   <input type="hidden" name="applicationId" value={a.id} />
                   <input type="hidden" name="interviewId" value={iv.id} />
-                  <input className="field" name="interviewer" placeholder="Interviewer" />
+                  <input className="field" name="interviewer" placeholder="Interviewer" defaultValue={iv.memberIds.includes(person.id) ? person.name || person.email : ""} />
                   <select name="recommendation" className="field" defaultValue="YES">
                     {RECOMMENDATIONS.map((r) => (
                       <option key={r} value={r}>
@@ -608,6 +695,30 @@ export default async function ApplicationPage({ params, searchParams }: { params
             )}
           </div>
         ))}
+        {a.debriefCall ? (
+          <div className="card p-4 space-y-1" style={{ boxShadow: `var(--rt-shadow-card), inset 3px 0 0 ${a.debriefCall.call === "HIRE" ? "var(--rt-tier-a)" : "var(--rt-tier-c)"}` }}>
+            <p className="text-sm">
+              <span className="font-medium">Debrief: {a.debriefCall.call === "HIRE" ? "hire" : "no hire"}</span>
+              <span className="text-rt-faint text-xs"> · {a.debriefCall.by}{a.debriefCall.at ? <>, <When date={a.debriefCall.at} /></> : null}</span>
+            </p>
+            {a.debriefCall.reason && <p className="text-rt-muted whitespace-pre-wrap text-[13px]">{a.debriefCall.reason}</p>}
+          </div>
+        ) : (
+          debriefReady && (
+            <details className="text-sm">
+              <summary className="btn text-xs cursor-pointer">Make the debrief call</summary>
+              <ActionForm action={debriefCallAction} submit="Record the call" className="pt-3">
+                <input type="hidden" name="applicationId" value={a.id} />
+                <p className="text-xs text-rt-faint">Everyone has filed. Record what the team decided and why; it moves nothing.</p>
+                <select name="call" className="field" defaultValue="HIRE" aria-label="The call">
+                  <option value="HIRE">Hire</option>
+                  <option value="NO_HIRE">No hire</option>
+                </select>
+                <textarea className="field min-h-16" name="reason" placeholder="Why, in the team's words." />
+              </ActionForm>
+            </details>
+          )
+        )}
         <details className="text-sm">
           <summary className="btn btn-quiet text-xs cursor-pointer">Add an interview</summary>
           <ActionForm action={addInterviewAction} submit="Add round" className="pt-3">
@@ -731,6 +842,9 @@ export default async function ApplicationPage({ params, searchParams }: { params
                 )}
               </dl>
               {o.terms && <p className="text-rt-muted whitespace-pre-wrap">{o.terms}</p>}
+              {latest && o.warnings.map((w) => (
+                <p key={w} className="text-[12px] text-rt-pasted">{w}</p>
+              ))}
               {o.answeredBy === "applicant" && (
                 <p className="text-[13px] text-rt-foreground">
                   {o.status === "ACCEPTED" ? `They accepted on their offer page${o.acceptedName ? `, typing "${o.acceptedName}"` : ""}` : "They declined on their offer page"}
@@ -818,7 +932,7 @@ export default async function ApplicationPage({ params, searchParams }: { params
                   ) : (
                     <>
                       Sent <When date={m.sentAt ?? m.createdAt} time />
-                      {m.sentVia === "mailbox" ? ` from ${mail.connected ? mail.fromEmail : "your mailbox"}` : ""}
+                      {m.sentVia === "mailbox" ? ` from ${mail.connected ? mail.fromEmail : "your mailbox"}` : m.sentVia === "twilio" ? ` by ${m.channel === "whatsapp" ? "WhatsApp" : "SMS"}` : ""}
                     </>
                   )}
                 </span>
@@ -834,7 +948,19 @@ export default async function ApplicationPage({ params, searchParams }: { params
                   Goes out by itself <LocalTime iso={m.sendAt.toISOString()} />, from your mailbox.
                 </p>
               )}
-              {draft && mail.connected && (
+              {draft && m.channel !== "email" && (
+                <div className="flex flex-wrap items-start gap-2 pt-1">
+                  {texts.connected ? (
+                    <ActionForm action={sendMessageAction} submit={`Send by ${m.channel === "whatsapp" ? "WhatsApp" : "SMS"} to ${a.candidate.phone || "their phone"}`}>
+                      <input type="hidden" name="messageId" value={m.id} />
+                      <input type="hidden" name="applicationId" value={a.id} />
+                    </ActionForm>
+                  ) : (
+                    <span className="text-xs text-rt-faint">A {m.channel === "whatsapp" ? "WhatsApp" : "SMS"} draft. The owner connects Twilio in Settings to send these from here.</span>
+                  )}
+                </div>
+              )}
+              {draft && m.channel === "email" && mail.connected && (
                 <div className="flex flex-wrap items-start gap-2 pt-1">
                   <ActionForm action={sendMessageAction} submit={`Send to ${a.candidate.email}`}>
                     <input type="hidden" name="messageId" value={m.id} />
@@ -849,7 +975,9 @@ export default async function ApplicationPage({ params, searchParams }: { params
               )}
               {draft && (
                 <div className="flex flex-wrap items-center gap-2 pt-1">
-                  {mailto.length <= MAILTO_SAFE_LENGTH ? (
+                  {m.channel !== "email" ? (
+                    <CopyButton text={m.body} label="Copy message" />
+                  ) : mailto.length <= MAILTO_SAFE_LENGTH ? (
                     <a className="btn btn-primary text-xs" href={mailto}>
                       Open in email
                     </a>
@@ -896,7 +1024,14 @@ export default async function ApplicationPage({ params, searchParams }: { params
                 </option>
               ))}
             </select>
-            <input className="field" name="subject" placeholder="Subject" />
+            {texts.connected && (
+              <select name="channel" className="field" defaultValue="email" aria-label="Send by">
+                <option value="email">By email</option>
+                {texts.whatsapp && <option value="whatsapp">By WhatsApp{a.candidate.phone ? ` to ${a.candidate.phone}` : ""}</option>}
+                {texts.sms && <option value="sms">By SMS{a.candidate.phone ? ` to ${a.candidate.phone}` : ""}</option>}
+              </select>
+            )}
+            <input className="field" name="subject" placeholder="Subject (email only)" />
             <textarea className="field min-h-32" name="body" placeholder={`Hi ${a.candidate.name.split(/\s+/)[0]},`} />
           </ActionForm>
         </details>

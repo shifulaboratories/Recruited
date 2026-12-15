@@ -11,8 +11,10 @@ import { listApplications, talentPool } from "@/lib/data/applications";
 import { BOARDS, boardByKey, renderListing, toHtml } from "@/lib/boards";
 import { readQuestions } from "@/lib/forms";
 import { questionBank } from "@/lib/data/forms";
+import { formFunnel } from "@/lib/data/funnel";
+import { kitText } from "@/lib/kits";
 import { isBlind, maskedName } from "@/lib/blind";
-import { addFromPoolAction, closeOutAction, createListingAction, duplicateJobAction, markListingPosted, setDemographicsSurvey, setEvergreen, setJobStatus, setListingStatus } from "@/server/actions";
+import { addFromPoolAction, closeOutAction, createListingAction, duplicateJobAction, saveKitsAction, markListingPosted, setDemographicsSurvey, setEvergreen, setJobStatus, setListingStatus } from "@/server/actions";
 import { closeOutJob, DEFAULT_CLOSEOUT } from "@/lib/data/closeout";
 import { ActionForm, AskClaude, CopyButton } from "@/components/forms";
 import { EditableForm } from "@/components/form-editor";
@@ -57,6 +59,8 @@ export default async function JobPage({ params, searchParams }: { params: Promis
   const pool = full && job.status === "OPEN" ? await talentPool(userId, job.id, { limit: 8 }) : null;
   const blind = await isBlind();
   const bank = full ? (await questionBank(userId, { excludeJobId: job.id, limit: 100 })).questions.map((q) => q.question) : [];
+  const appForm = job.forms.find((f) => f.kind === "APPLICATION");
+  const dropOff = full && appForm ? await formFunnel(userId, appForm.id) : null;
 
   return (
     <div className="space-y-10">
@@ -249,6 +253,11 @@ export default async function JobPage({ params, searchParams }: { params: Promis
             </details>
           )}
         </SectionHead>
+        {full && job.payWarning && (
+          <p className="card p-3 mb-3 text-[13px] text-rt-muted" style={{ boxShadow: "var(--rt-shadow-card), inset 3px 0 0 var(--rt-warning)" }}>
+            {job.payWarning}
+          </p>
+        )}
         {report.referrals.length > 0 && (
           <p className="text-[12.5px] text-rt-muted mb-3">
             Referred by the team:{" "}
@@ -433,9 +442,49 @@ export default async function JobPage({ params, searchParams }: { params: Promis
               );
             })}
           </div>
+          {dropOff && dropOff.opened > 0 && (
+            <div className="card p-5 mt-3 text-[13px]">
+              <p className="font-medium mb-1">Where people stop, last {dropOff.days} days</p>
+              <p className="text-rt-muted mb-3">
+                {dropOff.opened} opened the application form, {dropOff.started} started it and {dropOff.sent} sent it. Counts only, with nothing saved about who.
+                {dropOff.note ? ` ${dropOff.note}` : ""}
+              </p>
+              <ol className="space-y-1">
+                {dropOff.questions.map((q, qi) => (
+                  <li key={q.id} className="flex gap-3">
+                    <span className="font-mono text-[11px] text-rt-faint pt-0.5 w-4 text-right tabular">{qi + 1}</span>
+                    <span className="flex-1 text-rt-muted">{q.label}</span>
+                    <span className="tabular text-rt-faint">{q.reached} reached</span>
+                    {q.lostBefore > 0 && <span className="tabular" style={{ color: dropOff.biggestDrop?.questionId === q.id ? "var(--rt-warning)" : undefined }}>{q.lostBefore} stopped before</span>}
+                  </li>
+                ))}
+              </ol>
+              {dropOff.lostAtSend > 0 && <p className="text-rt-muted mt-2">{dropOff.lostAtSend} reached the end and didn't send.</p>}
+            </div>
+          )}
         </section>
 
         <section className="space-y-6">
+          {full && (
+            <div>
+              <SectionHead title="Interview kits" />
+              <details className="card p-5">
+                <summary className="cursor-pointer text-[13px] text-rt-muted">
+                  {job.kits.length ? job.kits.map((k) => `Round ${k.round}${k.title ? `: ${k.title}` : ""} (${k.questions.length})`).join(", ") : "No kits yet. Interviewers see a round's questions on their scorecard link."}
+                </summary>
+                <ActionForm action={saveKitsAction.bind(null, job.id)} submit="Save kits">
+                  <textarea
+                    className="field mt-3 min-h-40 font-mono text-[12.5px]"
+                    name="kits"
+                    defaultValue={kitText(job.kits)}
+                    placeholder={"Round 1: Phone screen\n- Walk me through a project you ran end to end | Specific steps, what they owned\n\nRound 2: Work sample review"}
+                    aria-label="Interview kits"
+                  />
+                  <p className="text-[12px] text-rt-faint">One round per block: a line that starts with Round and its number, then one question per line starting with a dash. After a bar, what a good answer sounds like.</p>
+                </ActionForm>
+              </details>
+            </div>
+          )}
           {job.rubric && (
             <div>
               <SectionHead title="What makes an A" />

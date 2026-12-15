@@ -34,7 +34,7 @@
         "tab": "Guide",
         "groups": [
           { "group": "Start here", "pages": ["index", "quickstart", "connect", "claude-project", "hosting"] },
-          { "group": "How it works", "pages": ["app", "provenance", "team", "data-rights"] },
+          { "group": "How it works", "pages": ["app", "hiring-workflow", "provenance", "team", "data-rights"] },
           { "group": "Help", "pages": ["troubleshooting", "privacy-policy"] }
         ]
       },

@@ -1,0 +1,59 @@
+---
+title: "From plan to 90 days"
+description: "The hiring plan and sign-off, pay rules, points, drop-off, interview kits, the blind debrief, no-shows, WhatsApp and SMS, and check-ins after the hire."
+icon: "route"
+---
+
+Each of these works from a conversation and from the screens. None of them sends anything to an applicant by itself; the only message that ever leaves on its own is the receipt when someone applies.
+
+## The hiring plan
+
+Jobs shows a hiring plan once it has a line: the roles you mean to hire, with a quarter, a target start, a budget and how many people. Add one with Plan a hire on Jobs, or tell Claude ("add a support lead for Q2, up to 2,000 a month"). Each line says where it stands: planned, waiting for sign-off, declined, open (its job is open), filled (the hires reached the headcount) or dropped.
+
+When you make the job, pick the line in the New role form, or ask Claude to open the planned role. Claude writes the budget and dates you give it and never invents them.
+
+## Sign-off
+
+Off by default. The owner turns it on under Settings, Team. While it's on, a teammate who opens a job, extends an offer or adds a hire to the plan sends the owner a request instead: the job stays a draft, the offer stays a draft, the line waits. The owner sees requests at the top of Jobs and in the daily brief, and approves or declines with a reason that's kept either way. Approving does the thing that was asked: the job opens, the offer is marked extended, the line joins the plan. The owner never needs their own sign-off, and a job made from a plan line the owner already approved opens without asking again.
+
+## Pay ranges the law asks for
+
+Some places require a pay range on a job posting: Colorado, California, Washington, New York, Illinois and other US states and cities, British Columbia, Ontario and Prince Edward Island, and EU countries under the pay transparency directive. When a job's location is one of them, or the job is remote and open to anywhere, and it has no full range, the job page and its listings say so. It's a reminder, not legal advice; check the rule where you hire.
+
+An offer outside the job's range gets a warning too, when the offer and the job use the same currency and period. It doesn't stop you.
+
+## Points per answer
+
+A yes/no, choice, multiple choice or number question can carry points: 3 for Yes, 2 for each tool they've used, 3 for five or more years. Set them in the form editor or ask Claude. The total shows on the applicant and in the list next to the tier, and changing the points re-scores everyone who already applied. Where number ranges overlap, the best one that fits counts. Points help you sort; they never decide a tier and never decline anyone.
+
+## The talent-pool box
+
+The apply page asks whether you may contact someone about other roles later. Left unticked, they are never offered from Past applicants worth another look or by `talent_pool`. People who applied before the box existed show as "not asked".
+
+## Where people stop on a form
+
+The application and screening forms count, per day, how many people opened the form, started it, reached each question and sent it. Counts only: nothing about who, and no answer, is kept until someone sends. The job page shows where the most people stop, and `get_form` returns the same. The apply page's notice says it counts this. Under 20 people in a period is too few to say much, and the page says so.
+
+## Interview kits
+
+A kit is the questions for one interview round and what a good answer sounds like. Write them on the job page (one block per round, a line starting "Round 1:", then a dash per question, and after a bar what to listen for) or ask Claude. Interviewers see their round's kit on their scorecard link and on the applicant's page.
+
+## The blind debrief
+
+When an interview has a panel, which means teammates on it or scorecard links handed out, nobody sees anyone's verdict until the whole panel has filed. Each person sees their own card, and everyone sees who is still to file. Once they have, the applicant's page and `debrief` show the verdicts side by side with every rated criterion in one grid.
+
+The team's call, hire or no hire with a reason, is recorded on the applicant once everyone has filed. It moves nothing: the stage and the offer stay your next step.
+
+## When someone doesn't show
+
+On the applicant's page, Offer them new times on a missed interview marks it a no-show and opens the next round with the same details and a fresh booking link. Nothing is sent; Claude can draft a short note with the link for you to send.
+
+## WhatsApp and SMS
+
+Off unless the owner connects their own Twilio account under Settings, Mailbox. Recruited has no texting service of its own and Twilio bills you for each message. Once it's connected, a draft can be WhatsApp or SMS instead of email, and goes only when you press Send, at most 150 a day. The applicant's phone has to be in international form (a plus and the country code).
+
+WhatsApp only lets a business start a conversation with a template WhatsApp approved, so a free-text message reaches someone who wrote to you in the last 24 hours. If it doesn't, the draft stays a draft and says why.
+
+## 30, 60 and 90-day check-ins
+
+After a hire, check-ins fall due 30, 60 and 90 days from the start date on the accepted offer, or from when they were moved to Hired. The daily brief lists the one that's due. Record how it's going, staying, at risk or left, with a note, on the applicant's page or by telling Claude. The listing report then shows, per listing, how many hires were checked in, how many left and how many stayed 90 days, so you can see which boards bring people who stay.

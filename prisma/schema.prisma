@@ -61,6 +61,8 @@ model User {
   requireTwoFactor     Boolean   @default(false)
   /// This person's own choice: the daily brief by email, from the workspace's mailbox, at briefHour in timeZone.
   briefEmail           Boolean   @default(false)
+  /// Owner sign-off: a teammate's new job, offer or hiring-plan line waits for the owner's approval before it goes out.
+  approvals            Boolean   @default(false)
   briefHour            Int       @default(8)
   /// The person's time zone (IANA), from their browser when they saved it. Empty means UTC.
   timeZone             String    @default("")
@@ -92,6 +94,11 @@ model User {
   stageChanges       StageChange[]
   templates          MessageTemplate[]
   webhooks           Webhook[]
+  checkIns           CheckIn[]
+  formFunnel         FormFunnel[]
+  planLines          PlanLine[]
+  approvalRows       Approval[]
+  texting            Texting?
   demographicAnswers DemographicAnswer[]
   /// Set when this account is a teammate in someone else's workspace.
   membership         Membership?         @relation("MemberAccount")
@@ -305,6 +312,10 @@ model Job {
   afterApply         String    @default("")
   /// The job's own stages: [{ id, label, stage }], each inside one of the six fixed stages. See src/lib/steps.ts.
   steps              Json      @default("[]")
+  /// Interview kits: what to ask and what to listen for, per round. InterviewKit[] from src/lib/kits.ts. Replaced whole.
+  kits               Json      @default("[]")
+  /// The hiring-plan line this job was opened from.
+  planLineId         String?
   /// Part of the demo workspace (load_sample_workspace). wipe_sample_workspace deletes only these.
   sample             Boolean   @default(false)
   archivedAt         DateTime?
@@ -315,6 +326,8 @@ model Job {
   listings     Listing[]
   forms        Form[]
   applications Application[]
+  planLine     PlanLine?     @relation(fields: [planLineId], references: [id], onDelete: SetNull)
+  approvals    Approval[]
 
   @@index([userId, status])
   @@index([closedAt])
@@ -468,6 +481,13 @@ model Application {
   sharedAt       DateTime?
   /// When the applicant withdrew from their status page. They're moved to REJECTED at the same time.
   withdrawnAt    DateTime?
+  /// The box on the apply form: may we consider them for later roles. Null when never asked (added by hand, imported, or before the box).
+  poolConsent    Boolean?
+  /// The debrief's call once the panel has filed: HIRE or NO_HIRE, with the reason. Empty until made. Moves nothing.
+  debriefCall    String    @default("")
+  debriefReason  String    @default("")
+  debriefBy      String    @default("")
+  debriefAt      DateTime?
   archivedAt     DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
@@ -484,6 +504,7 @@ model Application {
   references   Reference[]
   stageChanges StageChange[]
   demographics DemographicAnswer?
+  checkIns     CheckIn[]
 
   @@unique([jobId, candidateId])
   @@index([userId, jobId, stage])
@@ -504,6 +525,9 @@ model Submission {
   recorded      Boolean  @default(false)
   /// Knockout questions answered outside their rule: KnockoutResult[] from src/lib/forms.ts.
   failed        Json     @default("[]")
+  /// Points from the questions' points (src/lib/forms.ts), worked out when sent and again when the form's points change. Null when no question scores.
+  points        Int?
+  pointsMax     Int?
   /// The id the form sent with this post, so a second tap or a retry finds it instead of failing. Not exported.
   requestId     String?  @unique
   createdAt     DateTime @default(now())
@@ -637,6 +661,8 @@ model Message {
   writtenBy     String        @default("mcp")
   /// "mailbox" when Recruited sent it over the person's SMTP; "" when marked sent by hand.
   sentVia       String        @default("")
+  /// email, whatsapp or sms. Text channels send through the workspace's Twilio account (Texting); no subject.
+  channel       String        @default("email")
   /// Why the last send from the mailbox failed, if it did. Cleared on success.
   sendError     String        @default("")
   /// How many times Recruited tried to send it from the mailbox by itself. Only
@@ -725,6 +751,8 @@ model Scorecard {
   summary        String         @default("")
   /// "app" or "mcp"
   writtenBy      String         @default("app")
+  /// The teammate who filed it, when they're on the interview's panel. Counts toward the debrief.
+  memberId       String?
   createdAt      DateTime       @default(now())
 
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -771,6 +799,7 @@ model Offer {
 
   user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  approvals   Approval[]
 
   @@unique([applicationId, version])
   @@index([userId, applicationId])
@@ -1027,4 +1056,118 @@ model DemographicAnswer {
   application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 
   @@index([userId, jobId])
+}
+
+/// One check-in on a hire, 30, 60 or 90 days after they started: how it is going, as the hiring
+/// person sees it. Made when an application reaches HIRED; listing_report counts who stayed.
+model CheckIn {
+  id            String    @id @default(cuid())
+  userId        String
+  applicationId String
+  /// 30, 60 or 90.
+  day           Int
+  dueAt         DateTime
+  /// STAYING, AT_RISK or LEFT. Empty until recorded.
+  outcome       String    @default("")
+  note          String    @default("")
+  doneAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@unique([applicationId, day])
+  @@index([userId, dueAt])
+}
+
+/// Anonymous counts of how far people get through a public form, per day: open, start, each
+/// question reached, sent. No person, address or id is kept; only the numbers.
+model FormFunnel {
+  id     String   @id @default(cuid())
+  userId String
+  formId String
+  /// The day, at midnight UTC.
+  day    DateTime
+  /// open, start, sent, or q:<question id> for the first time a question was reached.
+  event  String
+  count  Int      @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([formId, day, event])
+  @@index([userId, formId])
+}
+
+/// One role the team means to hire for: the hiring plan. A job opened from it points back here.
+model PlanLine {
+  id          String    @id @default(cuid())
+  userId      String
+  title       String
+  team        String    @default("")
+  /// "2027-Q1", as the person said it.
+  quarter     String    @default("")
+  targetStart DateTime?
+  /// What the hire may cost, a whole number in currency per period.
+  budget      Int?
+  currency    String    @default("USD")
+  /// hour | month | year
+  period      String    @default("year")
+  headcount   Int       @default(1)
+  notes       String    @default("")
+  /// PLANNED or DROPPED. Open and filled are worked out from the job.
+  status      String    @default("PLANNED")
+  /// When the owner signed it off. Set at once when approvals are off or the owner wrote it.
+  approvedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobs      Job[]
+  approvals Approval[]
+
+  @@index([userId])
+}
+
+/// A teammate's request for the owner's sign-off, kept with the reason either way.
+model Approval {
+  id            String    @id @default(cuid())
+  userId        String
+  /// JOB (open it), OFFER (extend it) or PLAN (a hiring-plan line).
+  kind          String
+  jobId         String?
+  offerId       String?
+  planLineId    String?
+  /// PENDING, APPROVED or DECLINED.
+  status        String    @default("PENDING")
+  requestedById String
+  requestedBy   String    @default("")
+  decidedBy     String    @default("")
+  reason        String    @default("")
+  decidedAt     DateTime?
+  createdAt     DateTime  @default(now())
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job      Job?      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  offer    Offer?    @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  planLine PlanLine? @relation(fields: [planLineId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+}
+
+/// The workspace's Twilio account, for WhatsApp and SMS to applicants who don't read email.
+/// Off until the owner adds it; nothing goes out without the person's yes, as with email.
+model Texting {
+  id           String    @id @default(cuid())
+  userId       String    @unique
+  accountSid   String
+  authToken    String
+  /// The WhatsApp sender, E.164 (+15551234567). Empty means no WhatsApp.
+  whatsappFrom String    @default("")
+  /// The SMS sender. Empty means no SMS.
+  smsFrom      String    @default("")
+  verifiedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
