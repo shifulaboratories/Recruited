@@ -48,19 +48,23 @@ export default async function JobPage({ params, searchParams }: { params: Promis
     listingReport(userId, id),
     listApplications(userId, { jobId: id, sort: "tier", limit: 500 }),
   ]));
-  // Each teammate shares their own copy of an apply link; whoever applies through it counts as theirs.
-  const refCode = await referralCode(userId, person.id);
   const byId = new Map(report.listings.map((r) => [r.listingId, r]));
   // An evergreen job is never filled by a hire; only closing it starts the close-out.
   const filled = job.status === "CLOSED" || (!job.evergreen && applications.some((a) => a.stage === "HIRED"));
-  const loop = filled && full ? await closeOutJob(userId, job.id, { dryRun: true }) : null;
+  const appForm = job.forms.find((f) => f.kind === "APPLICATION");
+  // A second round, side by side: each of these needs only the job read above.
+  const [refCode, loop, pool, blind, bankRead, dropOff] = await Promise.all([
+    // Each teammate shares their own copy of an apply link; whoever applies through it counts as theirs.
+    referralCode(userId, person.id),
+    filled && full ? closeOutJob(userId, job.id, { dryRun: true }) : null,
+    full && job.status === "OPEN" ? talentPool(userId, job.id, { limit: 8 }) : null,
+    isBlind(),
+    full ? questionBank(userId, { excludeJobId: job.id, limit: 100 }) : null,
+    full && appForm ? formFunnel(userId, appForm.id) : null,
+  ]);
   const pending = loop?.wouldDraft ?? 0;
   const ask = full ? nextAsk(job.title, job.forms, applications) : null;
-  const pool = full && job.status === "OPEN" ? await talentPool(userId, job.id, { limit: 8 }) : null;
-  const blind = await isBlind();
-  const bank = full ? (await questionBank(userId, { excludeJobId: job.id, limit: 100 })).questions.map((q) => q.question) : [];
-  const appForm = job.forms.find((f) => f.kind === "APPLICATION");
-  const dropOff = full && appForm ? await formFunnel(userId, appForm.id) : null;
+  const bank = bankRead ? bankRead.questions.map((q) => q.question) : [];
 
   return (
     <div className="space-y-10">

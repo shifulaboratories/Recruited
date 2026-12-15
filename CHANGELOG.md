@@ -13,6 +13,16 @@ says so.
   every app screen has a Skip to content link. Form results are announced to screen
   readers, Help and the tour keep keyboard focus where it belongs, nothing scrolls
   sideways at 320px, and motion stops when your system asks for less of it.
+- Faster applicant pages in large workspaces. The checks for a copied answer and a
+  shared phone or inbox now use indexes instead of reading every answer and candidate
+  (about a third of a second at 30,000 applicants, now under a millisecond), and
+  J and K find the next applicant with one sorted read. The upgrade builds three
+  indexes on start; on a big workspace that takes a few seconds once.
+- The applicant, job and Applicants pages make their database reads side by side
+  instead of one after another, and long lists no longer prefetch a page per row as
+  you scroll.
+- J and K no longer leave the loading skeleton up for up to ten seconds over an
+  applicant who has already arrived.
 - Security fixes from a review. Changing your email or password asks for your current
   password, and a new password signs you out of every other browser. The two-factor
   step allows fifteen codes per account an hour, however many sign-ins they're spread
