@@ -1372,3 +1372,39 @@ A review of sign-in, OAuth, files, public routes and outbound requests. What cha
 - Looked at and left: get_password_reset_link over MCP (two-factor still applies after a reset);
   push subscriptions (hosts are allow-listed); data isolation (spot-checked, the probe's
   cross-workspace lines cover it).
+
+## 2026-12-15: Speed at 30,000 applicants
+
+Profiled every app screen against the sample workspace cloned to 30,000 applicants and
+120,000 answers, with every statement logged by Postgres.
+
+- **Copied answers and shared contacts are index probes.** Both checks on the applicant
+  page normalized every answer (or candidate) in the workspace on each view: 30 ms at
+  3,000 applicants, 330 ms at 30,000, and again for the J prefetch of the next one.
+  Expression indexes (migration 20261216120000_signal_indexes) on md5 of the normalized
+  answer, the last nine phone digits and the inbox key; the queries must spell the same
+  expressions. The copied-answer query is a LATERAL per answer so the planner can't
+  trade the index for a hash join when its statistics say a text is common. md5 because
+  a btree can't hold an essay; the plain normalized text is compared as well.
+- **J and K.** Prisma's cursor over nullable sort keys (tier, proposedTier,
+  proposedRank) is an OR of subselects that reads the whole list, twice. Neighbours now
+  come from the first 2,001 ids in list order (one sorted read, 30 ms at 30,000, a few
+  at 3,000) and fall back to the cursor only past that. Checked equal to paging the
+  full list at both ends and around the boundary.
+- **Waterfalls.** The job page made six reads one after another after its first round;
+  the Applicants page four; getApplication three; Jobs one. Each is now a second
+  Promise.all at most. Prisma still issues one query per include, so /jobs is ~125
+  statements; `relationJoins` would cut that but is still a preview feature in 7.10,
+  so it was left alone.
+- **Row links don't prefetch.** Scrolling the 200-row Applicants page or a 500-card
+  board sent a prefetch per row (190 and 240 requests). With no loading.tsx a prefetch
+  gets only the layout, so it bought nothing a click needs.
+- **Bundle.** Every app screen loads ~150 kB of gzipped JS, of which ~110 kB is React
+  and Next; the app's own share is ~40 kB with no stray library, so nothing was cut.
+  The 500-card board and 200-row list are 1.2 MB of HTML but 25-36 kB gzipped.
+- **J's skeleton.** NavPending cleared its skeleton when the layout's children changed,
+  but between two pages under one segment (applicant to applicant) the layout keeps the
+  same children element, so after J the skeleton covered the new applicant until its
+  ten-second timeout. It now also clears on a new pathname or query, which changes in
+  the same commit as the page. Same on main before this; seen only with timing on a
+  big workspace.

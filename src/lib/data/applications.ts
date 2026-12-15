@@ -375,9 +375,20 @@ function listOrder(sort: ApplicationListOptions["sort"]): Prisma.ApplicationOrde
 export async function applicationNeighbors(userId: string, applicationId: string, opts: ApplicationListOptions = {}) {
   const where = listWhere(userId, opts);
   const orderBy = listOrder(opts.sort);
-  const here = await db.application.findFirst({ where: { ...where, id: applicationId }, select: { id: true } });
-  const count = await db.application.count({ where });
+  // Most reviews start near the top of the list, so the first 2,000 ids in list
+  // order usually hold this applicant and both neighbours: one plain sorted read.
+  // Prisma's cursor over nullable sort keys becomes a query that reads the whole
+  // list twice, so it is only the fallback for an applicant further down.
+  const [here, count, top] = await Promise.all([
+    db.application.findFirst({ where: { ...where, id: applicationId }, select: { id: true } }),
+    db.application.count({ where }),
+    db.application.findMany({ where, orderBy, select: { id: true }, take: POSITION_LIMIT + 1 }),
+  ]);
   if (!here) return { prev: null, next: null, position: null, count };
+  const i = top.findIndex((r) => r.id === applicationId);
+  if (i >= 0 && i + 1 < POSITION_LIMIT) {
+    return { prev: i > 0 ? top[i - 1].id : null, next: top[i + 1]?.id ?? null, position: i + 1, count };
+  }
   const at = { cursor: { id: applicationId }, select: { id: true } } as const;
   const [before, after] = await Promise.all([
     // Itself and up to 2,000 before it, in list order: the last but one is previous.
@@ -517,17 +528,18 @@ export async function getApplication(userId: string, applicationId: string, opts
   const steps = effectiveSteps(readSteps(a.job.steps));
   // The same person on other roles: one Candidate per email per workspace. A
   // narrow role sees only the jobs it reaches (jobIds), so it can't learn of others.
-  const others = await db.application.findMany({
-    where: { userId, candidateId: a.candidateId, id: { not: a.id }, archivedAt: null, job: { archivedAt: null }, ...(opts.jobIds ? { jobId: { in: opts.jobIds } } : {}) },
-    select: { id: true, stage: true, createdAt: true, job: { select: { id: true, title: true } } },
-    orderBy: { createdAt: "desc" },
-  });
-  const signals = await applicantSignals(userId, a, opts.jobIds);
-  const [referrer, handoff] = await Promise.all([
+  // Everything else needs only the row above, so it's read side by side.
+  const [others, signals, referrer, handoff, checkIns] = await Promise.all([
+    db.application.findMany({
+      where: { userId, candidateId: a.candidateId, id: { not: a.id }, archivedAt: null, job: { archivedAt: null }, ...(opts.jobIds ? { jobId: { in: opts.jobIds } } : {}) },
+      select: { id: true, stage: true, createdAt: true, job: { select: { id: true, title: true } } },
+      orderBy: { createdAt: "desc" },
+    }),
+    applicantSignals(userId, a, opts.jobIds),
     a.referredById ? db.user.findUnique({ where: { id: a.referredById }, select: { name: true, email: true } }) : null,
     a.stage === "HIRED" ? hireHandoff(userId, a.id) : null,
+    a.stage === "HIRED" ? checkInsFor(userId, a.id) : null,
   ]);
-  const checkIns = a.stage === "HIRED" ? await checkInsFor(userId, a.id) : null;
   return {
     id: a.id,
     stage: a.stage,
@@ -623,10 +635,15 @@ export async function getApplication(userId: string, applicationId: string, opts
 /** Answers shorter than this are too likely to match by chance ("Yes, full time."). */
 const COPY_MIN_WORDS = 12;
 
-/** The same text, compared without case, punctuation or spacing. Postgres-side, so both sides normalize alike. */
+/**
+ * The same text, compared without case, punctuation or spacing. Postgres-side, so both sides normalize alike.
+ * Its md5 is indexed per workspace (migration 20261216120000_signal_indexes), so a lookup is an index probe
+ * rather than a pass over every answer; change the expression there too or the index goes unused.
+ */
 const normalized = (col: Prisma.Sql) => Prisma.sql`btrim(regexp_replace(lower(${col}), '[^[:alnum:]]+', ' ', 'g'))`;
+const normalizedKey = (col: Prisma.Sql) => Prisma.sql`md5(${normalized(col)})`;
 
-/** One inbox: case is already gone; a +tag never counts, and neither do dots at Gmail. */
+/** One inbox: case is already gone; a +tag never counts, and neither do dots at Gmail. Indexed, like phoneKey: keep both in step with that migration. */
 const inboxKey = (col: Prisma.Sql) =>
   Prisma.sql`CASE WHEN split_part(${col}, '@', 2) IN ('gmail.com', 'googlemail.com')
     THEN replace(split_part(split_part(${col}, '@', 1), '+', 1), '.', '') || '@gmail.com'
@@ -653,21 +670,30 @@ async function applicantSignals(
   const candidates = a.submissions
     .flatMap((s) => s.answers)
     .filter((x) => isWritten(x) && x.value.trim().split(/\s+/).length >= COPY_MIN_WORDS);
-  const copied = candidates.length
-    ? await db.$queryRaw<(OtherApplicant & { answerId: string })[]>`
-        SELECT src.id AS "answerId", ap.id AS "applicationId", c.name AS "name", j.title AS "jobTitle", ap."createdAt" AS "appliedAt"
+  const [copied, shared] = await Promise.all([
+    candidates.length
+    ? db.$queryRaw<(OtherApplicant & { answerId: string })[]>`
+        SELECT src.id AS "answerId", m."applicationId", m."name", m."jobTitle", m."appliedAt"
         FROM "Answer" src
-        JOIN "Answer" o ON o."userId" = ${userId} AND o.id <> src.id AND ${normalized(Prisma.sql`o.value`)} = ${normalized(Prisma.sql`src.value`)}
-        JOIN "Submission" s ON s.id = o."submissionId"
-        JOIN "Application" ap ON ap.id = s."applicationId"
-        JOIN "Candidate" c ON c.id = ap."candidateId"
-        JOIN "Job" j ON j.id = ap."jobId"
+        -- Per answer, so each one is an index probe on its normalized md5, however common the text.
+        CROSS JOIN LATERAL (
+          SELECT ap.id AS "applicationId", c.name AS "name", j.title AS "jobTitle", ap."createdAt" AS "appliedAt"
+          FROM "Answer" o
+          JOIN "Submission" s ON s.id = o."submissionId"
+          JOIN "Application" ap ON ap.id = s."applicationId"
+          JOIN "Candidate" c ON c.id = ap."candidateId"
+          JOIN "Job" j ON j.id = ap."jobId"
+          WHERE o."userId" = ${userId} AND ${normalizedKey(Prisma.sql`o.value`)} = ${normalizedKey(Prisma.sql`src.value`)}
+            AND o.id <> src.id AND ${normalized(Prisma.sql`o.value`)} = ${normalized(Prisma.sql`src.value`)}
+            AND ap."candidateId" <> ${a.candidateId} AND ap."archivedAt" IS NULL AND j."archivedAt" IS NULL ${reach}
+          ORDER BY ap."createdAt" ASC
+          LIMIT 50
+        ) m
         WHERE src."userId" = ${userId} AND src.id IN (${Prisma.join(candidates.map((x) => x.id))})
-          AND ap."candidateId" <> ${a.candidateId} AND ap."archivedAt" IS NULL AND j."archivedAt" IS NULL ${reach}
-        ORDER BY ap."createdAt" ASC
+        ORDER BY m."appliedAt" ASC
         LIMIT 50`
-    : [];
-  const shared = await db.$queryRaw<(OtherApplicant & { samePhone: boolean; sameInbox: boolean })[]>`
+    : [],
+  db.$queryRaw<(OtherApplicant & { samePhone: boolean; sameInbox: boolean })[]>`
     SELECT DISTINCT ON (c.id) ap.id AS "applicationId", c.name AS "name", j.title AS "jobTitle", ap."createdAt" AS "appliedAt",
       (length(regexp_replace(${a.candidate.phone}, '[^0-9]', '', 'g')) >= 7 AND ${phoneKey(Prisma.sql`c.phone`)} = ${phoneKey(Prisma.sql`${a.candidate.phone}`)}) AS "samePhone",
       (${inboxKey(Prisma.sql`c.email`)} = ${inboxKey(Prisma.sql`${a.candidate.email}`)}) AS "sameInbox"
@@ -680,7 +706,8 @@ async function applicantSignals(
         OR ${inboxKey(Prisma.sql`c.email`)} = ${inboxKey(Prisma.sql`${a.candidate.email}`)}
       )
     ORDER BY c.id, ap."createdAt" DESC
-    LIMIT 20`;
+    LIMIT 20`,
+  ]);
 
   const byAnswer = new Map<string, OtherApplicant[]>();
   for (const r of copied) byAnswer.set(r.answerId, [...(byAnswer.get(r.answerId) ?? []), r]);
