@@ -521,7 +521,7 @@ const PLAN_STATE: Record<string, string> = {
 function PlanForm() {
   return (
     <ActionForm action={savePlanLineAction} submit="Add to the plan">
-      <input className="field" name="title" placeholder="The hire, e.g. Second support VA" required aria-label="Hire" />
+      <input className="field" name="hire" placeholder="The hire, e.g. Second support VA" required aria-label="Hire" />
       <div className="grid grid-cols-2 gap-2">
         <input className="field" name="team" placeholder="Team" aria-label="Team" />
         <input className="field" name="quarter" placeholder="Quarter, e.g. 2027 Q1" aria-label="Quarter" />
